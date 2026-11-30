@@ -203,11 +203,13 @@ if it did not, meaning the model answered from statute text instead of the engin
 ## 8. Diagnostics
 
 **Multi-model comparison** — one query, every configured provider, side by side
-with latency, tokens, and errors. Lawyer-only.
+with latency, tokens, and errors. Admin-only (since 2026-11-30: it calls every
+provider with a caller-chosen system prompt, so open to every lawyer it was an
+unmetered proxy on the shared quota).
 
 ```bash
 curl -X POST localhost:8000/api/v1/ai/compare \
-  -H "Authorization: Bearer <lawyer-token>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <admin-token>" -H "Content-Type: application/json" \
   -d '{"query":"Is theft under s.379 PPC bailable?","tier":"main"}'
 ```
 

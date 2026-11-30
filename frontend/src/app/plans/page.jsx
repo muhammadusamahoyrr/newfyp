@@ -140,6 +140,11 @@ export default function PlansPage() {
                       </>
                     )}
                   </div>
+                  {annual && plan.price.annual > 0 && (
+                    <p data-billed-yearly className={`text-xs -mt-1 mb-1 ${plan.highlight ? 'text-[#a5d6a7]' : 'text-gray-500'}`}>
+                      ₨{(plan.price.annual * 12).toLocaleString()} billed yearly
+                    </p>
+                  )}
                   <p className={`text-sm leading-snug ${plan.highlight ? 'text-[#a5d6a7]' : 'text-gray-500'}`}>{plan.desc}</p>
                 </div>
 

@@ -129,9 +129,12 @@ async def test_default_listing_is_unchanged(lawyer):
     assert [x["_id"] for x in res.items] == [a, b]
 
 
-async def test_a_lapsed_request_not_yet_swept_ranks_with_history(lawyer):
-    """QA 2026-10-20: lawyer_actions does not count a pending request past its
-    answer-by time, so "All" must not list it as work either."""
+async def test_a_lapsed_request_not_yet_swept_ranks_with_history(lawyer, monkeypatch):
+    """QA 2026-10-20: with expiry ON, lawyer_actions does not count a pending
+    request past its answer-by time, so "All" must not list it as work either.
+    (2026-11-30: that rule holds only while expiry is on; see the test below.)"""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "appointment_expiry_enabled", True)
     live = await _appt(lawyer, "live", "pending", 3000, expires_minutes=600)
     lapsed = await _appt(lawyer, "lapsed", "pending", 100, expires_minutes=-5)
     noexp = await _appt(lawyer, "noexp", "pending", 4000)
@@ -141,6 +144,25 @@ async def test_a_lapsed_request_not_yet_swept_ranks_with_history(lawyer):
     ids = [x["id"] for x in r["items"]]
     assert ids[:2] == [live, noexp], "answerable requests are not first"
     assert ids[2:] == [lapsed, old], "a lapsed request was ranked as work"
+
+
+async def test_with_expiry_off_a_past_deadline_request_is_still_work(lawyer, monkeypatch):
+    """2026-11-30: with expiry OFF (the default) a request past its answer-by
+    time can still be accepted and the dashboard still counts it
+    (lawyer_actions), so "All" must rank it with the requests, not history."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "appointment_expiry_enabled", False)
+    live = await _appt(lawyer, "live", "pending", 3000, expires_minutes=600)
+    lapsed = await _appt(lawyer, "lapsed", "pending", 100, expires_minutes=-5)
+    # An upcoming meeting ranks after requests and before history, so it shows
+    # which group the past-deadline request landed in.
+    upcoming = await _appt(lawyer, "up", "confirmed", 500)
+    old = await _appt(lawyer, "old", "completed", -3000)
+    async with _as(lawyer) as c:
+        r = (await c.get("/appointments", params={"order": "action", "page_size": 50})).json()
+    ids = [x["id"] for x in r["items"]]
+    assert set(ids[:2]) == {live, lapsed}, "a request the dashboard counts sank into history"
+    assert ids[2:] == [upcoming, old]
 
 
 async def test_an_appointment_on_a_case_this_lawyer_handles_is_a_case_meeting(lawyer):

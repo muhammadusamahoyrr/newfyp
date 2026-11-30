@@ -674,6 +674,12 @@ function SettingsPage() {
                             {p.tier === "professional" && !current && <span className="tag">Most chosen</span>}
                             <b style={{ fontSize: 15 }}>{p.name}</b>
                             <div className="price">Rs {Number(annual ? p.price.annual : p.price.monthly).toLocaleString()}<small>/mo</small></div>
+                            {/* Annual is charged as twelve months at once (2026-11-30). */}
+                            {annual && Number(p.price.annual) > 0 && (
+                                <small data-billed-yearly style={{ display: "block", marginTop: -4, color: "var(--muted)" }}>
+                                    Rs {(Number(p.price.annual) * 12).toLocaleString()} billed yearly
+                                </small>
+                            )}
                             <p>{p.blurb}</p>
                             {p.features?.length > 0 && <ul>{p.features.map(f => <li key={f}><Svg d={P.check} size={15} />{f}</li>)}</ul>}
                             {current

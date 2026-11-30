@@ -132,11 +132,19 @@ class AppointmentRepository(BaseRepository):
         consistent with the order and with `total`.
         """
         ended = {"$and": [{"$eq": ["$status", "confirmed"]}, {"$lt": ["$end_at", now]}]}
-        # Answerable = pending and not past its answer-by time (lawyer_actions'
-        # rule). A lapsed one the sweep has not flipped yet is history.
-        answerable = {"$and": [{"$eq": ["$status", "pending"]},
-                               {"$or": [{"$eq": [{"$ifNull": ["$expires_at", None]}, None]},
-                                        {"$gt": ["$expires_at", now]}]}]}
+        # Answerable = lawyer_actions' rule, exactly (2026-11-30). With expiry
+        # ON, a request past its answer-by time is dead (the sweep retires it,
+        # confirm refuses it), so it sorts into history. With expiry OFF -- the
+        # default -- it can still be accepted and the dashboard still counts it,
+        # so it must still sort as a request to answer. This used to apply the
+        # expiry-ON rule always, so a counted request sat at the bottom.
+        from app.services.appointment_expiry import expiry_enabled
+        if expiry_enabled():
+            answerable = {"$and": [{"$eq": ["$status", "pending"]},
+                                   {"$or": [{"$eq": [{"$ifNull": ["$expires_at", None]}, None]},
+                                            {"$gt": ["$expires_at", now]}]}]}
+        else:
+            answerable = {"$eq": ["$status", "pending"]}
         millis = lambda field: {"$toLong": {"$ifNull": [field, "$scheduled_at"]}}
         pipeline = [
             {"$match": q},

@@ -1031,6 +1031,10 @@ async def ai_query_stream(
 
 # ── RAG-grounded document drafting ────────────────────────────────────────────
 
+# How much of each replayed history turn reaches the model (the document itself
+# is cut at 8000 characters below).
+_DRAFT_HISTORY_CHARS = 8000
+
 class DraftRequest(BaseModel):
     instruction: str
     document: str = ""
@@ -1284,6 +1288,12 @@ async def ai_draft_stream(
     from app.services.case_context import (
         build_case_context, context_block, resolve_general)
 
+    # Bound what the lawyer sends BEFORE retrieval or any provider runs, as
+    # /ai/research does (2026-11-30). `document` and `selection` were already
+    # capped; the instruction and the replayed history were not, so a
+    # multi-megabyte instruction went straight to the model.
+    conversation_limits.check_turn_input(body.instruction)
+
     # Resolve the drafting jurisdiction. Two modes, never a silent default.
     case_ctx_block = ""
     if body.case_id:
@@ -1366,8 +1376,9 @@ async def ai_draft_stream(
               + draft_jurisdiction.topic_rider(eff_province, juris_topic))
     messages = [{"role": "system", "content": system}]
     for m in body.history[-6:]:
-        if m.get("role") in ("user", "assistant") and m.get("content"):
-            messages.append({"role": m["role"], "content": m["content"]})
+        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) and m["content"]:
+            # Each replayed turn is capped like the document is (2026-11-30).
+            messages.append({"role": m["role"], "content": m["content"][:_DRAFT_HISTORY_CHARS]})
     _user = f"Current document:\n\n{body.document[:8000]}\n\n"
     if case_ctx_block:
         _user += case_ctx_block + "\n\n"
@@ -1584,14 +1595,16 @@ async def ai_pleading_urdu_pdf(
 # and errors.
 #
 # It is a diagnostic surface, not a user feature: end users want one good answer,
-# not two to adjudicate between. Hence require_lawyer, and hence it lives away
+# not two to adjudicate between. Hence require_admin, and hence it lives away
 # from the client chat routes.
 
 class ModelCompareRequest(BaseModel):
-    query: str
+    # Bounded (2026-11-30): a diagnostic call fans out to EVERY provider, so an
+    # unbounded query or system prompt multiplies its cost by the provider count.
+    query: str = Field(max_length=4000)
     tier: Literal["main", "fast"] = "main"
-    system: str = _SYSTEM_PREFIX
-    max_chars: int = 1200
+    system: str = Field(default=_SYSTEM_PREFIX, max_length=8000)
+    max_chars: int = Field(default=1200, ge=1, le=8000)
 
 
 class ModelAnswer(BaseModel):
@@ -1670,7 +1683,11 @@ async def _ask_one(provider: str, model: str, llm, system: str, query: str,
 @router.post("/compare", response_model=ModelCompareResult)
 async def ai_compare_models(
     body: ModelCompareRequest,
-    current_user: dict = Depends(require_lawyer),
+    # ADMIN ONLY (2026-11-30), for the reason given above `ai_query`: it calls
+    # every provider directly with a caller-chosen system prompt and no rate
+    # limit, so open to every lawyer it was an unmetered LLM proxy on the shared
+    # provider quota. No product screen calls it.
+    current_user: dict = Depends(require_admin),
 ):
     """Route one query to EVERY configured LLM provider and return the answers side by side.
 

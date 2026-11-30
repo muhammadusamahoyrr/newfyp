@@ -1999,10 +1999,14 @@ async def _party_for_token(token: str) -> tuple[dict, dict]:
     """The agreement and the party this token signs for.
 
     THE LOOKUP IS BY HASH, so a stolen database yields no usable token, and the
-    presented value is compared in constant time afterwards. `NotFoundError` is
-    raised for every failure -- unknown, revoked, expired -- because
-    distinguishing them to an unauthenticated caller turns this into an oracle
-    for which invitations exist.
+    presented value is compared in constant time afterwards.
+
+    An UNKNOWN token is always `NotFoundError`, whatever was wrong with it, so a
+    guesser learns nothing about which invitations exist. A token that DOES
+    match but is revoked or expired gets `ForbiddenError` with the reason: only
+    the holder of that exact secret can reach this branch, and they need to know
+    whether to ask for a new link. (An earlier docstring said every failure was
+    NotFound; the code never did that, and this is why it is safe not to.)
     """
     from app.core import invitation_token as inv
 
@@ -2190,21 +2194,36 @@ async def sign_by_invitation(*, token: str, method: str, signature_data: str,
 
 async def revoke_invitation(*, agreement_id: str, party_id: str,
                             actor_id: str) -> dict:
-    """Withdraw an invitation. Only a party to the agreement may do it.
+    """Withdraw an invitation. Only the SENDER may do it, and only while the
+    agreement still awaits signatures.
 
     A signature already made is NOT undone: revoking stops a token being used
     again, it does not erase what someone did while it was valid.
+
+    Until 2026-11-30 any registered party could revoke, at any status: a
+    counterparty could quietly cut off the invited signer, and only the sender
+    (the one person allowed to reissue) could undo it; on an executed or
+    cancelled agreement it still appended to the audit log. It now matches
+    `reissue_invitation`: the creator, on a pending agreement.
     """
     agreement = await agreement_repo.find_by_id(agreement_id)
     if not agreement:
         raise NotFoundError("Agreement")
-    if actor_id not in {p.get("user_id") for p in agreement.get("parties", [])} \
-            and agreement.get("created_by") != actor_id:
+    is_party = actor_id in {p.get("user_id") for p in agreement.get("parties", [])}
+    if agreement.get("created_by") != actor_id:
+        if is_party:
+            raise ForbiddenError(
+                "Only the person who sent this agreement can withdraw an invitation.")
         raise ForbiddenError("Access denied to this agreement")
+    if agreement.get("status") != AgreementStatus.PENDING.value:
+        raise AppValidationError(
+            "Only an agreement still awaiting signatures can have an "
+            "invitation withdrawn.")
 
     now = datetime.now(timezone.utc)
     updated = await get_agreements_col().update_one(
         {"_id": agreement_id,
+         "status": AgreementStatus.PENDING.value,
          "parties": {"$elemMatch": {"party_id": party_id,
                                     "invite.revoked_at": None}}},
         {"$set": {"parties.$.invite.revoked_at": now, "updated_at": now},
@@ -2435,6 +2454,10 @@ async def submit_signature(
         }
         if all_signed:
             updates["status"] = AgreementStatus.EXECUTED.value
+            # Recorded on BOTH signing paths (2026-11-30); only the invitation
+            # path set it, so an agreement executed by a registered party's
+            # signature had no execution time.
+            updates["executed_at"] = now
         await col.update_one(
             {"_id": agreement_id},
             {
@@ -2461,8 +2484,15 @@ async def submit_signature(
         title = fresh.get("title", "Agreement")
         signer = next((p.get("full_name") for p in parties
                        if p["user_id"] == user_id), "A party")
+        # Only parties WITH AN ACCOUNT are notified (2026-11-30), as on the
+        # invitation path. An invited signer has `user_id: None`: every one of
+        # them produced the same outbox id (`...:None`), so a second invited
+        # party raised DuplicateKeyError, aborted the transaction and made the
+        # agreement unsignable; one alone parked a notification for nobody.
         if all_signed:
             for party in parties:
+                if not party.get("user_id"):
+                    continue
                 await _park_notification(
                     session, agreement_id, "executed", party["user_id"],
                     NotificationType.AGREEMENT_EXECUTED,
@@ -2471,7 +2501,7 @@ async def submit_signature(
                 )
         else:
             for party in parties:
-                if party["user_id"] == user_id:
+                if not party.get("user_id") or party["user_id"] == user_id:
                     continue
                 await _park_notification(
                     session, agreement_id, f"signed:{user_id}", party["user_id"],
@@ -2531,6 +2561,11 @@ async def _park_notification(session, agreement_id: str, event: str,
     """
     from app.services import event_outbox
 
+    # No account, no notification (2026-11-30). The callers skip invited
+    # parties; this is the backstop, so a new caller cannot reintroduce the
+    # shared `...:None` id that aborted signing.
+    if not recipient_id:
+        return
     logical_id = f"agreement:{agreement_id}:{event}:{recipient_id}"
     await event_outbox.park_in_transaction(
         session, logical_id, "notifications",
@@ -2741,7 +2776,9 @@ async def _decline_in_transaction(session, *, agreement_id: str, user_id: str,
     # who is never told the deal is off is the failure this closes.
     body = _decline_notice(decliner, title, reason)
     for party in parties:
-        if party["user_id"] == user_id:
+        # Accounts only (2026-11-30): see `submit_signature`. Two invited
+        # parties shared one `...:None` outbox id and made a decline a 500.
+        if not party.get("user_id") or party["user_id"] == user_id:
             continue
         await _park_notification(
             session, agreement_id, f"declined:{user_id}", party["user_id"],

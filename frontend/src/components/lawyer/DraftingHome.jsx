@@ -34,6 +34,8 @@ const MORE_CATS = [
     ["Notice / Letter", "#F0A07F"], ["Property", "#E6C36A"], ["Criminal", "#F08FA8"],
 ];
 const MORE_COLOR = Object.fromEntries(MORE_CATS);
+// In light mode the .dh-cat word is darkened (colour-mixed toward ink) so it reads
+// on white; the little square keeps the category colour (2026-11-30).
 const catColor = cat => MORE_COLOR[cat] || `var(${CAT_VAR[cat] || "--c-general"})`;
 
 function readSaved() {
@@ -151,6 +153,7 @@ export const DRAFTING_HOME_CSS = `[data-drafting-home] [data-preview-text] ol{li
 [data-drafting-home] .dh-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
 [data-drafting-home] .dh-cat{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c)}
 [data-drafting-home] .dh-cat::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--c)}
+[data-drafting-home][data-mode="light"] .dh-cat{color:color-mix(in srgb,var(--c) 50%,#1E1C21)}
 [data-drafting-home] .dh-card h3{font-family:"Literata",Georgia,serif;font-weight:600;font-size:17.5px;line-height:1.3;margin:0}
 [data-drafting-home] .dh-card p{margin:0;color:var(--muted);font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 [data-drafting-home] .dh-meta{margin-top:auto;padding-top:10px;border-top:1px dashed var(--line);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);min-width:0}

@@ -407,3 +407,99 @@ def test_the_token_comparison_is_constant_time():
     assert inv.matches(token, inv.token_hash(token)) is True
     assert inv.matches(token, inv.token_hash(inv.new_token())) is False
     assert inv.matches("", "") is False or True   # no exception on empties
+
+
+# ── 2026-11-30: invited signers and notifications, sender-only revoke, executed_at ─
+#
+# At most three parties, so two invited signers fit only on a caseless agreement
+# (creator + two addresses); on a case the client is the third party.
+
+async def _caseless_with_two_guests():
+    """Creator and TWO invited addresses, no case."""
+    from app.services import agreement_service
+    doc = await agreement_service.create_and_send_agreement(
+        title="Retainer", body_html="Fees are 40% of recovery.",
+        parties=[{"email": "guest.one@company.pk", "full_name": "Guest One"},
+                 {"email": "guest.two@company.pk", "full_name": "Guest Two"}],
+        creator_id=LAWYER, method="typed", signature_data=TYPED, consent=True,
+        idempotency_key=secrets.token_urlsafe(12), case_id=None,
+        ip_address="203.0.113.9", ip_verifiable=True)
+    return doc, doc["invitation_tokens_do_not_store"]
+
+
+async def _parked_for_nobody(agreement_id) -> int:
+    from app.db.collections import get_event_outbox_col
+    return await get_event_outbox_col().count_documents({
+        "payload.data.agreement_id": agreement_id,
+        "payload.recipient_id": None})
+
+
+async def test_a_registered_signature_parks_no_notification_for_an_invited_party(world):
+    """A party with no account cannot be notified; one used to be parked for
+    `recipient_id: None` (and two such parties shared one id: see below)."""
+    from app.services import agreement_service
+
+    doc, _party_id, _token = await _sent_with_guest()
+    await agreement_service.submit_signature(
+        agreement_id=doc["_id"], user_id=CLIENT, method="typed",
+        signature_data="The Client", consent=True, ip_address=None)
+
+    assert await _parked_for_nobody(doc["_id"]) == 0
+
+
+async def test_the_last_signature_by_a_registered_party_executes_and_dates_it(world):
+    from app.services import agreement_service
+
+    doc, _party_id, token = await _sent_with_guest()
+    await agreement_service.sign_by_invitation(
+        token=token, method="typed", signature_data="A Guest", consent=True)
+    await agreement_service.submit_signature(
+        agreement_id=doc["_id"], user_id=CLIENT, method="typed",
+        signature_data="The Client", consent=True, ip_address=None)
+
+    row = await _row(doc["_id"])
+    assert row["status"] == AgreementStatus.EXECUTED.value
+    assert row.get("executed_at") is not None, "executed without an execution time"
+    assert await _parked_for_nobody(doc["_id"]) == 0
+
+
+async def test_declining_beside_two_invited_signers_is_not_a_500(world):
+    """Both invited parties used to get the outbox id `...:declined:...:None`:
+    DuplicateKeyError aborted the transaction and the decline could never
+    succeed."""
+    from app.services import agreement_service
+
+    doc, _tokens = await _caseless_with_two_guests()
+    await agreement_service.decline_agreement(
+        agreement_id=doc["_id"], user_id=LAWYER, reason="Changed my mind",
+        ip_address=None)
+
+    assert (await _row(doc["_id"]))["status"] == AgreementStatus.CANCELLED.value
+    assert await _parked_for_nobody(doc["_id"]) == 0
+
+
+async def test_a_counterparty_cannot_revoke_an_invitation(world):
+    """Only the sender may withdraw a link (as only the sender may reissue)."""
+    from app.core.exceptions import ForbiddenError
+    from app.services import agreement_service
+
+    doc, party_id, token = await _sent_with_guest()
+    with pytest.raises(ForbiddenError):
+        await agreement_service.revoke_invitation(
+            agreement_id=doc["_id"], party_id=party_id, actor_id=CLIENT)
+
+    # The link still works.
+    view = await agreement_service.agreement_by_invitation(token)
+    assert view["you"]["party_id"] == party_id
+
+
+async def test_an_invitation_cannot_be_revoked_once_the_agreement_is_over(world):
+    from app.core.exceptions import AppValidationError
+    from app.services import agreement_service
+
+    doc, party_id, _token = await _sent_with_guest()
+    await agreement_service.decline_agreement(
+        agreement_id=doc["_id"], user_id=CLIENT, reason="No", ip_address=None)
+    with pytest.raises(AppValidationError):
+        await agreement_service.revoke_invitation(
+            agreement_id=doc["_id"], party_id=party_id, actor_id=LAWYER)

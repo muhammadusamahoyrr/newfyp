@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 
 from app.core.client_ip import client_ip, ip_is_verifiable
 from app.core.config import settings
-from app.core.rate_limit import limiter
+from app.core.rate_limit import enforce_keyed_limit, limiter
 from app.dependencies import get_current_user, require_lawyer
 from app.schemas.agreement import (
     AgreementCreateAndSend,
@@ -146,20 +146,36 @@ async def agreement_capabilities(current_user: dict = Depends(get_current_user))
 # they were looking at. `test_agreement_invitation_delivery.py` goes over HTTP
 # precisely so that a reordering cannot quietly bring it back.
 
-_LIMIT_INVITATION = "20/hour"
+# THE REAL LIMIT IS PER INVITATION, not per IP (2026-11-30). Every browser
+# request reaches the API through the Next proxy, which adds no forwarded
+# header, so the IP is 127.0.0.1 for every visitor (core/rate_limit.py, "Keyed
+# limits"). An IP-keyed "20/hour" was therefore one bucket shared by every
+# invited signer in the world. The decorator stays as a loose global ceiling
+# against token guessing; the keyed limit is what one invitation may use.
+_LIMIT_INVITATION_GLOBAL = "600/hour"
+_LIMIT_INVITATION_PER_TOKEN = "20/hour"
+
+
+async def _limit_invitation(scope: str, token: str) -> None:
+    # Keyed on the token's HASH: the raw bearer token must not become a key in
+    # the rate-limit store (and its logs).
+    from app.core import invitation_token as inv
+    await enforce_keyed_limit(_LIMIT_INVITATION_PER_TOKEN, scope, inv.token_hash(token))
 
 
 @router.post("/invitation/view")
-@limiter.limit(_LIMIT_INVITATION)
+@limiter.limit(_LIMIT_INVITATION_GLOBAL)
 async def view_by_invitation(body: InvitationToken, request: Request):
     """What an invited signer may read. No account, no session."""
+    await _limit_invitation("invitation-view", body.token)
     return await agreement_service.agreement_by_invitation(body.token)
 
 
 @router.post("/invitation/sign")
-@limiter.limit(_LIMIT_INVITATION)
+@limiter.limit(_LIMIT_INVITATION_GLOBAL)
 async def sign_by_invitation(body: InvitationSign, request: Request):
     """An invited signer signs their own slot."""
+    await _limit_invitation("invitation-sign", body.token)
     return await agreement_service.sign_by_invitation(
         token=body.token,
         method=body.method.value,

@@ -60,6 +60,10 @@ const PROFILE_CSS = `[data-profile-ws]{flex:none;min-height:100%;color:var(--ink
 [data-profile-ws] .pf-kyc.warn b{color:#F2C35E}
 [data-profile-ws] .pf-kyc.bad b{color:#F28B80}
 [data-profile-ws] .pf-kyc .why{margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(242,139,128,.1);color:var(--ink)}
+/* Light mode (2026-11-30): the status greens/golds/reds darkened to read on white. */
+[data-profile-ws][data-mode="light"] .pf-chip.good,[data-profile-ws][data-mode="light"] .pf-kyc.good b{color:#0E7A55}
+[data-profile-ws][data-mode="light"] .pf-chip.warn,[data-profile-ws][data-mode="light"] .pf-kyc.warn b{color:#8A5A00}
+[data-profile-ws][data-mode="light"] .pf-chip.bad,[data-profile-ws][data-mode="light"] .pf-kyc.bad b{color:#B42318}
 [data-profile-ws] .pf-form{display:grid;gap:16px}
 [data-profile-ws] .pf-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 [data-profile-ws] .pf-field label{display:block;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}

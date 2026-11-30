@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.api.v1.routes import ai as ai_routes
-from app.dependencies import get_current_user, require_lawyer
+from app.dependencies import get_current_user, require_admin
 from app.main import app
 
 API = "/api/v1"
@@ -38,8 +38,9 @@ class FakeLLM:
 
 @pytest.fixture
 async def client(monkeypatch):
-    app.dependency_overrides[require_lawyer] = lambda: {"_id": "l1", "role": "lawyer"}
-    app.dependency_overrides[get_current_user] = lambda: {"_id": "l1", "role": "lawyer"}
+    # Admin only since 2026-11-30 (see ai_compare_models).
+    app.dependency_overrides[require_admin] = lambda: {"_id": "a1", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: {"_id": "a1", "role": "admin"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -149,8 +150,29 @@ async def test_invalid_tier_is_rejected(client, monkeypatch):
     assert r.status_code == 422
 
 
+async def test_a_lawyer_is_refused(monkeypatch):
+    """2026-11-30: it fans out to every provider with a caller-chosen system
+    prompt, so it is an admin diagnostic, not open to every lawyer."""
+    _fake_providers(monkeypatch, [("groq", "m1", FakeLLM())])
+    app.dependency_overrides.clear()
+    app.dependency_overrides[get_current_user] = lambda: {"_id": "l1", "role": "lawyer", "is_active": True}
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.post(f"{API}/ai/compare", json={"query": "q"})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 403
+
+
+async def test_an_oversized_query_is_refused(client, monkeypatch):
+    _fake_providers(monkeypatch, [("groq", "m1", FakeLLM())])
+    r = await client.post(f"{API}/ai/compare", json={"query": "x" * 4001})
+    assert r.status_code == 422
+
+
 async def test_compare_requires_a_lawyer(monkeypatch):
-    """Diagnostic surface — not exposed to clients."""
+    """Diagnostic surface — not exposed to clients (or anyone signed out)."""
     _fake_providers(monkeypatch, [("groq", "m1", FakeLLM())])
     app.dependency_overrides.clear()
     transport = httpx.ASGITransport(app=app)

@@ -49,6 +49,18 @@ _TIER_RANK = {SubscriptionTier.FREE.value: 0, SubscriptionTier.PROFESSIONAL.valu
               SubscriptionTier.FIRM.value: 2}
 
 
+def period_charge(tier: str, cycle: str) -> int:
+    """What ONE period of a plan costs, in PKR.
+
+    `TIERS[...]["price"]` is a per-MONTH figure for both cycles (the plans page
+    shows annual as "Rs 1,499 /mo"), so an annual period is twelve of them. It
+    used to charge the bare annual figure once and grant 365 days -- a year for
+    one month's price (2026-11-30).
+    """
+    price = TIERS[tier]["price"][cycle]
+    return price * 12 if cycle == BillingCycle.ANNUAL.value else price
+
+
 def _daily_price(tier: str, cycle: str) -> float:
     """PKR per day of a plan. Prices are per month; annual is billed for 12."""
     price = TIERS.get(tier, {}).get("price", {}).get(cycle, 0)
@@ -126,7 +138,7 @@ async def subscribe(lawyer_id: str, tier: str, cycle: str) -> dict:
         raise AppValidationError("Choose the Professional or Firm plan")
     if cycle not in (BillingCycle.MONTHLY.value, BillingCycle.ANNUAL.value):
         raise AppValidationError("Invalid billing cycle")
-    amount = TIERS[tier]["price"][cycle]
+    amount = period_charge(tier, cycle)
 
     # Renewing the same plan adds a period after the current one (activate()).
     # Switching plan mid-period has no proration, so it would throw away paid

@@ -90,6 +90,9 @@ export const LAWYER_AGREEMENTS_CSS = `[data-lawyer-agreements].la-page{flex:1;mi
 [data-lawyer-agreements] .al-btn{--a:var(--brand-text);display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--a) 38%,transparent);background:color-mix(in srgb,var(--a) 13%,var(--surface));color:var(--a);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .2s,color .2s,border-color .2s,transform .12s}
 [data-lawyer-agreements] .al-btn:hover{background:var(--a);border-color:transparent;color:#04262c}
 [data-lawyer-agreements] .al-btn.solid{background:linear-gradient(135deg,#3EE0A1,#2EC4D6);border-color:transparent;color:#04212A}
+/* Light mode (2026-11-30): the tinted outline was near-invisible on white; Open is a filled teal there. */
+[data-lawyer-agreements][data-mode="light"] .al-btn:not(.solid){background:var(--teal);border-color:transparent;color:#fff}
+[data-lawyer-agreements][data-mode="light"] .al-btn:not(.solid):hover{background:var(--teal-hover);color:#fff}
 [data-lawyer-agreements] .al-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
 [data-lawyer-agreements] .al-empty{padding:44px 20px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.6}
 [data-lawyer-agreements]{--tone-gold:var(--gold);--tone-teal:var(--teal-ink);--tone-mint:var(--brand-text);--tone-red:var(--danger);--tone-grey:var(--muted);display:flex;flex-direction:column;gap:18px;color:var(--ink);font:15px/1.5 "Hanken Grotesk",system-ui,sans-serif}

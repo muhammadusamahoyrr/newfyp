@@ -260,6 +260,8 @@ const CSS = `[data-dash-ws]{flex:none;min-height:100%;color:var(--ink);font-fami
 [data-dash-ws] .db-next{display:grid;gap:10px;align-content:start;padding:20px 22px;background:var(--surface)}
 [data-dash-ws] .db-tag{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--c,#3CCFE0)}
 [data-dash-ws] .db-tag i{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 20%,transparent)}
+/* Light mode (2026-11-30): the kind colours are bright for a dark card; darken them on white. */
+[data-dash-ws][data-mode="light"] .db-tag{color:color-mix(in srgb,var(--c,#3CCFE0) 55%,#00262E)}
 [data-dash-ws] .db-next h3{margin:0;font-family:"Literata",Georgia,serif;font-size:22px;font-weight:600;line-height:1.25}
 [data-dash-ws] .db-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--muted);line-height:1.5}
 [data-dash-ws] .db-count-down{display:flex;align-items:baseline;gap:8px}
@@ -274,7 +276,7 @@ const CSS = `[data-dash-ws]{flex:none;min-height:100%;color:var(--ink);font-fami
 [data-dash-ws] .db-kpi-l{padding-right:24px;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--muted)}
 [data-dash-ws] .db-kpi-v{font-family:"Literata",Georgia,serif;font-size:32px;font-weight:600;line-height:1.15}
 [data-dash-ws] .db-kpi-s{font-size:12.5px;color:var(--muted)}
-[data-dash-ws] .db-kpi-s.warn{color:#F2C35E}
+[data-dash-ws] .db-kpi-s.warn{color:var(--gold)}
 [data-dash-ws] .db-skel{display:inline-block;width:52px;height:28px;border-radius:8px;vertical-align:middle;background:linear-gradient(90deg,var(--surface-2) 0%,color-mix(in srgb,var(--line-strong) 70%,transparent) 50%,var(--surface-2) 100%);background-size:200% 100%;animation:dbShim 1.2s linear infinite}
 @keyframes dbShim{from{background-position:200% 0}to{background-position:-200% 0}}
 [data-dash-ws] .db-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -304,12 +306,12 @@ const CSS = `[data-dash-ws]{flex:none;min-height:100%;color:var(--ink);font-fami
 [data-dash-ws] .db-ch .db-new{margin-right:auto;font-size:12px;font-weight:800;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--teal-ink) 16%,transparent);color:var(--teal-ink)}
 [data-dash-ws] .db-grp{display:flex;justify-content:space-between;padding:9px 20px;background:var(--surface-2);border-top:1px solid var(--line);font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 [data-dash-ws] .db-grp.over{color:#F28B80}
-[data-dash-ws] .db-grp.soon{color:#F2C35E}
+[data-dash-ws] .db-grp.soon{color:var(--gold)}
 [data-dash-ws] .db-dl{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 20px;border-top:1px solid var(--line);cursor:pointer}
 [data-dash-ws] .db-dl:hover{background:var(--hover-tint)}
 [data-dash-ws] .db-dl .when{font-size:13px;font-weight:700;color:var(--muted)}
 [data-dash-ws] .db-dl .when.over{color:#F28B80}
-[data-dash-ws] .db-dl .when.soon{color:#F2C35E}
+[data-dash-ws] .db-dl .when.soon{color:var(--gold)}
 [data-dash-ws] .db-dl b{display:flex;align-items:center;gap:8px;font-size:14.5px;min-width:0}
 [data-dash-ws] .db-dl b span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-dash-ws] .db-dl small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -329,7 +331,7 @@ const CSS = `[data-dash-ws]{flex:none;min-height:100%;color:var(--ink);font-fami
 [data-dash-ws] .db-ti b{display:block;font-size:14.5px}
 [data-dash-ws] .db-ti small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
 [data-dash-ws] .db-ti.past{opacity:.5}
-[data-dash-ws] .db-soon{font-size:12px;font-weight:700;color:#F2C35E}
+[data-dash-ws] .db-soon{font-size:12px;font-weight:700;color:var(--gold)}
 [data-dash-ws] .db-now{display:grid;grid-template-columns:52px 22px 1fr;gap:10px;align-items:center;padding:2px 0}
 [data-dash-ws] .db-now span{font-family:"JetBrains Mono",monospace;font-size:12.5px;font-weight:700;color:#F28B80}
 [data-dash-ws] .db-now i{width:12px;height:12px;border-radius:50%;background:#F28B80;justify-self:center}

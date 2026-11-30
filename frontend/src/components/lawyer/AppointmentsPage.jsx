@@ -124,6 +124,7 @@ const DID_NOT_HAPPEN = new Set(["Cancelled", "No Show", "Expired"]);
 
 
 function StatusBadge({ status }) {
+    const { t } = useTheme() || {};
     // Neutral, not Upcoming — but DEFENCE IN DEPTH ONLY, and worth being
     // straight about: this branch is currently unreachable. The single caller
     // passes a status produced by `mapApiAppt`, whose range is
@@ -138,10 +139,10 @@ function StatusBadge({ status }) {
         <span style={{
             display: "inline-flex", alignItems: "center", gap: 5,
             padding: "4px 11px", borderRadius: 999,
-            background: s.bg, color: s.color,
+            background: s.bg, color: onLight(t, s.color),
             border: `1.5px solid ${s.border}`,
             fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap",
-            boxShadow: `0 0 8px ${s.dot}30`,
+            boxShadow: t && t.mode === "light" ? "none" : `0 0 8px ${s.dot}30`,
         }}>
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: s.dot, flexShrink: 0, boxShadow: `0 0 4px ${s.dot}` }} />
             {status}
@@ -1853,6 +1854,11 @@ const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 // green for what is done.
 const CYAN = "#6ADDEB";
 const GOLD_SOFT = "#F2C35E";
+// Light mode (2026-11-30): a bright colour made for a dark card, darkened to read on white.
+const onLight = (t, c) => (t && t.mode === "light" ? `color-mix(in srgb, ${c} 55%, #1E1C21)` : c);
+const btnFill = (t) => (t && t.mode === "light"
+    ? { border: "1px solid #D5D2DA", background: "#ECEAEF", color: "#1E1C21" }
+    : BTN_FILL);
 const BTN_MINT = { border: "none", background: "linear-gradient(135deg,#3EE0A1,#2EC4D6)", color: "#04212A", boxShadow: "none" };
 const BTN_TEAL = { border: "none", background: "linear-gradient(180deg,#8AE7F2 0%,#5BCFE2 55%,#3FBFD6 100%)", color: "#04212A", boxShadow: "none" };
 const BTN_GOLD = { border: "none", background: "#F2C35E", color: "#2A1E00", boxShadow: "none" };
@@ -1882,7 +1888,7 @@ function dashCard(t, extra = {}) {
 
 function DashLabel({ children, color, t }) {
     return (
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: color || t.textMuted }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: color ? onLight(t, color) : t.textMuted }}>
             {children}
         </div>
     );
@@ -1934,7 +1940,7 @@ function PendingCard({ t, total, items, now, canAccept, onReview, onAcceptAll, c
             <div style={{ display: "flex", alignItems: "center", gap: 14, position: "relative" }}>
                 {/* The display serif (Cormorant Garamond, as the page headings)
                     for the figure and its headline; DM Sans for everything else. */}
-                <span data-value className="serif" style={{ fontSize: 62, lineHeight: 0.85, fontWeight: 700, color: GOLD_SOFT, textShadow: "0 2px 18px rgba(242,195,94,0.25)" }}>{count}</span>
+                <span data-value className="serif" style={{ fontSize: 62, lineHeight: 0.85, fontWeight: 700, color: onLight(t, GOLD_SOFT), textShadow: t.mode === "light" ? "none" : "0 2px 18px rgba(242,195,94,0.25)" }}>{count}</span>
                 <div>
                     <div className="serif" style={{ fontSize: 25, lineHeight: 1.1, fontWeight: 700, color: t.text }}>{count === 1 ? "request waiting" : "requests waiting"}</div>
                     <div style={{ fontSize: 12.5, color: t.textMuted, marginTop: 4 }}>
@@ -1980,14 +1986,14 @@ function PendingCard({ t, total, items, now, canAccept, onReview, onAcceptAll, c
                     {step === "idle" && (<>
                         <button type="button" disabled={acceptable.length === 0} onClick={() => setStep("confirm")}
                             title={acceptable.length === 0 ? (clashN ? "Every open request clashes with your diary — accept them one by one" : "No request can be accepted: none, or their times have passed") : undefined}
-                            style={{ ...pillStyle(t), height: 33, padding: "0 14px", fontSize: 12.5, ...BTN_FILL, opacity: acceptable.length === 0 ? 0.5 : 1, cursor: acceptable.length === 0 ? "not-allowed" : "pointer" }}>Accept all</button>
+                            style={{ ...pillStyle(t), height: 33, padding: "0 14px", fontSize: 12.5, ...btnFill(t), opacity: acceptable.length === 0 ? 0.5 : 1, cursor: acceptable.length === 0 ? "not-allowed" : "pointer" }}>Accept all</button>
                         <button type="button" onClick={() => onReview()} style={{ ...pillStyle(t), height: 33, padding: "0 16px", fontSize: 12.5, ...BTN_MINT }}>Answer appointment requests</button>
                     </>)}
                     {step !== "idle" && (<>
                         <span style={{ fontSize: 12.5, color: t.textMuted }}>
                             Accept {acceptable.length} request{acceptable.length === 1 ? "" : "s"}{(passedN || clashN) ? ` (${[passedN ? `${passedN} already passed` : null, clashN ? `${clashN} clash${clashN === 1 ? "es" : ""} with your diary — accept ${clashN === 1 ? "it" : "them"} one by one` : null].filter(Boolean).join(", ")})` : ""}?
                         </span>
-                        <button type="button" disabled={step === "busy"} onClick={() => setStep("idle")} style={{ ...pillStyle(t), height: 33, padding: "0 14px", fontSize: 12.5, ...BTN_FILL }}>Cancel</button>
+                        <button type="button" disabled={step === "busy"} onClick={() => setStep("idle")} style={{ ...pillStyle(t), height: 33, padding: "0 14px", fontSize: 12.5, ...btnFill(t) }}>Cancel</button>
                         <button type="button" disabled={step === "busy"} onClick={run} style={{ ...pillStyle(t), height: 33, padding: "0 16px", fontSize: 12.5, ...BTN_MINT }}>
                             {step === "busy" ? "Accepting…" : "Confirm"}
                         </button>
@@ -2659,7 +2665,16 @@ export const APPTS_THEME_CSS = `[data-appts-ws]{height:100%;box-sizing:border-bo
 [data-appts-ws] .lc-btn.primary:hover:not(:disabled),[data-appts-ws] .ld-foot .ad-btn.primary:hover:not(:disabled),[data-appts-ws] .ad-actions .ad-btn.primary:hover:not(:disabled){filter:brightness(1.08);color:#fff}
 [data-appts-ws] .lc-btn.primary:disabled,[data-appts-ws] .ld-foot .ad-btn.primary:disabled{box-shadow:none}
 [data-appts-ws] .ld-foot .ad-btn.danger.solid{border:1px solid transparent;background:#d9475f;color:#fff}
-[data-appts-ws] .ld-foot .ad-btn.danger.solid:hover:not(:disabled){filter:brightness(1.08);background:#d9475f;color:#fff}`;
+[data-appts-ws] .ld-foot .ad-btn.danger.solid:hover:not(:disabled){filter:brightness(1.08);background:#d9475f;color:#fff}
+/* Light mode (2026-11-30): the bright status colours darkened to read on white; Message filled. */
+[data-appts-ws][data-mode="light"] .lc-needs{color:#8A5A00;background:rgba(146,101,11,.10);border-color:rgba(146,101,11,.35)}
+[data-appts-ws][data-mode="light"] .lc-when{color:color-mix(in srgb,var(--c) 55%,#1E1C21)}
+[data-appts-ws][data-mode="light"] .lc-kind{color:#1F5FA8;background:rgba(31,95,168,.08);border-color:rgba(31,95,168,.3)}
+[data-appts-ws][data-mode="light"] .lc-flag.ok{color:#0E7A55}
+[data-appts-ws][data-mode="light"] .lc-flag.warn{color:#8A5A00}
+[data-appts-ws][data-mode="light"] .lc-av{border-color:color-mix(in srgb,var(--c,#38d8c4) 70%,#1E1C21)}
+[data-appts-ws][data-mode="light"] .lc .lc-btn:not(.primary):not(.go):not(.danger){border:1px solid #D5D2DA;background:#ECEAEF;color:#1E1C21}
+[data-appts-ws][data-mode="light"] .lc .lc-btn.danger{border-color:rgba(180,35,24,.35);background:rgba(180,35,24,.08);color:#B42318}`;
 
 /* ── THE LIST'S CARDS AND THEIR DIALOGS (2026-10-12) ────────────────────────
  * One card per appointment: who, when, how, about what, the client's note,
@@ -4232,11 +4247,13 @@ function AppointmentsScreen() {
                                                 ...(on
                                                     ? { background: tone.solid, border: `1px solid ${tone.solid}`, color: tone.onSolid, boxShadow: `0 4px 14px ${tone.glow}` }
                                                     : nudge
-                                                        ? { background: tone.soft, border: `1px solid ${tone.edge}`, color: tone.text }
-                                                        : { background: "rgba(10,30,34,0.55)", border: "1px solid rgba(56,216,196,0.16)", color: "#a9d8d2" }),
+                                                        ? { background: tone.soft, border: `1px solid ${tone.edge}`, color: onLight(t, tone.text) }
+                                                        : t.mode === "light"
+                                                            ? { background: "#FFFFFF", border: "1px solid #D5D2DA", color: "#3A3740" }
+                                                            : { background: "rgba(10,30,34,0.55)", border: "1px solid rgba(56,216,196,0.16)", color: "#a9d8d2" }),
                                             }}
                                                 onMouseEnter={e => { if (!on) e.currentTarget.style.borderColor = tone.edge; }}
-                                                onMouseLeave={e => { if (!on) e.currentTarget.style.borderColor = nudge ? tone.edge : "rgba(56,216,196,0.16)"; }}>
+                                                onMouseLeave={e => { if (!on) e.currentTarget.style.borderColor = nudge ? tone.edge : (t.mode === "light" ? "#D5D2DA" : "rgba(56,216,196,0.16)"); }}>
                                                 {tab}
                                                 {showCount && <span style={{ fontWeight: 600, opacity: on ? 0.9 : 0.75 }}>({n})</span>}
                                             </button>
@@ -4247,7 +4264,7 @@ function AppointmentsScreen() {
                                 {/* ── Appointment cards ───────────────── */}
                                 {listNotice && (
                                     <div role="status" data-list-notice style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 12,
-                                        background: "rgba(232,184,75,0.12)", border: "1px solid rgba(232,184,75,0.45)", color: "#e8b84b", fontSize: 13, fontWeight: 600 }}>
+                                        background: "rgba(232,184,75,0.12)", border: "1px solid rgba(232,184,75,0.45)", color: onLight(t, "#e8b84b"), fontSize: 13, fontWeight: 600 }}>
                                         <span style={{ flex: 1 }}>{listNotice}</span>
                                         <button type="button" aria-label="Dismiss" onClick={() => setListNotice(null)}
                                             style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 15 }}>✕</button>
