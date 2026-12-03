@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+# Starlette's class: `request.form()` returns it, and FastAPI's UploadFile is a
+# SUBCLASS, so an isinstance check against FastAPI's would refuse every file.
+from starlette.datastructures import UploadFile
 
 from app.core.exceptions import AppValidationError
 from app.dependencies import require_lawyer
@@ -20,16 +23,36 @@ _FORM_OVERHEAD = 64 * 1024
 async def upload_case_file(
     case_id: str,
     request: Request,
-    file: UploadFile = File(...),
     current_user: dict = Depends(require_lawyer),
 ):
-    # Refuse an oversized body from its declared length before reading it.
+    """The body's size is checked BEFORE it is read (2026-12-02).
+
+    The file used to be a declared `File(...)` parameter, which makes FastAPI
+    parse and spool the WHOLE multipart body to disk before this handler runs,
+    so the size check below came too late -- and a chunked request with no
+    Content-Length skipped it entirely, letting any lawyer push an unbounded
+    upload to temporary disk. The form is now parsed here, after the check, as
+    document_analyses does. (Uvicorn reads exactly the declared length, so a
+    body cannot run past what Content-Length says.)
+    """
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > case_files.MAX_BYTES + _FORM_OVERHEAD:
-        raise AppValidationError("The file is larger than 10 MB.")
-    data = await file.read(case_files.MAX_BYTES + 1)
-    await file.close()
-    return await case_files.upload(case_id, str(current_user["_id"]), data, file.filename)
+    if declared is None:
+        raise HTTPException(status_code=411, detail="The upload must declare its size.")
+    if not declared.isdigit():
+        raise AppValidationError("The upload declared an invalid size.")
+    if int(declared) > case_files.MAX_BYTES + _FORM_OVERHEAD:
+        raise HTTPException(status_code=413, detail="The file is larger than 10 MB.")
+
+    form = await request.form(max_files=1, max_fields=4)
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise AppValidationError("Attach the file to upload.")
+        data = await file.read(case_files.MAX_BYTES + 1)
+        filename = file.filename
+    finally:
+        await form.close()
+    return await case_files.upload(case_id, str(current_user["_id"]), data, filename)
 
 
 @router.get("/{case_id}")

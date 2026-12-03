@@ -185,3 +185,17 @@ async def test_an_appointment_on_a_case_this_lawyer_handles_is_a_case_meeting(la
         assert [(x["case_meeting"], x["case_number"]) for x in r["items"]] == [(True, "ATT-1")]
     finally:
         await get_cases_col().delete_many({"_id": {"$in": [f"{lawyer}-k1", f"{lawyer}-k2"]}})
+
+
+@pytest.mark.parametrize("expiry_on", [False, True])
+async def test_a_request_whose_time_has_passed_ranks_with_history(lawyer, monkeypatch, expiry_on):
+    """2026-12-03: it can no longer be confirmed (timing_error), and
+    lawyer_actions no longer counts it, so "All" must not list it as work."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "appointment_expiry_enabled", expiry_on)
+    live = await _appt(lawyer, "live", "pending", 3000)
+    gone = await _appt(lawyer, "gone", "pending", -2000)
+    upcoming = await _appt(lawyer, "up", "confirmed", 500)
+    async with _as(lawyer) as c:
+        r = (await c.get("/appointments", params={"order": "action", "page_size": 50})).json()
+    assert [x["id"] for x in r["items"]] == [live, upcoming, gone]

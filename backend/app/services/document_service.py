@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import secrets
 from datetime import datetime, timezone
 
@@ -272,7 +273,7 @@ Extract these fields from the case description (JSON only):
   "recipient_name": "full name of the person receiving the notice",
   "recipient_address": "recipient's address",
   "notice_body": "2-3 paragraph body of the legal notice describing the grievance, facts, and legal basis",
-  "demand": "what the sender demands the recipient to do",
+  "demand": "what the recipient must do, worded to complete 'You are hereby called upon to: ...' (start with a verb such as Pay, Vacate, Return; never with the word demand). If it is a payment, include the exact amount the description states; never invent or calculate an amount",
   "response_days": "number of days given to respond (default 15)",
   "date": "today's date in DD Month YYYY format"
 }""",
@@ -398,6 +399,30 @@ Extract these fields from the case description (JSON only):
 }
 
 
+# "Demand payment" under "You are hereby called upon to:" asks the recipient for
+# nothing in particular (2026-12-02: the description said Rs. 500,000). Only a
+# bare payment phrase is affected; a demand that says anything more is kept.
+_BARE_PAYMENT_WORDS = frozenset(
+    "to i we the demand demands demanding request requests requesting make made for of immediate immediately full "
+    "pay paid payment repay repayment amount money sum due dues outstanding cheque within in day days".split())
+_PAYMENT_WORD = re.compile(r"\b(?:re)?pay(?:ment)?\b", re.IGNORECASE)
+_AMOUNT = re.compile(
+    r"(?:\b(?:rs|pkr|rupees|rupay)\b\.?\s*[\d,]*\d)|(?:\d[\d,.]*\s*(?:/-|lakhs?|lacs?|crores?|hazar|thousand|million|rupees|rupay))",
+    re.IGNORECASE)
+
+
+def _clear_bare_payment_demand(template_type: str, fields: dict, source: str) -> dict:
+    """Blank a legal notice demand that only says "pay" when the description
+    states an amount. Blank means the client is asked for it: the amount is
+    never filled in here, because what is still owed may not be what was lent."""
+    demand = fields.get("demand")
+    if (template_type == "legal_notice" and isinstance(demand, str) and _AMOUNT.search(source or "")
+            and _PAYMENT_WORD.search(demand) and not re.search(r"\d[\d,]{3,}", demand)
+            and all(w in _BARE_PAYMENT_WORDS or w.isdigit() for w in re.findall(r"\w+", demand.lower()))):
+        return {**fields, "demand": ""}
+    return fields
+
+
 def supports_field_extraction(template_type: str) -> bool:
     """Whether the case-to-fields extractor knows this exact instrument.
 
@@ -471,7 +496,7 @@ async def extract_fields(case_id: str, client_id: str, template_type: str) -> di
             parsed = json.loads(text)
             if not isinstance(parsed, dict):
                 raise ValueError(f"expected a JSON object, got {type(parsed).__name__}")
-            fields = parsed
+            fields = _clear_bare_payment_demand(template_type, parsed, description)
             status = "ok" if any(str(v).strip() for v in fields.values()) else "empty"
             break
         except Exception as exc:
@@ -579,27 +604,30 @@ async def extract_fields_from_text(text: str, template_type: str) -> dict:
         raise AppValidationError("No description provided")
 
     user_msg = _fenced_description(text, prompt)
-    try:
-        llm = get_llm(purpose=PURPOSE_DOCUMENT_DRAFTING)
-        response = await asyncio.to_thread(llm.invoke, [
-            {"role": "system", "content": _EXTRACT_SYSTEM},
-            {"role": "user",   "content": user_msg},
-        ])
-        raw = response.content.strip()
-        if raw.startswith("```"):
-            raw = raw.split("```")[1]
-            if raw.startswith("json"):
-                raw = raw[4:]
-        parsed = json.loads(raw)
-        if not isinstance(parsed, dict):
-            raise ValueError(
-                f"expected a JSON object, got {type(parsed).__name__}")
-        return parsed
-    except AppValidationError:
-        raise
-    except Exception as exc:
-        logger.warning("Free-text field extraction failed: %s", exc)
-        return {}
+    # One retry, as extract_fields does: a model that broke its JSON once used to
+    # cost the client every field (measured live 2026-12-02, 1 of 2 plans).
+    for attempt in (1, 2):
+        try:
+            llm = get_llm(purpose=PURPOSE_DOCUMENT_DRAFTING)
+            response = await asyncio.to_thread(llm.invoke, [
+                {"role": "system", "content": _EXTRACT_SYSTEM},
+                {"role": "user",   "content": user_msg},
+            ])
+            raw = response.content.strip()
+            if raw.startswith("```"):
+                raw = raw.split("```")[1]
+                if raw.startswith("json"):
+                    raw = raw[4:]
+            parsed = json.loads(raw)
+            if not isinstance(parsed, dict):
+                raise ValueError(
+                    f"expected a JSON object, got {type(parsed).__name__}")
+            return _clear_bare_payment_demand(template_type, parsed, text)
+        except AppValidationError:
+            raise
+        except Exception as exc:
+            logger.warning("Free-text field extraction attempt %d failed: %s", attempt, exc)
+    return {}
 
 
 async def generate_standalone(client_id: str, template_type: str, fields: dict) -> dict:

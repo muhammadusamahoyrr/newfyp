@@ -117,8 +117,16 @@ class SafepayProvider:
         tracker = d.get("tracker") or d.get("token") or ""
         state = (d.get("state") or d.get("status") or "").lower()
         status = "paid" if state in ("tracker_ended", "paid", "completed", "succeeded") else state
-        return {
-            "event_id": data.get("token") or d.get("tracker") or json.dumps(data)[:64],
-            "provider_ref": tracker,
-            "status": status,
-        }
+        # The fallback id is a HASH OF THE WHOLE BODY (2026-12-02). It was the
+        # first 64 characters of the JSON, which two different events can share
+        # (same leading keys), so a real event could be deduped as a replay.
+        event_id = (data.get("token") or d.get("tracker")
+                    or "body-sha256:" + hashlib.sha256(raw_body or b"").hexdigest())
+        event = {"event_id": event_id, "provider_ref": tracker, "status": status}
+        # Carried through when present, so settlement can refuse a charge that
+        # does not match the payment (payment_service.handle_webhook).
+        if d.get("amount") is not None:
+            event["amount"] = d.get("amount")
+        if d.get("currency"):
+            event["currency"] = d.get("currency")
+        return event

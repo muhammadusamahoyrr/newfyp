@@ -132,19 +132,19 @@ class AppointmentRepository(BaseRepository):
         consistent with the order and with `total`.
         """
         ended = {"$and": [{"$eq": ["$status", "confirmed"]}, {"$lt": ["$end_at", now]}]}
-        # Answerable = lawyer_actions' rule, exactly (2026-11-30). With expiry
-        # ON, a request past its answer-by time is dead (the sweep retires it,
-        # confirm refuses it), so it sorts into history. With expiry OFF -- the
-        # default -- it can still be accepted and the dashboard still counts it,
-        # so it must still sort as a request to answer. This used to apply the
-        # expiry-ON rule always, so a counted request sat at the bottom.
+        # Answerable = lawyer_actions' rule, exactly (2026-11-30). A request
+        # whose time has passed is never answerable: confirm refuses a past
+        # slot whatever the expiry flag says, so it sorts into history
+        # (2026-12-03). With expiry ON, a request past its answer-by time is
+        # dead too (the sweep retires it, confirm refuses it).
         from app.services.appointment_expiry import expiry_enabled
+        future = {"$gt": ["$scheduled_at", now]}
         if expiry_enabled():
-            answerable = {"$and": [{"$eq": ["$status", "pending"]},
+            answerable = {"$and": [{"$eq": ["$status", "pending"]}, future,
                                    {"$or": [{"$eq": [{"$ifNull": ["$expires_at", None]}, None]},
                                             {"$gt": ["$expires_at", now]}]}]}
         else:
-            answerable = {"$eq": ["$status", "pending"]}
+            answerable = {"$and": [{"$eq": ["$status", "pending"]}, future]}
         millis = lambda field: {"$toLong": {"$ifNull": [field, "$scheduled_at"]}}
         pipeline = [
             {"$match": q},

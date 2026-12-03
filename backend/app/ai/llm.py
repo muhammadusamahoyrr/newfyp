@@ -331,8 +331,14 @@ def _failover_exceptions() -> tuple:
     excs: list = []
     try:
         import openai
+        # LengthFinishReasonError (2026-12-02): structured output that ran into
+        # the token cap. Same cause as the 400 above -- the 8B model ran away on
+        # a Roman Urdu question and the turn died as "temporarily unavailable"
+        # although three other providers were configured. A content-filter stop
+        # is NOT included: that must surface, not be shopped around.
         excs += [openai.APIConnectionError, openai.InternalServerError,
-                 openai.RateLimitError, openai.BadRequestError]
+                 openai.RateLimitError, openai.BadRequestError,
+                 openai.LengthFinishReasonError]
     except Exception:
         pass
     try:

@@ -218,3 +218,56 @@ async def test_a_second_paid_plan_never_downgrades_a_running_period(mongo):
         assert abs((end - expected).total_seconds()) < 120
     finally:
         await get_subscriptions_col().delete_many({"lawyer_id": lawyer})
+
+
+# ── 2026-12-02: deactivating (or re-roling) an account ends its sessions ──
+
+async def _user_with_session(role="client"):
+    from datetime import timedelta
+    from app.db.collections import get_users_col
+    from app.services import auth_sessions
+    uid, sid = f"HS-{_t()}", f"HS-S-{_t()}"
+    await get_users_col().insert_one({"_id": uid, "role": role, "is_active": True,
+                                      "full_name": "Session User", "email": f"{uid}@x.test"})
+    await auth_sessions.create(session_id=sid, user_id=uid, refresh_token_id=f"rt-{_t()}",
+                               expires_at=datetime.now(timezone.utc) + timedelta(days=7))
+    return uid, sid
+
+
+async def _cleanup(uid):
+    from app.db.collections import get_auth_sessions_col, get_users_col
+    await get_users_col().delete_one({"_id": uid})
+    await get_auth_sessions_col().delete_many({"user_id": uid})
+
+
+async def test_deactivating_an_account_ends_its_sessions_for_good(mongo):
+    """Reactivating used to bring every old session (an attacker's included)
+    straight back, because deactivation only flipped `is_active`."""
+    from app.core.security import TOKENS_VALID_FROM
+    from app.db.collections import get_users_col
+    from app.services import admin_service, auth_sessions
+    uid, sid = await _user_with_session()
+    try:
+        assert await auth_sessions.is_active(sid, uid)
+        await admin_service.update_user(uid, {"is_active": False}, actor=ADMIN)
+        assert not await auth_sessions.is_active(sid, uid), "the session survived deactivation"
+        assert (await get_users_col().find_one({"_id": uid})).get(TOKENS_VALID_FROM), \
+            "issued tokens were not cut off"
+
+        await admin_service.update_user(uid, {"is_active": True}, actor=ADMIN)
+        assert not await auth_sessions.is_active(sid, uid), "reactivation revived the old session"
+    finally:
+        await _cleanup(uid)
+
+
+async def test_a_role_change_ends_sessions_but_a_name_edit_does_not(mongo):
+    from app.services import admin_service, auth_sessions
+    uid, sid = await _user_with_session()
+    try:
+        await admin_service.update_user(uid, {"full_name": "Renamed"}, actor=ADMIN)
+        assert await auth_sessions.is_active(sid, uid), "a harmless edit signed the user out"
+
+        await admin_service.update_user(uid, {"role": "lawyer"}, actor=ADMIN)
+        assert not await auth_sessions.is_active(sid, uid), "a role change kept the old session"
+    finally:
+        await _cleanup(uid)

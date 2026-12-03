@@ -554,6 +554,14 @@ async def review(
         return _replay_or_mismatch(prior, fp)
 
     if doc.get("submitted_to") != reviewer_id:
+        # This lawyer's OWN other decision got there first (approve and reject
+        # sent together, or a second tab): a return or reject clears
+        # `submitted_to`, and the loser was told "not submitted to you" -- 4 in
+        # 150 raced pairs (2026-12-03). It is the same stale view the write's
+        # guard reports as 409. Only while nothing is pending and the last
+        # decision is theirs: a document resubmitted to another lawyer is still 403.
+        if doc.get("submitted_to") is None and doc.get("reviewer_id") == reviewer_id:
+            raise ConflictError("This document changed since you loaded it — reload and try again.")
         raise ForbiddenError("This document was not submitted to you")
 
     if doc.get("review_status") != "submitted":

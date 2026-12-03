@@ -243,11 +243,28 @@ def run_decision_engine(state: dict) -> dict:
         case_type=state.get("case_type", "") or "",
     )
 
+    # The provision that governs the stated facts was found by identity
+    # (retrieval_node.apply_concept_provisions). The relevance score is a MEAN
+    # over every graded chunk, so one exact provision among seven unrelated ones
+    # scored 0.13 and the turn was refused with the law in hand. The answer is
+    # still checked claim by claim downstream. Client chat only.
+    governing = [c for c in chunks if c.get("concept_provision")] if state.get("surface") == "client" else []
+    overridden = action != "answer" and bool(governing)
+    if overridden:
+        logger.info("decision_engine: %s -> answer (concept provision in evidence)", action)
+        action, source = "answer", "concept_provision"
+
     updates: dict = {
         "arbitration_output":     action,
         "arbitration_source":     source,
         "arbitration_confidence": confidence,
     }
+
+    # Only that provision is answered from: the rest is what the engine had just
+    # judged too weak, and the answer listed it as applicable law (CPC s.1/s.16,
+    # Transfer of Property s.125 beside a bounced cheque).
+    if overridden:
+        updates["reranked_chunks"] = governing
 
     # Increment clarification_depth on each defer so binary mode activates
     if action == "defer":

@@ -100,3 +100,48 @@ async def test_a_lawyer_taken_off_the_case_loses_its_files():
     await get_cases_col().update_one({"_id": CASE}, {"$set": {"lawyer_id": OTHER}})
     with pytest.raises(HTTPException):
         await case_files.read(CASE, up["id"], LAWYER)
+
+
+# ── 2026-12-02: the ROUTE checks the size before the body is read ──
+
+def _as_lawyer():
+    from httpx import ASGITransport, AsyncClient
+    from app.dependencies import require_lawyer
+    from app.main import app
+    app.dependency_overrides[require_lawyer] = lambda: {"_id": LAWYER, "role": "lawyer"}
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1")
+
+
+@pytest.fixture(autouse=True)
+def _clear_overrides():
+    from app.main import app
+    yield
+    app.dependency_overrides.clear()
+
+
+async def test_the_route_accepts_a_normal_upload():
+    async with _as_lawyer() as c:
+        r = await c.post(f"/case-files/{CASE}", files={"file": ("summons.pdf", PDF, "application/pdf")})
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "summons.pdf"
+
+
+async def test_an_oversized_declared_body_is_refused_before_it_is_read():
+    async with _as_lawyer() as c:
+        r = await c.post(f"/case-files/{CASE}", content=b"x",
+                         headers={"content-type": "multipart/form-data; boundary=b",
+                                  "content-length": str(case_files.MAX_BYTES + 10 * 1024 * 1024)})
+    assert r.status_code == 413
+
+
+async def test_a_body_with_no_declared_size_is_refused():
+    """A chunked upload used to skip the size check and spool to disk unbounded."""
+    async def chunks():
+        yield b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\n\r\n"
+        yield PDF
+        yield b"\r\n--b--\r\n"
+
+    async with _as_lawyer() as c:
+        r = await c.post(f"/case-files/{CASE}", content=chunks(),
+                         headers={"content-type": "multipart/form-data; boundary=b"})
+    assert r.status_code == 411

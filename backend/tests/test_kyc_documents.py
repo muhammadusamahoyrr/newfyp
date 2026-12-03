@@ -306,3 +306,65 @@ def test_the_retry_sweep_is_scheduled_behind_the_scheduler_gate():
     gate = src[src.index("if redis_enabled() or settings.run_schedulers:"):src.index("# The provenance relay is NOT behind that gate.")]
     assert "_kyc_erasure_retry()" in gate
     assert src.count("_asyncio.create_task(_kyc_erasure_retry())") == 1
+
+
+# ── 2026-12-02: changing what was approved sends the account back for review ──
+
+async def _approve(uid):
+    from app.db.collections import get_users_col
+    await get_users_col().update_one({"_id": uid}, {"$set": {
+        "lawyer_profile.kyc_verified": True, "lawyer_profile.kyc_status": "approved"}})
+
+
+async def _kyc(uid):
+    from app.db.collections import get_users_col
+    lp = (await get_users_col().find_one({"_id": uid}))["lawyer_profile"]
+    return lp.get("kyc_verified"), lp.get("kyc_status")
+
+
+@pytest.fixture
+def admins_review(monkeypatch):
+    """Production policy: admins approve lawyers (auto-approve off)."""
+    from app.core.config import settings
+    from app.ai import lawyer_embeddings
+    forgotten = []
+    monkeypatch.setattr(settings, "lawyer_auto_approve", False)
+    monkeypatch.setattr(lawyer_embeddings, "forget_lawyers", lambda ids: forgotten.extend(ids))
+    monkeypatch.setattr(lawyer_embeddings, "schedule_embed", lambda *_a, **_k: None)
+    return forgotten
+
+
+async def test_a_new_bar_number_after_approval_needs_review_again(world, admins_review):
+    from app.services import user_service
+    await _approve(world["lawyer"])
+    await user_service.update_lawyer_profile(world["lawyer"], {"bar_number": "PBC/NEW/999"})
+    assert await _kyc(world["lawyer"]) == (False, "pending")
+    assert world["lawyer"] in admins_review, "a lawyer awaiting review stayed matchable"
+
+
+async def test_the_same_bar_number_resaved_keeps_the_approval(world, admins_review):
+    from app.db.collections import get_users_col
+    from app.services import user_service
+    await _approve(world["lawyer"])
+    same = (await get_users_col().find_one({"_id": world["lawyer"]}))["lawyer_profile"]["bar_number"]
+    await user_service.update_lawyer_profile(world["lawyer"], {"bar_number": f" {same.lower()} "})
+    assert await _kyc(world["lawyer"]) == (True, "approved")
+
+
+async def test_replacing_a_document_after_approval_needs_review_again(world, admins_review):
+    await _approve(world["lawyer"])
+    resp = await _upload(world["lawyer"], "lawyer", "bar_certificate", PDF, "bar.pdf")
+    assert resp.status_code == 200, resp.text
+    assert await _kyc(world["lawyer"]) == (False, "pending")
+
+
+async def test_under_auto_approve_a_new_bar_number_changes_nothing(world, monkeypatch):
+    """Demo policy: nothing was reviewed, so there is no approval to undo."""
+    from app.core.config import settings
+    from app.ai import lawyer_embeddings
+    from app.services import user_service
+    monkeypatch.setattr(settings, "lawyer_auto_approve", True)
+    monkeypatch.setattr(lawyer_embeddings, "schedule_embed", lambda *_a, **_k: None)
+    await _approve(world["lawyer"])
+    await user_service.update_lawyer_profile(world["lawyer"], {"bar_number": "PBC/NEW/998"})
+    assert await _kyc(world["lawyer"]) == (True, "approved")

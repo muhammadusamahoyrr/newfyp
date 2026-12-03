@@ -106,3 +106,20 @@ async def test_to_do_is_the_sum_of_the_three_action_queues():
     await _eng("la-w", "terms_proposed")
     r = await la.action_counts(L, now=NOW)
     assert r["to_do"] == 3
+
+
+@pytest.mark.parametrize("expiry_on", [False, True])
+async def test_a_request_whose_time_has_passed_is_not_work(monkeypatch, expiry_on):
+    """2026-12-03: confirm refuses a past slot whatever the expiry flag says
+    (appointment_transitions.timing_error), yet with expiry off the dashboard
+    said "1 appointment request to answer" for a meeting 53 days gone."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "appointment_expiry_enabled", expiry_on)
+    await _appt("la-open", "pending", 600)
+    await _appt("la-gone", "pending", -60 * 24 * 53)              # time long passed
+    await _appt("la-just", "pending", -1)                         # passed a minute ago
+    r = await la.action_counts(L, now=NOW)
+    assert r["appointment_requests"] == 1
+    assert r["next"]["appointment_request"] == "la-open"
+    assert await get_appointments_col().count_documents({"_id": {"$in": ["la-gone", "la-just"]},
+                                                         "status": "pending"}) == 2   # still listed

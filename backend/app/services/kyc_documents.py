@@ -150,6 +150,12 @@ async def upload(user_id: str, kind: str, file) -> dict:
             _path_for(user_id, previous).unlink(missing_ok=True)
         except (OSError, NotFoundError):
             logger.warning("could not remove replaced KYC file for %s/%s", user_id, kind)
+
+    # New evidence after an admin's approval: that approval was of the old
+    # documents, so the account goes back for review (2026-12-02).
+    from app.services.user_service import require_reverification
+    await require_reverification(
+        user_id, user.get("lawyer_profile") or {}, f"KYC document replaced after approval: {label}")
     return {kind: _public(meta)}
 
 

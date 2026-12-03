@@ -1,3 +1,4 @@
+import hashlib
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
@@ -116,12 +117,26 @@ async def login(request: Request, body: LoginRequest, response: Response):
     )
 
 
+# THE REAL LIMIT IS PER REFRESH TOKEN (2026-12-02). The decorator's key falls
+# back to the IP whenever the access token does not decode -- and an EXPIRED
+# access token, the normal reason to refresh, does not -- while every browser
+# request arrives through the Next proxy as 127.0.0.1. So "20/minute" was one
+# bucket for every user: twenty refreshes a minute site-wide (or one script)
+# and everyone's refresh got 429 and they were signed out. The decorator stays
+# as a loose global ceiling; the keyed limit is what one session may use.
+_REFRESH_GLOBAL = "600/minute"
+_REFRESH_PER_TOKEN = "20/minute"
+
+
 @router.post("/refresh", response_model=RefreshResponse)
-@limiter.limit("20/minute")
+@limiter.limit(_REFRESH_GLOBAL)
 async def refresh(request: Request, response: Response):
     token = request.cookies.get("refresh_token")
     if not token:
         raise AuthError("Refresh token missing")
+    # Keyed on a HASH: the bearer secret itself never becomes a store key.
+    await enforce_keyed_limit(_REFRESH_PER_TOKEN, "refresh",
+                              hashlib.sha256(token.encode()).hexdigest())
     result = await auth_service.refresh(token, _bearer_token(request))
     _set_refresh_cookie(response, result["refresh_token"])
     return RefreshResponse(access_token=result["access_token"])

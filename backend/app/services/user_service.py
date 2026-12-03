@@ -91,10 +91,44 @@ async def change_password(user_id: str, current_password: str, new_password: str
         user_id, reason="password_change")
 
 
+async def require_reverification(user_id: str, profile: dict, why: str) -> bool:
+    """Send an admin-approved lawyer back for review because what was reviewed
+    has changed (2026-12-02). Returns True when it did.
+
+    The approval was a decision about a Bar number and the documents behind it.
+    Changing either after approval used to keep the account verified, so a
+    lawyer could be approved on one identity and practise on another.
+
+    Only when admins approve accounts. Under LAWYER_AUTO_APPROVE (the demo
+    policy) nothing was reviewed in the first place and any new number would be
+    approved on the spot, so there is nothing to undo.
+    """
+    from app.core.config import settings
+
+    if settings.lawyer_auto_approve or not profile.get("kyc_verified"):
+        return False
+    await user_repo.update_one(
+        {"_id": user_id},
+        {"$set": {
+            "lawyer_profile.kyc_verified": False,
+            "lawyer_profile.kyc_status": KycStatus.PENDING.value,
+            "lawyer_profile.kyc_reverify_reason": why,
+            "lawyer_profile.kyc_rejection_reason": None,
+            "updated_at": datetime.now(timezone.utc),
+        }},
+    )
+    # No longer someone a client may be shown until an admin approves again.
+    from app.ai.lawyer_embeddings import forget_lawyers
+    forget_lawyers([user_id])
+    logger.info("kyc sent back for review for lawyer %s: %s", user_id, why)
+    return True
+
+
 async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
     user = await user_repo.find_by_id(user_id)
     if not user or user.get("role") != "lawyer":
         raise ForbiddenError("Only lawyers can update a lawyer profile")
+    profile_before = user.get("lawyer_profile") or {}
 
     # If a precise address was provided, geocode it and store lat/lng
     if updates.get("address"):
@@ -107,6 +141,14 @@ async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
     set_fields = {f"lawyer_profile.{k}": v for k, v in updates.items()}
     set_fields["updated_at"] = datetime.now(timezone.utc)
     await user_repo.update_one({"_id": user_id}, {"$set": set_fields})
+
+    # A different Bar number is a different identity from the one approved.
+    if "bar_number" in updates:
+        new_bar = (updates.get("bar_number") or "").strip().upper()
+        old_bar = (profile_before.get("bar_number") or "").strip().upper()
+        if new_bar != old_bar:
+            await require_reverification(
+                user_id, profile_before, "Bar number changed after approval")
 
     # Re-index only when the edit actually changed the text that was embedded.
     # The docstring on embed_lawyer has always claimed this happened; nothing

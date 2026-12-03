@@ -268,6 +268,56 @@ async def test_two_distinct_events_are_stopped_by_the_status_guard(payable):
     assert await _status(payable["payment_id"]) == "paid"
 
 
+async def test_a_second_distinct_paid_event_is_recorded_for_review(payable):
+    """2026-12-02: two tabs can both capture (every tracker is kept), so a
+    second paid event may be a second CHARGE. It used to vanish into
+    `already_paid` with no record; it is now flagged on the payment."""
+    from app.db.collections import get_payments_col
+    from app.services import payment_service as ps
+
+    await ps.handle_webhook({}, _body(payable["provider_ref"], "evt-a"))
+    await ps.handle_webhook({}, _body(payable["provider_ref"], "evt-b"))
+
+    row = await get_payments_col().find_one({"_id": payable["payment_id"]})
+    assert row.get("needs_payment_review") is True
+    assert [c["event_id"] for c in row.get("possible_duplicate_captures", [])] == ["evt-b"]
+
+
+async def test_a_paid_event_for_the_wrong_amount_does_not_settle(payable, monkeypatch):
+    """2026-12-02: the signature proves who sent the event, not that it is
+    about THIS charge. A mismatched amount is refused and flagged."""
+    from app.db.collections import get_payments_col
+    from app.services import payment_service as ps
+
+    class WrongAmount:
+        name = "safepay"
+
+        async def verify_and_parse_webhook(self, _headers, _raw):
+            return {"event_id": "evt-wrong", "provider_ref": payable["provider_ref"],
+                    "status": "paid", "amount": 1, "currency": "PKR"}
+
+    monkeypatch.setattr(ps, "get_provider", lambda: WrongAmount())
+    out = await ps.handle_webhook({}, b"{}")
+
+    assert "refused" in out
+    assert await _status(payable["payment_id"]) != "paid"
+    row = await get_payments_col().find_one({"_id": payable["payment_id"]})
+    assert row.get("needs_payment_review") is True
+
+
+async def test_a_replayed_event_is_not_flagged(payable):
+    """The same event twice is a replay (deduped), not a second capture."""
+    from app.db.collections import get_payments_col
+    from app.services import payment_service as ps
+
+    await ps.handle_webhook({}, _body(payable["provider_ref"], "evt-a"))
+    await ps.handle_webhook({}, _body(payable["provider_ref"], "evt-a"))
+
+    row = await get_payments_col().find_one({"_id": payable["payment_id"]})
+    assert not row.get("needs_payment_review")
+    assert not row.get("possible_duplicate_captures")
+
+
 async def test_the_lawyer_is_never_credited_twice(payable):
     """What all of the above is actually for."""
     from app.db.collections import get_payments_col

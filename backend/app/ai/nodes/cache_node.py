@@ -197,6 +197,9 @@ async def cache_lookup_node(state: AgentState) -> dict:
         return {"cache_hit": False}
 
     conf = payload.get("confidence", 0.0)
+    # The confidence the first asker was shown; an entry without one falls back
+    # to the discounted self-report, as before.
+    reported = payload.get("reported_confidence")
 
     # Restore the retrieval signals measured when this answer was produced.
     # Retrieval does NOT run on this path, so leaving the state initialisers in
@@ -218,7 +221,7 @@ async def cache_lookup_node(state: AgentState) -> dict:
 
     return {
         "cache_hit":          True,
-        "cache_confidence":   calibrate_cache(conf),
+        "cache_confidence":   reported if reported is not None else calibrate_cache(conf),
         **signal_fields,
         "answer":             payload.get("answer", ""),
         "citations":          payload.get("citations", []),

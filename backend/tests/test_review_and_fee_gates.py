@@ -42,6 +42,16 @@ async def people(mongo):
         get_payments_col,
         get_users_col,
     )
+    from app.db.indexes import _lawyer_reviews_indexes
+
+    # One review per (client, lawyer) is enforced by a unique index that only
+    # application startup creates; the test database is new for every run, so
+    # without this the second review was stored and the test failed on a
+    # database that lacked production's guard. Built by production's own
+    # function, then checked: that function logs and skips on failure.
+    await _lawyer_reviews_indexes()
+    info = await get_lawyer_reviews_col().index_information()
+    assert info.get("uniq_client_lawyer_review", {}).get("unique"), "review guard index missing"
 
     await get_users_col().insert_many([
         {"_id": CLIENT, "full_name": "Client", "role": "client", "email": "c@r.test"},

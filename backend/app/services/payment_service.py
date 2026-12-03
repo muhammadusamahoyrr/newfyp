@@ -414,11 +414,38 @@ async def _settle_subscription_txn(payment: dict, event_id: str, now: datetime) 
         except _SettleDeduped:
             return {"deduped": True}
         except _SettleAlreadyPaid:
+            await _flag_possible_second_capture(payment, event_id, now)
             return {"already_paid": True}
 
     # Post-commit side-effect (never inside the txn): activation notification.
     await subscription_service.notify_activated(payment, activation)
     return {"status": "paid"}
+
+
+async def _flag_possible_second_capture(payment: dict, event_id: str, now: datetime) -> None:
+    """A DIFFERENT "paid" event for a payment that is already paid (2026-12-02).
+
+    A replay of the same event never reaches here (the unique event id dedups
+    it). A new event does, and the likeliest cause is real: every earlier
+    checkout tracker is kept on purpose (`create_checkout`), so a payer who
+    opened checkout in two tabs can complete both and be CHARGED TWICE. It
+    used to return `already_paid` with no log and no record, so a double charge
+    was visible to nobody. It is now recorded on the payment and logged for
+    review. Recorded, not asserted: a provider may also send two events for one
+    capture, which a person has to tell apart.
+    """
+    logger.warning("payment %s: another 'paid' event %s arrived after it was "
+                   "already paid -- possible second capture, review for a refund",
+                   payment["_id"], event_id)
+    try:
+        await get_payments_col().update_one(
+            {"_id": payment["_id"]},
+            {"$push": {"possible_duplicate_captures": {"event_id": event_id, "at": now}},
+             "$set": {"needs_payment_review": True}},
+        )
+    except Exception:  # noqa: BLE001 - the log above is the record of last resort
+        logger.exception("payment %s: could not record the possible second capture",
+                         payment["_id"])
 
 
 async def _settle(payment: dict, event_id: str, status: str) -> dict:
@@ -510,6 +537,7 @@ async def _settle(payment: dict, event_id: str, status: str) -> dict:
     )
     await events.update_one({"event_id": event_id}, {"$set": {"applied": True}})
     if res.modified_count == 0:
+        await _flag_possible_second_capture(payment, event_id, now)
         return {"already_paid": True}
 
     payment = await col.find_one({"_id": payment["_id"]})
@@ -558,7 +586,42 @@ async def handle_webhook(headers: dict, raw_body: bytes) -> dict:
         logger.info("payment %s: failure for superseded checkout %s ignored",
                     payment["_id"], ref)
         return {"ignored": True, "superseded": True}
+    # A "paid" event is settled only if what the provider says it charged is
+    # what this payment asks for (2026-12-02). The signature proves the event
+    # came from the provider, not that it is about THIS amount. Units are not
+    # yet confirmed against Safepay's real payload (we send minor units), so
+    # either form matches; anything else, or a non-PKR currency, is refused.
+    if str(event.get("status") or "").lower() == "paid":
+        problem = _charge_mismatch(payment, event)
+        if problem:
+            logger.error("payment %s: refusing to settle, %s (event %s)",
+                         payment["_id"], problem, event.get("event_id"))
+            await get_payments_col().update_one(
+                {"_id": payment["_id"]},
+                {"$set": {"needs_payment_review": True},
+                 "$push": {"refused_events": {"event_id": event.get("event_id"),
+                                              "reason": problem, "at": _now()}}},
+            )
+            return {"refused": problem}
     return await _settle(payment, event["event_id"], event["status"])
+
+
+def _charge_mismatch(payment: dict, event: dict) -> str | None:
+    """Why a provider's paid event does not match the payment, or None."""
+    currency = event.get("currency")
+    if currency and str(currency).upper() != str(payment.get("currency") or "PKR").upper():
+        return f"currency {currency!r} is not {payment.get('currency') or 'PKR'}"
+    amount = event.get("amount")
+    if amount is None:
+        return None
+    try:
+        charged = float(amount)
+    except (TypeError, ValueError):
+        return f"unreadable amount {amount!r}"
+    due = float(payment.get("amount") or 0)
+    if abs(charged - due) < 0.005 or abs(charged - round(due * 100)) < 0.5:
+        return None
+    return f"amount {charged:g} does not match {due:g}"
 
 
 async def mock_pay(payment_id: str, payer_id: str) -> dict:

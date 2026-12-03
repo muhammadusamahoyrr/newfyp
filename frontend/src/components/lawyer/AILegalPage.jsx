@@ -266,6 +266,13 @@ function AuditButton({ open, onToggle }) {
 // ============================================================
 // AI LEGAL PAGE — Full chatbot UI with case context injection
 // ============================================================
+/* A claim is quoted from the answer's markdown, so it arrived as
+   “**Issue:** The user…” (2026-12-03). Shown as plain words; the claim and
+   its check are unchanged. */
+export function plainClaim(text) {
+    return String(text || "").replace(/\*\*|__/g, "").replace(/^\s*(?:#{1,6}\s+|[-*•]\s+)/, "").trim();
+}
+
 /* What to tell the lawyer when a research turn fails. Every failure used to
    read "AI service unavailable", including the ones a lawyer can act on: a
    question too long to send, a case they no longer have access to, or a
@@ -1839,7 +1846,7 @@ function AILegalScreen() {
                                                                         borderLeft: `2px solid ${ui.color}`, paddingLeft: 9,
                                                                     }}>
                                                                         <div style={{ fontSize: 12, color: t.text, lineHeight: 1.55 }}>
-                                                                            “{c.text}”
+                                                                            “{plainClaim(c.text)}”
                                                                         </div>
                                                                         <div style={{ fontSize: 10.5, marginTop: 3, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                                                                             <span style={{ color: ui.color, fontWeight: 700 }}>

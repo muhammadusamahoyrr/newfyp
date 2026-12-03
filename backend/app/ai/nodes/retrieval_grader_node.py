@@ -202,9 +202,10 @@ async def retrieval_grader_node(state: AgentState) -> dict:
 
     # Client chat: the exact text of a provision the user named stays first --
     # grading re-sorts, and may drop, what retrieval pinned. Only chunks
-    # retrieval itself marked exact; research and intake never carry any.
+    # retrieval itself marked exact. Intake carries only a fact-pattern provision
+    # from another collection (retrieval_node.apply_concept_provisions).
     from app.ai import answer_safeguards
-    if answer_safeguards.on(state):
+    if answer_safeguards.on(state) or policy.get("purpose") == "intake":
         from app.ai import exact_provision
         exact = exact_provision.exact_from(state.get("retrieved_chunks"))
         if exact:

@@ -24,6 +24,11 @@ set "MODE=prod"
 if /i "%~1"=="dev" set "MODE=dev"
 set "NEXT_TELEMETRY_DISABLED=1"
 if /i not "%MODE%"=="dev" set "NEXT_DIST_DIR=.next-build"
+REM Lawyer AI research safeguards ON for the demo (user decision 2026-12-03):
+REM a section the lawyer names (e.g. 489-F PPC) is answered from its own text.
+REM The code default stays False; delete this line to roll back. Process
+REM environment beats .env, and the demo overlay does not set this key.
+set "RESEARCH_ANSWER_SAFEGUARDS=true"
 
 echo.
 echo [1/3] Starting Mongo (127.0.0.1:27018)...

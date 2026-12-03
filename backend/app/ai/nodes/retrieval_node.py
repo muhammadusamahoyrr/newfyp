@@ -596,6 +596,47 @@ async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -
     return exact_provision.pin(chunks, exact), found
 
 
+# A fact pattern the client states whose governing provision sits in ANOTHER
+# collection than the case type's. A bounced cheque is normally routed as a civil
+# (recovery) matter, and the civil collection holds no PPC, so the cheque offence
+# could never reach the analysis (2026-12-02: intake showed only CPC s.34; client
+# chat answered the same question with CPC s.16). The text becomes evidence;
+# whether it applies is still decided by generation and the grounding check.
+# Intake and client chat only -- lawyer research is untouched.
+_CONCEPT_PROVISIONS = {"dishonoured_cheque": ("PPC 1860", "489-F")}
+
+
+async def apply_concept_provisions(state: AgentState, chunks: list[dict],
+                                   user_named: dict | None = None) -> list[dict]:
+    intake = (state.get("retrieval_policy") or {}).get("purpose") == "intake"
+    if not intake and state.get("surface") != "client":
+        return chunks
+    if user_named:          # the client asked about a provision by name: that one leads
+        return chunks
+    from app.ai import exact_provision
+    from app.ai.answer_citations import ParsedCitation, normalise_statute
+    from app.ai.corpus_index import section_key
+    from app.ai.legal_terms import legal_concepts
+    if intake:
+        # The client's words only; an issue-bound request never reads the part
+        # that was cut out of retrieval.
+        scope = state.get("issue_scope") or {}
+        story = (scope.get("supported_text") if scope.get("retrieval_bound") else state.get("user_text")
+                 ) or state.get("query") or ""
+    else:
+        from app.ai.response_policy import presentation_base_query
+        story = presentation_base_query(state) or state.get("query") or ""
+    cits = [ParsedCitation(st, sec, (normalise_statute(st), section_key(sec)))
+            for c in legal_concepts(story)
+            for st, sec in [_CONCEPT_PROVISIONS.get(c["concept"], (None, None))] if st]
+    if not cits:
+        return chunks
+    fetched = await asyncio.to_thread(exact_provision.fetch, cits)
+    exact = [{**c, "concept_provision": True} for hits in fetched.values() for c in hits]
+    logger.info("retrieval: concept provisions %s", {k: bool(v) for k, v in fetched.items()})
+    return exact_provision.pin(chunks, exact)
+
+
 async def retrieval_node(state: AgentState) -> dict:
     attempts    = state.get("retrieval_attempts", 0) + 1
     known_facts = state.get("known_facts", [])
@@ -780,6 +821,7 @@ async def retrieval_node(state: AgentState) -> dict:
     # answer described one of them as the section (ai/exact_provision.py).
     # Research and intake never set the client surface.
     chunks, exact_found = await apply_client_exact_provisions(state, chunks)
+    chunks = await apply_concept_provisions(state, chunks, exact_found)
 
     return {
         "requested_provisions": exact_found,

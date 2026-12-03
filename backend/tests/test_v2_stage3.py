@@ -242,6 +242,37 @@ async def test_decision_race_single_winner(mongo, _store):
     assert len(ok) == 1 and len(conflicts) == 1              # exactly one winner
 
 
+# The race above, with the loser arriving AFTER the winner committed: a reject
+# clears `submitted_to`, and the loser was told 403 "not submitted to you" (4 of
+# 150 raced pairs under load, 2026-12-03). Sequential, so it fails every time.
+@pytest.mark.parametrize("first,second", [("reject", "approve"), ("return", "reject"), ("reject", "return")])
+async def test_the_late_loser_of_its_own_race_is_told_the_document_changed(mongo, _store, first, second):
+    doc, rev = await _doc_with_revision()
+    await tx.submit(document_id=doc["_id"], actor_id=CLIENT,
+                    expected_version=rev["version"], expected_pdf_sha256=rev["pdf_sha256"],
+                    lawyer_id=LAWYER, idempotency_key="s")
+    common = dict(document_id=doc["_id"], expected_version=rev["version"],
+                  expected_pdf_sha256=rev["pdf_sha256"], note="no")
+    await tx.review(reviewer_id=LAWYER, action=first, idempotency_key="d-1", **common)
+    with pytest.raises(ConflictError, match="changed since you loaded it"):
+        await tx.review(reviewer_id=LAWYER, action=second, idempotency_key="d-2", **common)
+    with pytest.raises(ForbiddenError):                      # anyone else: still not theirs
+        await tx.review(reviewer_id="tx-other-lawyer", action=second, idempotency_key="d-3", **common)
+
+
+async def test_a_document_now_with_another_lawyer_is_still_not_yours(mongo, _store):
+    """Returned by LAWYER, then resubmitted elsewhere: LAWYER is the last decider
+    but the document is pending with someone else, so it stays 403."""
+    doc, rev = await _doc_with_revision()
+    await get_documents_col().update_one({"_id": doc["_id"]}, {"$set": {
+        "review_status": "submitted", "submitted_to": "tx-other-lawyer", "reviewer_id": LAWYER,
+        "submitted_version": rev["version"], "submitted_pdf_sha256": rev["pdf_sha256"]}})
+    with pytest.raises(ForbiddenError):
+        await tx.review(document_id=doc["_id"], reviewer_id=LAWYER, action="reject", note="no",
+                        expected_version=rev["version"], expected_pdf_sha256=rev["pdf_sha256"],
+                        idempotency_key="d-4")
+
+
 # ── withdraw is durable + notifies the reviewer ───────────────────────────────
 
 async def test_withdraw_notifies_reviewer(mongo, _store):

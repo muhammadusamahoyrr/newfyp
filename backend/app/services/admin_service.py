@@ -371,10 +371,27 @@ async def update_user(user_id: str, data: dict, actor: dict | None = None) -> di
         from app.services.auth_service import new_lawyer_profile
         updates["lawyer_profile"] = new_lawyer_profile()
 
+    # Deactivating an account, or changing its role, ENDS ITS SESSIONS
+    # (2026-12-02), as every password-change path already does. A deactivated
+    # user was refused only while `is_active` stayed false: their refresh
+    # cookie (7-day life) and session rows survived, so reactivating the
+    # account -- the usual end of an incident -- brought the old sessions,
+    # an attacker's included, straight back. A role change ends them too, so
+    # nobody keeps acting on a role they no longer hold.
+    deactivating = updates.get("is_active") is False and user.get("is_active", True)
+    role_changed = updates.get("role") is not None and updates["role"] != user.get("role")
+    ends_sessions = bool(deactivating or role_changed)
+
+    log_fields = {k: v for k, v in updates.items()}
+    if ends_sessions:
+        updates[TOKENS_VALID_FROM] = password_change_cutoff()
     updates["updated_at"] = datetime.now(timezone.utc)
     await user_repo.update_one({"_id": user_id}, {"$set": updates})
-    await _audit(actor, "user.updated", user_id,
-                 {k: v for k, v in updates.items() if k != "updated_at"})
+    await _audit(actor, "user.updated", user_id, log_fields)
+    if ends_sessions:
+        from app.services import auth_sessions
+        await auth_sessions.revoke_all_best_effort(
+            user_id, reason="admin_deactivated" if deactivating else "admin_role_changed")
 
     updated = await user_repo.find_by_id(user_id)
     # Deactivating a lawyer, or moving them off the lawyer role, does not go

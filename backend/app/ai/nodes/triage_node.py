@@ -65,6 +65,10 @@ def _is_gibberish(query: str) -> bool:
 # about the string, so it beats the model's opinion about which script it is.
 _URDU_SCRIPT_RE = re.compile(r'[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]')
 
+# A broken unicode escape (\\u0645 decoded as \\x06 + "45") leaves control characters in
+# the model's transliteration. No question contains them.
+_CONTROL_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+
 # Strong Roman-Urdu function words. Two are required so an English legal
 # question containing one borrowed word ("talaq", "nikah", "khula") stays
 # English, while ordinary Roman Urdu remains detectable without asking an LLM
@@ -473,6 +477,12 @@ async def triage_node(state: AgentState) -> dict:
 
     language = _reconcile_language(query, result.language)
     normalized = result.normalized_query or query
+    # A corrupt transliteration is not a transliteration: retrieval would search
+    # it and generation would answer it (2026-12-02: a bounced-cheque question
+    # in Roman Urdu was answered with CPC s.16 on place of suing).
+    if _CONTROL_RE.search(normalized):
+        logger.warning("triage: corrupt normalized_query (control characters) -- using the user's own words")
+        normalized = query
     invariant_violation = None
 
     # INVARIANT: an English query passes through untouched.

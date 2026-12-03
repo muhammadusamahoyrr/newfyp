@@ -478,6 +478,41 @@ test("Accept all asks first, then confirms only requests whose time has not pass
     await ui.unmount();
 });
 
+// 2026-12-03: a request for a meeting 53 days gone read "1 request waiting".
+// It can never be accepted, so it is not waiting; it stays listed to cancel.
+test("a request whose time has passed is not counted as waiting", async () => {
+    api.__respond("listAppointments", (args = {}) => {
+        const items = [
+            row("ok1", "10:00", "pending", { scheduled_at: future(2, "11:00"), notes: "Still open", schedule_version: 1 }),
+            row("gone", "10:00", "pending", { scheduled_at: future(-50, "11:00"), notes: "Long gone", schedule_version: 1 }),
+        ];
+        if (args.status === "pending" && args.page_size === 1) return ok({ items: [], total: 2, pages: 2 });
+        return ok({ items, total: 2, pages: 1 });
+    });
+    const ui = await mountCalendar();
+    const card = ui.container.querySelector('[data-stat="pending"]');
+    assert.equal(card.querySelector("[data-value]").textContent, "1");
+    assert.match(card.textContent, /request waiting/);
+    assert.doesNotMatch(card.textContent, /requests waiting/);
+    assert.match(card.textContent, /Long gone/, "the passed request is no longer listed");
+    assert.match(card.textContent, /time passed/);
+    await ui.unmount();
+});
+
+test("only passed requests: nothing is waiting, and the card says what to do", async () => {
+    api.__respond("listAppointments", (args = {}) => {
+        const items = [row("gone", "10:00", "pending", { scheduled_at: future(-50, "11:00"), schedule_version: 1 })];
+        if (args.status === "pending" && args.page_size === 1) return ok({ items: [], total: 1, pages: 1 });
+        return ok({ items, total: 1, pages: 1 });
+    });
+    const ui = await mountCalendar();
+    const card = ui.container.querySelector('[data-stat="pending"]');
+    assert.equal(card.querySelector("[data-value]").textContent, "0");
+    assert.match(card.textContent, /1 past its time — cancel it/);
+    assert.doesNotMatch(card.textContent, /all caught up/);
+    await ui.unmount();
+});
+
 test("Answer appointment requests opens the list on the Pending tab", async () => {
     const ui = await mountCalendar();
     await openCalendar(ui);

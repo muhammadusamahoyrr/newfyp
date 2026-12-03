@@ -3,6 +3,7 @@ import re
 from langchain_core.messages import AIMessage
 
 from app.ai import answer_safeguards, cache, exact_provision, period_support
+from app.ai.answer_confidence import user_facing_confidence
 from app.ai.answer_citations import annotate_citations_from_evidence, apply_currency
 from app.ai.source_links import apply_source_links
 from app.ai.graph.state import AgentState
@@ -371,6 +372,11 @@ async def finalizer_node(state: AgentState) -> dict:
                     # user, on a path chosen precisely because it looks identical.
                     "claims":      claims,
                     "confidence":  state.get("confidence", 0.0),
+                    # What this asker is shown. `confidence` is the model's
+                    # self-report: replayed, it turned a "Low" answer into
+                    # "High" for the next person who asked the same thing.
+                    "reported_confidence": user_facing_confidence(
+                        {**state, "claim_assessments": claims, "convergence_status": "converged"}),
                     "is_grounded": True,
                     # Stored so a later cache hit can report the signals that
                     # were actually measured when this answer was produced,

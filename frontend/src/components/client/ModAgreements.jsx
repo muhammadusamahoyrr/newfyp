@@ -23,6 +23,7 @@ import { useAgreementBuilderOn } from "./useAgreementBuilder.js";
 import { shortMatterTitle, fullMatterTitle } from "@/lib/matterTitle.js";
 import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
+import { isDraftCase, isEndedCase } from "@/lib/caseStatus.js";
 import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement } from "@/lib/api.js";
 
 /* ══════════════════════════════════════════════════════
@@ -1240,7 +1241,9 @@ const AgreementEditor = ({ html, onChange }) => {
  * matters that have a lawyer. A matter without one cannot be offered -- the
  * server refuses a linked agreement without its lawyer -- and how many were
  * left out is said, so a missing matter is not a mystery. */
-const MATTER_OVER = new Set(["draft", "closed", "dismissed"]);
+// Drafts and ended matters are left out through the ONE shared rule
+// (lib/caseStatus.js), not a local copy of it (2026-12-02).
+const matterIsOver = (c) => isDraftCase(c) || isEndedCase(c);
 /* Every one of the client's matters, page by page to the END (the server's
  * page size is 50). The cap is only a runaway guard far beyond any real
  * client; reaching it is REPORTED (`truncated`), never silent. */
@@ -1271,7 +1274,7 @@ export async function loadMatterOptions() {
     const cases = read.cases;
     const e = await listEngagements();
     const engs = Array.isArray(e?.data) ? e.data : [];
-    const live = cases.filter(c => c && !MATTER_OVER.has(c.status));
+    const live = cases.filter(c => c && !matterIsOver(c));
     const options = live.filter(c => c.lawyer_id).map(c => {
         const id = String(c._id || c.id);
         const hired = engs.find(x => x && x.lawyer_id === c.lawyer_id && String(x.case_id || "") === id && x.lawyer_name)

@@ -1908,8 +1908,12 @@ function PendingCard({ t, total, items, now, canAccept, onReview, onAcceptAll, c
     const acceptable = open.filter(a => !clashes(a));
     const passedN = items.length - open.length;
     const clashN = open.length - acceptable.length;
-    const oldest = items.reduce((min, a) => (a.createdAt && (!min || a.createdAt < min) ? a.createdAt : min), null);
-    const count = Number.isInteger(total) ? total : items.length;
+    // "Waiting" means the lawyer can still answer it. A request whose time has
+    // passed can never be accepted (the server refuses a past slot), so it is
+    // not counted as waiting (2026-12-03: "1 request waiting" for a meeting 53
+    // days gone). It stays in the list, marked "time passed", to be cancelled.
+    const oldest = open.reduce((min, a) => (a.createdAt && (!min || a.createdAt < min) ? a.createdAt : min), null);
+    const count = Math.max((Number.isInteger(total) ? total : items.length) - passedN, 0);
     const initials = items.slice(0, 2).map(a => a.initials);
     const extra = Math.max(count - initials.length, 0);
     const run = async () => {
@@ -1944,7 +1948,9 @@ function PendingCard({ t, total, items, now, canAccept, onReview, onAcceptAll, c
                 <div>
                     <div className="serif" style={{ fontSize: 25, lineHeight: 1.1, fontWeight: 700, color: t.text }}>{count === 1 ? "request waiting" : "requests waiting"}</div>
                     <div style={{ fontSize: 12.5, color: t.textMuted, marginTop: 4 }}>
-                        {count === 0 ? "You're all caught up." : oldest ? `oldest sent ${daysAgo(oldest, now)}` : ""}
+                        {count === 0
+                            ? (passedN ? `${passedN} past ${passedN === 1 ? "its" : "their"} time — cancel ${passedN === 1 ? "it" : "them"}` : "You're all caught up.")
+                            : oldest ? `oldest sent ${daysAgo(oldest, now)}` : ""}
                     </div>
                 </div>
             </div>

@@ -46,6 +46,39 @@ async def _repair_english_script(llm, answer: str) -> tuple[str, bool]:
     logger.warning("generation: English answer remained in Urdu script")
     return answer, True
 
+async def _repair_roman_urdu_script(llm, answer: str) -> tuple[str, bool]:
+    """One rewrite attempt if a Roman Urdu turn was answered in Urdu script.
+
+    The question reaches the model in Urdu script (normalized_query), and it
+    sometimes answers in kind. Same contract as the English repair, and every
+    number must also survive: a lost or invented section number keeps the original.
+    """
+    if len(re.findall(r"[\u0600-\u06ff]", answer)) < 12:
+        return answer, False
+    numbers = lambda text: {int(n) for n in re.findall(r"\d+", text)}
+    try:
+        response = await asyncio.to_thread(llm.invoke, [
+            {"role": "system", "content": (
+                "Rewrite the following Urdu answer in Roman Urdu: the same Urdu words written in Latin letters, "
+                "as Pakistanis type them. Do not translate it into English. Use no Urdu-script letters. Preserve "
+                "the line breaks and headings, and every legal qualification, statute and section number, time "
+                "period and numbered source marker exactly. Do not add legal claims, sources, or commentary. "
+                "Output only the rewritten answer.")},
+            {"role": "user", "content": answer},
+        ])
+        repaired = re.sub(
+            r'\s*\{"confidence":\s*\d+(?:\.\d+)?\}\s*$', '',
+            response.content.strip()).strip()
+        if (repaired and len(re.findall(r"[\u0600-\u06ff]", repaired)) < 12
+                and re.findall(r"\[\d+\]", repaired) == re.findall(r"\[\d+\]", answer)
+                and numbers(repaired) == numbers(answer)):
+            return repaired, False
+    except Exception:
+        logger.warning("generation: Roman Urdu script repair failed", exc_info=True)
+    logger.warning("generation: Roman Urdu answer remained in Urdu script")
+    return answer, True
+
+
 # IRAC-style (Issue, Rule, Application, Conclusion) structured prompts.
 _SYSTEM_EN = """\
 You are an expert Pakistani legal assistant. Using ONLY the law sections provided below, answer the user's legal question in this exact structure:
@@ -240,6 +273,21 @@ The question below includes the output of deterministic legal tools.
   "engine", "tool", "computed result", "lookup" or "determination" to refer to
   where your information came from."""
 
+
+# Words that say who gave or received the cheque. Only a question with none of
+# them gets the rule below: shown to a question that does state it, the model
+# asked again and dropped the right remedy (2026-12-02).
+_CHEQUE_SIDE_STATED = re.compile(
+    r"\b(?:diya|diye|dia|di|de|dena|gave|given|give|giving|issued?|wrote|written|signed|received?|got|mila|mili|"
+    r"liya|lia)\b|دیا|دیے|دی|ملا|لیا", re.IGNORECASE)
+_CHEQUE_SIDE_EN = (
+    "CHEQUE: Section 489-F punishes the person who GAVE the cheque, not the person who received it. The user did "
+    "not say which they are, so do not assume: first say what they can do if they RECEIVED the cheque, then in "
+    "one line what they face if they GAVE it, and ask which it is. Never call the user guilty.")
+_CHEQUE_SIDE_UR = (
+    "چیک: دفعہ 489-F چیک دینے والے کو سزا دیتی ہے، لینے والے کو نہیں۔ صارف نے نہیں بتایا کہ وہ کون ہے، اس لیے فرض نہ کریں: "
+    "پہلے بتائیں کہ اگر انہیں چیک ملا تھا تو وہ کیا کر سکتے ہیں، پھر ایک سطر میں کہ اگر انہوں نے چیک دیا تھا تو کیا ہوگا، اور "
+    "پوچھیں کہ کون سی صورت ہے۔ صارف کو قصوروار نہ کہیں۔")
 
 # Lawyer research, safeguards on (2026-10-14). Sources from the identity index
 # are labelled by what they ARE; the model used to call Order XI Rule 17
@@ -476,6 +524,14 @@ async def generation_node(state: AgentState) -> dict:
                 f"Section {g['section']} of the {g['statute']} is headed \"{g['heading']}\" and governs this "
                 "issue; its text is the FIRST source. State the rule from that text.")
 
+    # A bounced-cheque question often never says who gave the cheque ("mera
+    # cheque bounce ho gaya"), and the offence text describes the GIVER: the
+    # answer told the person who may be the victim that they face prison.
+    from app.ai.response_policy import presentation_base_query as base_question
+    if (any(c.get("concept_provision") for c in state.get("reranked_chunks", []))
+            and not _CHEQUE_SIDE_STATED.search(base_question(state) or state.get("query", ""))):
+        system = system + "\n\n" + (_CHEQUE_SIDE_UR if is_urdu else _CHEQUE_SIDE_EN)
+
     # Use normalized query for generation so Urdu queries are standard script.
     # A "make it short" / "explain in detail" turn re-answers the PREVIOUS
     # question; its own words carry no legal question.
@@ -565,6 +621,8 @@ async def generation_node(state: AgentState) -> dict:
     language_mismatch = False
     if lang == "en" and state.get("surface") == "client":
         raw, language_mismatch = await _repair_english_script(llm, raw)
+    elif lang == "roman_urdu" and state.get("surface") == "client":
+        raw, language_mismatch = await _repair_roman_urdu_script(llm, raw)
 
     if tool_results:
         raw = _strip_meta_attribution(raw)

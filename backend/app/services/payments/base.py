@@ -24,10 +24,17 @@ class CheckoutResult(TypedDict):
     provider_ref: str          # provider's handle for this payment (tracker/token)
 
 
-class WebhookEvent(TypedDict):
+class _WebhookEventRequired(TypedDict):
     event_id: str        # provider's unique event id — used for dedup
     provider_ref: str    # ties the event back to a payment
     status: str          # "paid" | "failed" | "cancelled" | ...
+
+
+class WebhookEvent(_WebhookEventRequired, total=False):
+    # What the provider says was charged, when its payload carries it
+    # (2026-12-02). Checked against the payment before settling.
+    amount: float | int | str | None
+    currency: str | None
 
 
 class PaymentProviderBase(Protocol):

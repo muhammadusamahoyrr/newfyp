@@ -119,6 +119,22 @@ test("claim verdicts say they are automated checks, not established law", async 
     await view.unmount();
 });
 
+// 2026-12-03: claims quoted the answer's markdown, “**Issue:** The user…”.
+test("a claim is quoted as plain words, without the answer's markdown", async () => {
+    serve({ turn: answered([
+        { text: "**Conclusion:** Section 489-F PPC carries up to 3 years.", support: "supported", source_ids: ["S1"] },
+        { text: "- __Bail__ under Section 497 CrPC.", support: "unassessed", source_ids: [] },
+    ]) });
+    const view = await mount();
+    await type(view.container, "What applies to a bounced cheque?");
+    await enter(view.container);
+    const text = view.container.textContent;
+    assert.match(text, /“Conclusion: Section 489-F PPC carries up to 3 years\.”/);
+    assert.match(text, /“Bail under Section 497 CrPC\.”/);
+    assert.doesNotMatch(text, /\*\*|__/);
+    await view.unmount();
+});
+
 test("a guard's reason for downgrading a claim is shown", async () => {
     serve({ turn: answered([
         { text: "Land Revenue Act s.91 gives a remedy.", support: "unassessed", source_ids: ["S1"],

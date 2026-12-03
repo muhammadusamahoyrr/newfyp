@@ -86,7 +86,11 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # than aged out. The key gained a language component, which changes every hash
 # anyway; the version bump is what makes the invalidation deliberate rather
 # than incidental.
-DECISION_POLICY_VERSION = "v7"
+# v8 (2026-12-02): a client's bounced-cheque turn is answered from PPC 489-F
+# (retrieval_node.apply_concept_provisions) where it used to be refused or
+# answered from unrelated sections. Entries also carry `reported_confidence`
+# (finalizer_node); one without it would replay the model's self-report.
+DECISION_POLICY_VERSION = "v8"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min
