@@ -492,3 +492,34 @@ async def test_a_repeat_asks_again_for_a_different_question_instead_of_ending(mo
 
     assert result["done"] is False, "a single repeat ended the questions"
     assert "agreement" in result["question"]
+
+
+# 2026-12-03: a case was titled "My name is Imran Ali and I live in Lahore.
+# Last…". The title is still the client's words, from the first sentence that
+# says something about the matter.
+@pytest.mark.parametrize("story, title", [
+    ("My name is Imran Ali and I live in Lahore. Last month my tenant stopped paying rent.",
+     "Last month my tenant stopped paying rent."),
+    ("Assalam o alaikum. Mera naam Bilal hai. Mere bhai ne cheque diya jo bounce ho gaya.",
+     "Mere bhai ne cheque diya jo bounce ho gaya."),
+    ("AOA sir, I am Usman Tariq. My employer has not paid salary for 3 months.",
+     "My employer has not paid salary for 3 months."),
+    ("Hi, I'm Sara Khan from Karachi. My husband divorced me verbally.",
+     "My husband divorced me verbally."),
+    ("My name is Imran Ali and my tenant has not paid rent for six months.",
+     "My tenant has not paid rent for six months."),
+    # Not introductions: kept as written.
+    ("I am being harassed by my landlord.", "I am being harassed by my landlord."),
+    ("This is about my shop. The landlord locked it.", "This is about my shop. The landlord locked it."),
+    # Nothing but an introduction: better than an empty title.
+    ("My name is Imran Ali.", "My name is Imran Ali."),
+])
+def test_the_case_title_skips_the_clients_greeting_and_name(story, title):
+    assert intake_service._case_title(story) == title
+
+
+def test_a_long_case_title_is_cut_at_a_word():
+    title = intake_service._case_title("My landlord " + "locked my shop and " * 10 + "left.")
+    assert len(title) <= 80 and title.endswith("…")
+    assert not title[:-1].endswith(("lo", "sh", "an"))
+    assert title[:-1].split()[-1] in {"locked", "my", "shop", "and"}

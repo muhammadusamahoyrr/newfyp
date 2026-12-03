@@ -157,3 +157,58 @@ def governing_label(question: str, province: str | None) -> list[tuple[str, str,
     guard, which needs to know that such a provision EXISTS even when its text
     was not in the evidence."""
     return [(cit.statute, cit.section, heading) for cit, heading in governing(question, province)]
+
+
+# ── bail (lawyer research, 2026-12-03) ─────────────────────────────────────────
+# "Is the offence under 489-F bailable?" was answered with Sections 497 / 498
+# CrPC, and every such claim came back "Not verified": the question names PPC,
+# so nothing fetched the CrPC bail provisions and the checker had no text to
+# hold the claims against. The governing provisions of bail are fixed by name,
+# not found by heading (several CrPC headings mention bail), so they are listed
+# here and fetched by identity like a provision the lawyer named. Research only;
+# client chat and intake are untouched.
+_BAIL_ASKED = re.compile(
+    r"\b(?:bail|bailable|non[- ]?bailable|zamanat|zamaanat|zamant)\b|ضمانت", re.IGNORECASE)
+_PRE_ARREST = re.compile(
+    r"\b(?:pre[- ]?arrest|anticipatory|protective\s+bail|before\s+(?:his\s+|her\s+|the\s+)?arrest)\b"
+    r"|قبل\s*از\s*گرفتاری", re.IGNORECASE)
+BAIL_PROVISIONS = (
+    ("CrPC 1898", "497", "When bail may be taken in case of non-bailable offence"),
+    ("CrPC 1898", "498", "Power to direct admission to bail or reduction of bail"),
+)
+
+
+def bail_provisions(question: str) -> list:
+    """[(ParsedCitation, heading)] -- 497 and 498 CrPC when the question asks
+    about bail (498 first for pre-arrest bail); [] otherwise."""
+    from app.ai.answer_citations import ParsedCitation, normalise_statute
+    from app.ai.corpus_index import section_key
+    if not _BAIL_ASKED.search(question or ""):
+        return []
+    rows = list(BAIL_PROVISIONS)
+    if _PRE_ARREST.search(question or ""):
+        rows.reverse()
+    return [(ParsedCitation(st, sec, (normalise_statute(st), section_key(sec))), heading)
+            for st, sec, heading in rows]
+
+
+def fetch_bail(question: str) -> list[dict]:
+    """The text of each bail provision (research identity index): its opening
+    chunk and the one after it, marked `bail_provision`. Empty when the
+    question is not about bail or nothing was found.
+
+    Two chunks, not one: 498's opening 800 characters stop before "the High
+    Court or Court of Session may ... direct that any person be admitted to
+    bail", so a claim naming the court that grants it was only "partial"."""
+    from app.ai import exact_provision
+    hits = bail_provisions(question)
+    if not hits:
+        return []
+    fetched = exact_provision.fetch([cit for cit, _ in hits], True, include_continuations=True)
+    out = []
+    for cit, heading in hits:
+        for chunk in (fetched.get(exact_provision.label(cit)) or [])[:2]:
+            out.append({**chunk, "statute": chunk.get("statute") or cit.statute,
+                        "bail_provision": {"statute": cit.statute, "section": cit.section, "heading": heading}})
+    logger.info("issue_lookup: bail provisions %s", [c["bail_provision"]["section"] for c in out])
+    return out

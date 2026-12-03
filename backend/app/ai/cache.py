@@ -90,7 +90,9 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # (retrieval_node.apply_concept_provisions) where it used to be refused or
 # answered from unrelated sections. Entries also carry `reported_confidence`
 # (finalizer_node); one without it would replay the model's self-report.
-DECISION_POLICY_VERSION = "v8"
+# v9 (2026-12-03): a lawyer-research bail question carries the text of 497 /
+# 498 CrPC (issue_lookup.fetch_bail); a v8 entry was answered without it.
+DECISION_POLICY_VERSION = "v9"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min

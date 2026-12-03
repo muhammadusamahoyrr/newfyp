@@ -582,6 +582,14 @@ async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -
     )
     if governing:
         chunks = exact_provision.pin(chunks, governing)
+    # Lawyer research: a bail question gets the text of 497 / 498 CrPC, which
+    # its answer will rely on, whatever Act it names (ai/issue_lookup.py). A
+    # provision the lawyer named is pinned after this, so it still leads.
+    if answer_safeguards.research_on(state):
+        bail = await asyncio.to_thread(
+            issue_lookup.fetch_bail, presentation_base_query(state) or state.get("query", ""))
+        if bail:
+            chunks = exact_provision.pin(chunks, bail)
     cits = exact_provision.requested(presentation_base_query(state) or state.get("query", ""))
     if not cits:
         return chunks, {}

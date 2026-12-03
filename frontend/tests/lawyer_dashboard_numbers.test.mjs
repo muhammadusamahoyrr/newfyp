@@ -255,3 +255,43 @@ test("recent cases: one row per case; a missing hearing reads 'Not set'", async 
         await view.unmount();
     }
 });
+
+// 2026-12-03: Ctrl K found pages only; a client's name or a case number
+// offered nothing but "Ask AI".
+test("Ctrl K finds a case by its client, number or title, and opens it", async () => {
+    serve({ submitted: 0, cases: [
+        kase(1, "in_progress", { title: "Cheque dishonour", client_name: "Imran Ali" }),
+        kase(2, "open", { title: "Rent dispute", client_name: "Ayesha Khan" }),
+    ] });
+    const opened = [];
+    if (!dom.window.HTMLElement.prototype.scrollIntoView) dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+        root.render(h(AuthProvider, null,
+            h(NotifCtx.Provider, { value: { addNotif: () => {} } },
+                h(CaseCtx.Provider, { value: { setOpenCaseId: (id) => opened.push(id), setActiveCase: () => {}, setPage: () => {} } },
+                    h(DashboardPage)))));
+    });
+    await settle(80);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })); });
+    const input = document.querySelector('input[aria-label="Search or jump to"]');
+    assert.ok(input, "the palette did not open");
+    const typeIn = async (v) => act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const rows = () => [...document.querySelectorAll(".db-pal-row")].map(b => b.textContent);
+    await typeIn("imran");
+    assert.ok(rows().some(r => /CIV-2026-001 · Cheque dishonour — Imran Ali/.test(r)), rows().join(" | "));
+    assert.ok(!rows().some(r => /Rent dispute/.test(r)));
+    await typeIn("2026-002");
+    assert.ok(rows().some(r => /Rent dispute — Ayesha Khan/.test(r)), rows().join(" | "));
+    await typeIn("cheque");
+    const row = [...document.querySelectorAll(".db-pal-row")].find(b => /Cheque dishonour/.test(b.textContent));
+    await act(async () => { row.click(); });
+    assert.deepEqual(opened, ["CIV-2026-001"]);
+    assert.equal(document.querySelector('input[aria-label="Search or jump to"]'), null, "the palette stayed open");
+    await act(async () => root.unmount()); container.remove();
+});

@@ -134,7 +134,18 @@ const PAGES = [
     ["vault", "Vault"],    // Agreements, Payments and Document Analyzer hidden from dashboard navigation.
     ["bail-checker", "Bail Checker"], ["calculators", "Calculators"], ["profile", "Profile"], ["settings", "Settings"],
 ].map(([pg, label]) => ({ pg, label }));
-function Palette({ mode, onClose, onGo, onAsk }) {
+// 2026-12-03: it found pages only, so typing a client's name or a case number
+// offered nothing but "Ask AI". The cases the dashboard has already loaded
+// (its first fifty) are searched too, by number, title and client.
+export function paletteCaseRows(cases, term, max = 6) {
+    if (!term) return [];
+    return (cases || []).filter(c => [c.case_number, c.title, c.client_name]
+        .some(v => String(v || "").toLowerCase().includes(term)))
+        .slice(0, max)
+        .map(c => ({ kind: "case", key: c._id, raw: c,
+            label: `${c.case_number || "Case"} · ${c.title || "Untitled Case"}${c.client_name ? ` — ${c.client_name}` : ""}` }));
+}
+function Palette({ mode, cases, onClose, onGo, onAsk, onCase }) {
     const [q, setQ] = useState("");
     const [i, setI] = useState(0);
     const listRef = useRef(null);
@@ -143,9 +154,10 @@ function Palette({ mode, onClose, onGo, onAsk }) {
     const term = q.trim().toLowerCase();
     const rows = [
         ...PAGES.filter(p => !term || p.label.toLowerCase().includes(term)).map(p => ({ kind: "page", ...p })),
+        ...paletteCaseRows(cases, term),
         ...(term ? [{ kind: "ask", label: `Ask AI: “${q.trim()}”` }] : []),
     ];
-    const pick = (r) => (r.kind === "ask" ? onAsk(q.trim()) : onGo(r.pg));
+    const pick = (r) => (r.kind === "ask" ? onAsk(q.trim()) : r.kind === "case" ? onCase(r.raw) : onGo(r.pg));
     const onKey = (e) => {
         if (e.key === "Escape") onClose();
         else if (e.key === "ArrowDown") { e.preventDefault(); setI(v => Math.min(rows.length - 1, v + 1)); }
@@ -160,14 +172,14 @@ function Palette({ mode, onClose, onGo, onAsk }) {
                         <label className="db-pal-in">
                             <Svg d={P.search} />
                             <input autoFocus value={q} onChange={e => { setQ(e.target.value); setI(0); }} onKeyDown={onKey}
-                                placeholder="Go to a page, or type a question for the AI…" aria-label="Search or jump to" />
+                                placeholder="Go to a page or case, or type a question for the AI…" aria-label="Search or jump to" />
                             <kbd>Esc</kbd>
                         </label>
                         <div className="db-pal-list" role="listbox" data-lenis-prevent ref={listRef}>
                             {rows.map((r, n) => (
-                                <button key={r.kind + (r.pg || "")} type="button" role="option" aria-selected={n === i}
+                                <button key={r.kind + (r.pg || r.key || "")} type="button" role="option" aria-selected={n === i}
                                     className={`db-pal-row${n === i ? " on" : ""}`} onMouseEnter={() => setI(n)} onClick={() => pick(r)}>
-                                    <Svg d={r.kind === "ask" ? P.sparkle : P.arrow} size={16} />
+                                    <Svg d={r.kind === "ask" ? P.sparkle : r.kind === "case" ? P.search : P.arrow} size={16} />
                                     <span>{r.label}</span>
                                     {n === i && <kbd>Enter</kbd>}
                                 </button>
@@ -974,7 +986,8 @@ function DashboardPage() {
                 )}
             </div>
 
-            {palette && <Palette mode={draftingMode(t)} onClose={() => setPalette(false)}
+            {palette && <Palette mode={draftingMode(t)} cases={rawCases} onClose={() => setPalette(false)}
+                onCase={(c) => { setPalette(false); openCase(c); }}
                 onGo={(pg) => { setPalette(false); setPage(pg); }}
                 onAsk={(q) => { setPalette(false); askAI(q); }} />}
         </div>

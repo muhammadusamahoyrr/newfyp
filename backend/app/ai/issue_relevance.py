@@ -59,8 +59,12 @@ def downgrade(claims: list[dict], evidence: list[dict] | None, question: str,
     # 2026-10-14): "punishment" does not stem-match "punished", so PPC 420's
     # own text was ruled irrelevant to a question about PPC 420 and every
     # claim fell to `unassessed` (ai/tool_contract.py).
-    from app.ai import exact_provision, tool_contract
+    from app.ai import exact_provision, issue_lookup, tool_contract
     named = tool_contract.provision_refs(question)
+    # Likewise the bail provisions for a bail question (ai/issue_lookup.py,
+    # 2026-12-03): "is the offence bailable?" shares no stem with 498's "bail",
+    # so 498's own text was ruled off-issue and the answer fell to Low.
+    named = list(named) + [cit for cit, _ in issue_lookup.bail_provisions(question)]
     for claim in claims or []:
         if claim.get("support") not in ("supported", "partial"):
             continue

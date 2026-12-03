@@ -303,6 +303,53 @@ _LANGUAGE_RULES = {
            "standard Urdu words; do not copy the user's misspellings or garbled "
            "transcription (e.g. write مالک مکان for a landlord)."),
 }
+
+# A case's title is the client's own words, but not their greeting or their
+# name (2026-12-03: a case was titled "My name is Imran Ali and I live in
+# Lahore. Last…"). Leading sentences that only introduce the client are
+# skipped; the first one that says something becomes the title, cut at a word.
+_TITLE_SENTENCE = re.compile(r"[^.!?\n۔؟]+[.!?۔؟]*")
+_TITLE_LEAD = re.compile(
+    r"^\s*(?:hello|hi|dear\s+sir|aoa|(?:as+alam\w*|salam\w*)(?:\s*[ou]?\s*a?alaikum\w*)?)\b"
+    r"(?:[\s,]+(?:sir|ji|jee)\b)?[\s,!.]*",
+    re.IGNORECASE)
+# "I am Imran Ali", "This is Imran", "I'm Sara Khan from Lahore" -- a name, not
+# "I am being harassed" or "This is about my shop".
+_TITLE_NAMED = re.compile(
+    r"(?i:i\s+am|i'm|this\s+is)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*"
+    r"\s*(?:[,.!]|$|\s+(?:and|from|s/o|d/o|w/o|son|daughter|wife|aged?|resident)\b)")
+
+
+def _is_intro(sentence: str) -> bool:
+    body = _TITLE_LEAD.sub("", sentence).strip()
+    if not body:
+        return True                                  # a greeting alone
+    if body.lower().startswith(("my name is", "mera naam")):
+        return True
+    return bool(_TITLE_NAMED.match(body))
+
+
+def _case_title(story: str, limit: int = 80) -> str:
+    text = re.sub(r"\s+", " ", story or "").strip()
+    rest = [m.group(0).strip() for m in _TITLE_SENTENCE.finditer(text) if m.group(0).strip()]
+    while len(rest) > 1 and _is_intro(rest[0]):
+        rest.pop(0)
+    # "My name is Imran Ali and my tenant has not paid rent": the intro runs
+    # into the matter in one sentence; keep what follows the first "and".
+    if rest and _is_intro(rest[0]):
+        tail = re.split(r"\s+and\s+", rest[0], maxsplit=1, flags=re.IGNORECASE)
+        if len(tail) == 2 and len(tail[1].split()) >= 3:
+            rest[0] = tail[1]
+    title = " ".join(rest) if rest else text
+    title = title[:1].upper() + title[1:]
+    if len(title) <= limit:
+        return title
+    cut = title[: limit - 1]
+    if " " in cut[limit // 2:]:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip(" ,;:-") + "…"
+
+
 _URDU_SCRIPT = re.compile(r"[؀-ۿ]")
 _LATIN = re.compile(r"[A-Za-z]")
 
@@ -905,7 +952,7 @@ async def _convert_claimed_intake(
         # The TITLE stays the client's own account of the incident. The
         # enriched description above is analysis input; a case titled "The
         # client is the plaintiff in this matter" would read as generated.
-        "title":                (base_description[:80] or description[:80]),
+        "title":                _case_title(base_description) or description[:80],
         "description":          description,
         "intake_id":            intake["_id"],
         # Carried onto the case so downstream work — matching, drafting, the
