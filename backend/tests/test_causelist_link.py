@@ -21,12 +21,23 @@ async def paid(mongo, monkeypatch):
         return True
 
     monkeypatch.setattr(subscription_service, "is_paid", _is_paid)
+    yield
+    # Leave nothing behind: a stray case here would also hold a case_number
+    # (unique index) that a later test's insert could collide with.
+    from app.db.collections import (
+        get_cases_col, get_causelist_entries_col, get_causelist_watches_col)
+    mine = {"$regex": "^CL-L-"}
+    await get_cases_col().delete_many({"lawyer_id": mine})
+    await get_causelist_watches_col().delete_many({"lawyer_id": mine})
+    await get_causelist_entries_col().delete_many({"lawyer_id": mine})
 
 
 async def _case(lawyer_id: str) -> str:
     from app.db.collections import get_cases_col
     cid = f"CL-C-{secrets.token_hex(4)}"
-    await get_cases_col().insert_one({"_id": cid, "lawyer_id": lawyer_id, "title": "Bail matter"})
+    # case_number is unique in the real schema; give each probe its own.
+    await get_cases_col().insert_one({"_id": cid, "case_number": cid,
+                                      "lawyer_id": lawyer_id, "title": "Bail matter"})
     return cid
 
 

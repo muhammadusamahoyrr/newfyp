@@ -28,7 +28,7 @@ async def pair(mongo):
     now = datetime.now(timezone.utc)
     await get_users_col().insert_many([
         {"_id": L, "role": "lawyer", "full_name": "RCG Lawyer", "email": f"rl-{t}@example.com", "is_active": True,
-         "lawyer_profile": {"bar_number": "PBC/1/2020", "specializations": ["civil"], "kyc_verified": True}, "created_at": now},
+         "lawyer_profile": {"bar_number": f"PBC/{t}/2020", "specializations": ["civil"], "kyc_verified": True}, "created_at": now},
         {"_id": C, "role": "client", "full_name": "RCG Client", "email": f"rc-{t}@example.com", "is_active": True,
          "lawyer_profile": None, "created_at": now},
     ])
@@ -52,7 +52,7 @@ async def test_open_work_blocks_a_role_change_and_is_named(pair):
     from app.services import admin_service
     L, C, t = pair["L"], pair["C"], pair["t"]
     K, E = f"RCG-K-{t}", f"RCG-E-{t}"
-    await get_cases_col().insert_one({"_id": K, "client_id": C, "lawyer_id": L, "status": "in_progress"})
+    await get_cases_col().insert_one({"_id": K, "case_number": K, "client_id": C, "lawyer_id": L, "status": "in_progress"})
     await get_engagements_col().insert_one({"_id": E, "case_id": K, "client_id": C, "lawyer_id": L, "status": "accepted"})
     pair["made"]["cases"].append(K); pair["made"]["engs"].append(E)
 
@@ -74,8 +74,8 @@ async def test_unsettled_payments_and_upcoming_appointments_block_but_past_ones_
     L, C, t, now = pair["L"], pair["C"], pair["t"], pair["now"]
     past, future, P = f"RCG-A0-{t}", f"RCG-A1-{t}", f"RCG-P-{t}"
     await get_appointments_col().insert_many([
-        {"_id": past, "client_id": C, "lawyer_id": L, "status": "confirmed", "scheduled_at": now - timedelta(days=5)},
-        {"_id": future, "client_id": C, "lawyer_id": L, "status": "pending", "scheduled_at": now + timedelta(days=5)},
+        {"_id": past, "client_id": C, "lawyer_id": L, "status": "confirmed", "scheduled_at": now - timedelta(days=5), "occupied_slots": [past]},
+        {"_id": future, "client_id": C, "lawyer_id": L, "status": "pending", "scheduled_at": now + timedelta(days=5), "occupied_slots": [future]},
     ])
     await get_payments_col().insert_one({"_id": P, "payer_id": C, "payee_id": L, "status": "created", "amount": 100.0})
     pair["made"]["appts"] += [past, future]; pair["made"]["pays"].append(P)
@@ -127,8 +127,8 @@ async def test_counts_above_one_read_naturally(pair):
     from app.services import admin_service
     L, C, t = pair["L"], pair["C"], pair["t"]
     ks = [f"RCG-KK{i}-{t}" for i in range(3)]
-    await get_cases_col().insert_many([{"_id": k, "client_id": C, "lawyer_id": L, "status": "open"} for k in ks])
     pair["made"]["cases"] += ks
+    await get_cases_col().insert_many([{"_id": k, "case_number": k, "client_id": C, "lawyer_id": L, "status": "open"} for k in ks])
     with pytest.raises(ConflictError) as e:
         await admin_service.update_user(L, {"role": "client"}, actor=ADMIN)
     assert "3 cases that have not ended" in str(e.value)

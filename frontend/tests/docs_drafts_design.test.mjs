@@ -154,7 +154,7 @@ test("a saved row has no card around it, and its ⋮ menu opens, downloads and d
     assert.ok(menuBtn, "each saved row has a ⋮ menu");
     await click(menuBtn);
     const menu = c.querySelector('[role="menu"]');
-    assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(b => b.textContent), ["Open", "Download PDF", "Delete"]);
+    assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(b => b.textContent), ["Open", "Download PDF", "Share link", "Delete"]);   // Share link: chapter-1 share links (2026-12-06)
     await click(buttons(menu, "Download PDF")[0]);
     const [dl] = api.__calls("downloadDocumentFile").slice(-1);
     assert.deepEqual([dl.args[0], dl.args[2].revisionId], ["d2", "r2"]);

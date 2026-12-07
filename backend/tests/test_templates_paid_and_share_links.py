@@ -126,7 +126,7 @@ async def test_a_share_link_opens_one_revision_until_it_expires_or_is_revoked(mo
     monkeypatch.setattr(artifact_store, "open_final", lambda key: b"%PDF-1.4 shared" if key == "k1" else b"")
     col = get_database()["document_share_links"]
     from app.db.collections import get_documents_col, get_users_col
-    await get_users_col().insert_one({"_id": owner, "role": "client", "is_active": True})
+    await get_users_col().insert_one({"_id": owner, "role": "client", "is_active": True, "email": f"{owner.lower()}@example.com"})
     await get_documents_col().insert_one({"_id": doc_id, "client_id": owner, "schema_version": 2, "title": "probe"})
     try:
         with pytest.raises(AppValidationError):

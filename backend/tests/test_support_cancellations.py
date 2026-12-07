@@ -28,7 +28,7 @@ async def world(mongo):
     L, C, L2 = f"SC-L-{t}", f"SC-C-{t}", f"SC-L2-{t}"
     lawyer = lambda uid: {"_id": uid, "role": "lawyer", "full_name": "SC Lawyer", "email": f"{uid.lower()}@example.com",
                           "is_active": True, "province": "punjab", "created_at": now,
-                          "lawyer_profile": {"bar_number": "PBC/9/2020", "specializations": ["civil"], "kyc_verified": True,
+                          "lawyer_profile": {"bar_number": f"PBC/{uid}/2020", "specializations": ["civil"], "kyc_verified": True,
                                              "kyc_status": "approved"}}
     await get_users_col().insert_many([lawyer(L), lawyer(L2),
         {"_id": C, "role": "client", "full_name": "SC Client", "email": f"sc-c-{t}@example.com", "is_active": True, "created_at": now}])
@@ -37,9 +37,11 @@ async def world(mongo):
     async def appt(lawyer_id, status, days, case_id=None, client_id=None):
         aid = f"SC-A{len(w['appts'])}-{t}"
         when = now + timedelta(days=days)
-        await get_appointments_col().insert_one({"_id": aid, "client_id": client_id or C, "lawyer_id": lawyer_id,
-            "case_id": case_id, "status": status, "scheduled_at": when, "end_at": when + timedelta(minutes=30), "mode": "video"})
         w["appts"].append(aid)
+        # occupied_slots: each probe its own slot (uniq_appointment_*_slot).
+        await get_appointments_col().insert_one({"_id": aid, "client_id": client_id or C, "lawyer_id": lawyer_id,
+            "case_id": case_id, "status": status, "scheduled_at": when, "end_at": when + timedelta(minutes=30), "mode": "video",
+            "occupied_slots": [aid]})
         return aid
     w["appt"] = appt
     yield w
@@ -132,8 +134,8 @@ async def test_deactivation_and_cancellation_commit_together(world, monkeypatch)
 async def _case(world, status="pending_lawyer"):
     from app.db.collections import get_cases_col
     K = f"SC-K{len(world['cases'])}-{world['t']}"
-    await get_cases_col().insert_one({"_id": K, "client_id": world["C"], "lawyer_id": None, "status": status, "title": "SC case"})
     world["cases"].append(K)
+    await get_cases_col().insert_one({"_id": K, "case_number": K, "client_id": world["C"], "lawyer_id": None, "status": status, "title": "SC case"})
     return K
 
 

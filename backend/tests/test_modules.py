@@ -41,7 +41,7 @@ async def test_role_defaults_and_user_overrides_end_to_end(clean):
     admin = {"_id": "ADM-" + secrets.token_hex(3)}
     c1, c2 = "MODC-" + secrets.token_hex(3), "MODD-" + secrets.token_hex(3)
     lw = "MODL-" + secrets.token_hex(3)
-    await get_users_col().insert_many([{"_id": c1, "role": "client"}, {"_id": c2, "role": "client"}, {"_id": lw, "role": "lawyer"}])
+    await get_users_col().insert_many([{"_id": u, "role": r, "email": f"{u.lower()}@example.com"} for u, r in ((c1, "client"), (c2, "client"), (lw, "lawyer"))])
     try:
         assert all((await m.for_user({"role": "client"})).values())          # everything on by default
         with pytest.raises(AppValidationError):

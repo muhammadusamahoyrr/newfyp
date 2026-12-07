@@ -12,7 +12,10 @@ pytestmark = pytest.mark.integration
 IDS = ["MON-VER", "MON-WAIT", "MON-REJ", "MON-NOBAR", "MON-CLOSED"]
 
 
-def _lawyer(_id, *, active=True, verified=False, status="pending", bar="BAR-9"):
+def _lawyer(_id, *, active=True, verified=False, status="pending", bar="default"):
+    # Bar numbers are unique (uniq_bar_number), so each probe gets its own.
+    if bar == "default":
+        bar = f"BAR-{_id}"
     return {"_id": _id, "role": "lawyer", "email": f"{_id.lower()}@x.example",
             "full_name": _id, "is_active": active, "password_hash": "x",
             "lawyer_profile": {"bar_number": bar, "kyc_verified": verified, "kyc_status": status,

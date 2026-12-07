@@ -34,6 +34,8 @@ async def test_counts_per_day_inside_the_month_only(mongo):
         {"_id": f"APD-5-{t}", "scheduled_at": U(2031, 11, 30, 23, 59), "status": "pending"},
         {"_id": f"APD-6-{t}", "scheduled_at": U(2032, 2, 10, 9), "status": "pending"},
     ]
+    for r in rows:   # active rows need their own slot (uniq_appointment_lawyer_slot)
+        r["occupied_slots"] = [r["_id"]]
     await get_appointments_col().insert_many(rows)
     try:
         dec = await admin_service.appointments_per_day(2031, 12)
