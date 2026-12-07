@@ -13,20 +13,26 @@
  * copy here says so in both the header and the consent line. */
 import React, { useEffect, useRef, useState } from 'react';
 import { DARK } from '@/components/shared/themes.js';
-import { viewAgreementByInvitation, signAgreementByInvitation } from '@/lib/api.js';
+import { viewAgreementByInvitation, signAgreementByInvitation, declineAgreementByInvitation } from '@/lib/api.js';
 import SignaturePad from '@/components/shared/SignaturePad.jsx';
 import AgreementBody from '@/components/shared/AgreementBody.jsx';
 
 const t = DARK;
 
+// The same type as the client's Agreements page (2026-12-07): Hanken Grotesk
+// for the page, Literata for the agreement itself, on the same paper.
+const UI_FONT = "'Hanken Grotesk', system-ui, sans-serif";
+const PAPER_FONT = 'Literata, Georgia, serif';
+const FONTS_CSS = "@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap');";
+
 /* `borderColor` is resolved into the shorthand rather than spread alongside it.
  * Mixing the two spellings is what made the shared Card warn in the console --
  * see the note there. Nothing on this page animates its border, so it would not
  * warn today; it is written this way so it cannot start. */
-const Card = ({ children, style = {} }) => {
+const Card = ({ children, style = {}, ...props }) => {
   const { border, borderColor, ...rest } = style;
   return (
-    <div style={{
+    <div {...props} style={{
       background: t.card,
       border: border ?? `1px solid ${borderColor ?? t.border}`,
       borderRadius: 16,
@@ -46,8 +52,9 @@ const Field = ({ label, children }) => (
 );
 
 const Shell = ({ children }) => (
-  <div style={{ minHeight: '100vh', background: t.bg, padding: '32px 16px' }}>
-    <div style={{ maxWidth: 780, margin: '0 auto' }}>
+  <div data-sign-page style={{ minHeight: '100vh', background: t.bg, padding: '32px 16px', fontFamily: UI_FONT }}>
+    <style>{FONTS_CSS + '[data-sign-page] button,[data-sign-page] input{font-family:inherit}'}</style>
+    <div style={{ maxWidth: 860, margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <span style={{ fontSize: 22 }}>⚖️</span>
         <span style={{ fontSize: 16, fontWeight: 800, color: t.text }}>Attorney.AI</span>
@@ -77,6 +84,12 @@ function InvitationSigner() {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // Decline (2026-12-07): the signer cannot edit the wording -- every signature
+  // is over its digest -- so disagreeing means declining with a reason.
+  const [declineOpen, setDeclineOpen] = useState(false);
+  const [declineReason, setDeclineReason] = useState('');
+  const [declineError, setDeclineError] = useState('');
+  const [declining, setDeclining] = useState(false);
 
   // Dev StrictMode runs this effect twice. The first run scrubs the fragment,
   // so the token must be read only once; the second run reuses the ref. The
@@ -128,6 +141,21 @@ function InvitationSigner() {
     setState(s => ({ ...s, doc: data || s.doc, error: '' }));
   };
 
+  const decline = async () => {
+    const reason = declineReason.trim();
+    if (reason.length < 5) { setDeclineError('Tell the sender why (at least 5 characters).'); return; }
+    setDeclining(true);
+    setDeclineError('');
+    const { data, error } = await declineAgreementByInvitation({ token: tokenRef.current, reason });
+    setDeclining(false);
+    if (error) {
+      setDeclineError(error.message || error.detail || 'Could not record your decision.');
+      return;
+    }
+    setDeclineOpen(false);
+    setState(s => ({ ...s, doc: data || s.doc, error: '' }));
+  };
+
   if (state.loading) {
     return <Shell><Card><div style={{ color: t.textMuted, fontSize: 13.5 }}>Opening the agreement…</div></Card></Shell>;
   }
@@ -146,9 +174,32 @@ function InvitationSigner() {
   const { doc } = state;
   const you = doc.you || {};
   const already = done || you.signed;
+  const declined = doc.status === 'cancelled' ? (doc.declined || {}) : null;
+  // Open for a decision: not signed by me, not ended, and the wording is signable
+  // (or not -- then only Decline is offered).
+  const open = !already && !declined && doc.status === 'pending';
+  const blocked = open && doc.cannot_sign_reason;
 
   return (
     <Shell>
+      {declined && (
+        <Card data-declined style={{ background: t.danger + '12', borderColor: t.danger + '40', marginBottom: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: t.danger, marginBottom: 4 }}>This agreement was declined</div>
+          <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.7 }}>
+            {declined.by_name ? <><strong style={{ color: t.text }}>{declined.by_name}</strong> declined it. </> : null}
+            {declined.reason ? <>Reason: “{declined.reason}”. </> : null}
+            It can no longer be signed. The sender has been told.
+          </div>
+        </Card>
+      )}
+
+      {blocked && (
+        <Card data-cannot-sign style={{ background: t.warn + '12', borderColor: t.warn + '40', marginBottom: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: t.warn, marginBottom: 4 }}>This agreement cannot be signed</div>
+          <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.7 }}>{doc.cannot_sign_reason}</div>
+        </Card>
+      )}
+
       {already && (
         <Card style={{ background: t.success + '12', borderColor: t.success + '40', marginBottom: 16 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: t.success, marginBottom: 4 }}>✅ Your signature is recorded</div>
@@ -167,24 +218,31 @@ function InvitationSigner() {
               never checked who opened the link. */}
           {' '}We can show this link was created for that address — we do not verify who signs it.
         </div>
-        {doc.expires_at && !already && (
+        {doc.expires_at && open && (
           <div style={{ fontSize: 12, color: t.warn, marginTop: 8 }}>
             ⏰ This link stops working on {new Date(doc.expires_at).toLocaleDateString()}.
           </div>
         )}
       </Card>
 
-      <Card style={{ marginBottom: 16, padding: 0, overflow: 'hidden' }}>
-        <div style={{
-          padding: '12px 20px', borderBottom: `1px solid ${t.border}`,
-          background: t.surface, fontSize: 12.5, fontWeight: 700, color: t.textMuted,
-        }}>The document</div>
-        <AgreementBody body={doc.body_html} format={doc.body_format} empty="(No content)" style={{
-          padding: '20px 24px', fontSize: 13.5, lineHeight: 1.85, color: t.text,
-          fontFamily: "Georgia, 'Times New Roman', serif", maxHeight: 420,
-          overflowY: 'auto',
-        }} />
-      </Card>
+      {/* The agreement on paper, exactly as the client sees it on Agreements. */}
+      <article data-agreement-paper style={{ marginBottom: 16, padding: '56px 72px', borderRadius: 4,
+        background: '#FBFAF6', color: '#1E1C21', fontFamily: PAPER_FONT,
+        boxShadow: '0 1px 3px rgba(0,0,0,.4), 0 24px 50px -24px rgba(0,0,0,.7)' }}>
+        <div style={{ textAlign: 'center', fontFamily: UI_FONT, fontSize: 11.5, fontWeight: 700, letterSpacing: '.18em', color: '#7F7B85' }}>
+          AGREEMENT
+        </div>
+        <h2 style={{ margin: '8px 0 18px', textAlign: 'center', fontSize: 22, fontWeight: 600, lineHeight: 1.3, color: '#1E1C21' }}>{doc.title || 'Agreement'}</h2>
+        {Array.isArray(doc.parties) && doc.parties.length > 0 && (
+          <p style={{ margin: '0 0 16px', fontSize: 14.5, color: '#5A5660' }}>
+            Between {doc.parties.map((p, i) => (
+              <span key={i}>{i > 0 && (i === doc.parties.length - 1 ? ' and ' : ', ')}<b style={{ color: '#1E1C21' }}>{p.full_name || 'Invited signer'}</b></span>
+            ))}.
+          </p>
+        )}
+        <AgreementBody body={doc.body_html} format={doc.body_format} empty="(No content)"
+          style={{ background: 'transparent', border: 0, padding: 0, fontSize: 17, lineHeight: 1.85, color: '#1E1C21', fontFamily: PAPER_FONT }} />
+      </article>
 
       {Array.isArray(doc.parties) && doc.parties.length > 0 && (
         <Card style={{ marginBottom: 16 }}>
@@ -207,8 +265,8 @@ function InvitationSigner() {
         </Card>
       )}
 
-      {!already && (
-        <Card>
+      {open && !blocked && (
+        <Card style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 14, fontWeight: 800, color: t.text, marginBottom: 14 }}>Sign</div>
           <Field label="Draw, type or upload your signature">
             <SignaturePad height={150} onChange={setSig} />
@@ -247,6 +305,53 @@ function InvitationSigner() {
             it can be determined, and a hash of the document text.
             {' '}Signature encrypted at rest with AES-256-GCM.
           </div>
+        </Card>
+      )}
+
+      {open && (
+        <Card data-decline-card>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: t.text }}>Don't agree with the wording?</div>
+              <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.7, marginTop: 2 }}>
+                You cannot change it here: everyone signs the same text. Decline and tell the sender what to change; they can send a corrected agreement.
+              </div>
+            </div>
+            {!declineOpen && (
+              <button type="button" data-decline-open onClick={() => { setDeclineOpen(true); setDeclineError(''); }}
+                style={{ padding: '10px 18px', borderRadius: 12, border: 'none', background: t.danger, color: '#fff', fontSize: 13.5, fontWeight: 800, cursor: 'pointer' }}>
+                Decline
+              </button>
+            )}
+          </div>
+          {declineOpen && (
+            <div style={{ marginTop: 14 }}>
+              <Field label="Reason (the sender will read this)">
+                <textarea data-decline-reason value={declineReason} maxLength={500} rows={3}
+                  onChange={e => { setDeclineReason(e.target.value); setDeclineError(''); }}
+                  placeholder="e.g. The salary in clause 3 is not what we agreed. Please correct it and send again."
+                  style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`,
+                    background: t.inputBg, color: t.text, fontSize: 13.5, lineHeight: 1.6, fontFamily: 'inherit', resize: 'vertical' }} />
+              </Field>
+              {declineError && (
+                <div role="alert" style={{ padding: '10px 13px', borderRadius: 10, marginBottom: 12, background: t.danger + '14',
+                  border: `1px solid ${t.danger}40`, fontSize: 12.5, color: t.danger }}>{declineError}</div>
+              )}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" data-decline-submit disabled={declining} onClick={decline}
+                  style={{ padding: '11px 18px', borderRadius: 12, border: 'none', background: t.danger, color: '#fff', fontSize: 13.5, fontWeight: 800, cursor: declining ? 'not-allowed' : 'pointer' }}>
+                  {declining ? 'Declining…' : 'Decline this agreement'}
+                </button>
+                <button type="button" onClick={() => setDeclineOpen(false)} disabled={declining}
+                  style={{ padding: '11px 18px', borderRadius: 12, border: 'none', background: t.inputBg, color: t.text, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+                  Keep it
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: t.textMuted, marginTop: 10, lineHeight: 1.7 }}>
+                Declining ends this agreement for everyone. It cannot be undone; the sender can send a new one.
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </Shell>

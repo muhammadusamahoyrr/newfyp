@@ -16,6 +16,7 @@ import { Ic, Avatar } from '@/components/admin/AdminComponent.jsx';
 import { adminVars, ADMIN_KIT_CSS } from '@/components/admin/adminKit.jsx';
 import { useAuth } from '@/context/AuthContext.jsx';
 import { adminGetAnalytics, listOpenDisputes } from '@/lib/api.js';
+import { useAdminNotifications, AdminBellPanel, adminNotificationTarget, BELL_CSS } from '@/components/admin/AdminBell.jsx';
 
 // The sidebar in groups (2026-12-05, admin redesign phase 1). `badge` names the
 // count shown in gold while something waits for the admin.
@@ -103,6 +104,17 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
   }, []);
   useEffect(() => { loadBadges(); }, [nav, loadBadges]);
 
+  // Notifications (2026-12-07): a lawyer waiting for approval arrives live,
+  // and the sidebar counts refresh with it.
+  const bell = useAdminNotifications(loadBadges);
+  const [bellOpen, setBellOpen] = useState(false);
+  const closeBell = useCallback(() => setBellOpen(false), []);
+  const openFromBell = useCallback(n => {
+    setBellOpen(false);
+    const target = adminNotificationTarget(n);
+    if (target) { setNavArgs(target[1]); setNav(target[0]); setDrawerOpen(false); }
+  }, []);
+
   useEffect(() => {
     if (!drawerOpen) return;
     const prev = document.body.style.overflow;
@@ -156,6 +168,7 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
         @media (prefers-reduced-motion:reduce){.admin-theme-thumb{transition:none}}
         .admin-menu-sep{height:1px;background:var(--ak-line);margin:4px 6px}
         ${ADMIN_KIT_CSS}
+        ${BELL_CSS}
         /* Dark polish (2026-12-05 review of every screen): teal checkboxes,
            dark option lists, tinted selected pills (white text on a light pill
            colour was unreadable), and no bright white button on dark glass. */
@@ -200,6 +213,19 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
             <div style={{ fontSize: 10.5, color: SB.faint, fontWeight: 800, letterSpacing: '.14em', marginTop: 2 }}>ADMIN</div>
           </div>}
         </div>
+        <div style={{ padding: '10px 10px 0' }}>
+          <button type="button" className={`admin-nav${bellOpen ? ' on-soft' : ''}`} data-admin-bell aria-haspopup="dialog" aria-expanded={bellOpen}
+            onClick={() => setBellOpen(v => !v)} title={folded ? 'Notifications' : undefined}
+            aria-label={bell.unread ? `Notifications, ${bell.unread} unread` : 'Notifications'}
+            style={{ display: 'flex', alignItems: 'center', gap: 11, height: 38, padding: '0 10px', justifyContent: folded ? 'center' : 'flex-start', whiteSpace: 'nowrap',
+              borderRadius: 10, border: 'none', cursor: 'pointer', textAlign: 'left', width: '100%', font: 'inherit', background: bellOpen ? 'var(--ak-fill-h)' : 'transparent', color: SB.ink,
+              fontWeight: 700, fontSize: 14, position: 'relative' }}>
+            <Ic d={IC.bell} size={18} color={SB.muted} />
+            {!folded && <span style={{ flex: 1 }}>Notifications</span>}
+            {bell.unread > 0 && <span data-bell-count style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 999, background: T.gold, color: T.onGold, fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', ...(folded ? { position: 'absolute', top: 2, right: 6 } : {}) }}>{bell.unread}</span>}
+          </button>
+        </div>
+        {bellOpen && <AdminBellPanel bell={bell} left={(folded ? 68 : 232) + 10} onClose={closeBell} onOpen={openFromBell} />}
         <nav className="admin-navlist" data-lenis-prevent style={{ flex: 1, minHeight: 0, padding: '0 10px', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' }} aria-label="Admin">
           {NAV_GROUPS.map(g => (
             <div key={g.title} data-nav-group={g.title}>
@@ -267,7 +293,7 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
         backgroundAttachment: 'local' }}>
         <AnimatePresence mode="wait">
           <motion.div key={nav} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
-            <Page T={T} nav={setNav} go={go} args={navArgs} user={user} />
+            <Page T={T} nav={setNav} go={go} args={navArgs} user={user} onCounts={loadBadges} />
           </motion.div>
         </AnimatePresence>
       </main>

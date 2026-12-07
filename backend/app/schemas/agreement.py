@@ -376,6 +376,11 @@ class InvitationSign(InvitationToken):
     consent: bool
 
 
+class InvitationDecline(InvitationToken):
+    """An invited signer declining, with the reason the sender will read."""
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
 class BodyPreview(BaseModel):
     """A rich body to canonicalise before Review (see agreement_html)."""
     model_config = ConfigDict(extra="forbid")

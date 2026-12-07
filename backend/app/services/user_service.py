@@ -61,6 +61,11 @@ async def update_profile(user_id: str, updates: dict) -> dict:
             from app.ai.lawyer_embeddings import schedule_embed
             schedule_embed(user_id)
 
+    # A lawyer's province can be the last piece onboarding saves: tell the
+    # admins if the profile is now ready for approval (only lawyers qualify).
+    from app.services.kyc_announce import announce_if_ready
+    await announce_if_ready(user_id)
+
     return await get_profile(user_id)
 
 
@@ -122,6 +127,10 @@ async def require_reverification(user_id: str, profile: dict, why: str) -> bool:
     from app.ai.lawyer_embeddings import forget_lawyers
     forget_lawyers([user_id])
     logger.info("kyc sent back for review for lawyer %s: %s", user_id, why)
+    # A new submission for the admins to look at.
+    from app.services import kyc_announce
+    await kyc_announce.reset(user_id)
+    await kyc_announce.announce_if_ready(user_id)
     return True
 
 
@@ -158,6 +167,11 @@ async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
     if _EMBEDDED_PROFILE_FIELDS & set(updates):
         from app.ai.lawyer_embeddings import schedule_embed
         schedule_embed(user_id)
+
+    # Finishing onboarding (Bar number + practice areas) puts the lawyer in
+    # the admins' queue: tell them, once.
+    from app.services.kyc_announce import announce_if_ready
+    await announce_if_ready(user_id)
 
     return await get_profile(user_id)
 
@@ -201,6 +215,9 @@ async def resubmit_kyc(user_id: str) -> dict:
         }},
     )
     logger.info("kyc resubmitted by lawyer %s", user_id)
+    from app.services import kyc_announce
+    await kyc_announce.reset(user_id)
+    await kyc_announce.announce_if_ready(user_id)
     return await get_profile(user_id)
 
 

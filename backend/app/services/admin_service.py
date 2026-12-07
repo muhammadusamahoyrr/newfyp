@@ -205,6 +205,8 @@ async def process_kyc(lawyer_id: str, approved: bool, reason: str | None,
     if not lawyer or lawyer.get("role") != "lawyer":
         raise NotFoundError("Lawyer")
 
+    from app.services import kyc_announce
+
     if approved:
         # Approving an unmatchable profile is a silent failure: the lawyer is
         # told they can now receive cases, and then never appears in a single
@@ -243,6 +245,8 @@ async def process_kyc(lawyer_id: str, approved: bool, reason: str | None,
             # delivery is logged loudly by the email util.
             logger.error("KYC approval email not delivered to %s", lawyer["email"])
         await _audit(actor, "kyc.approved", lawyer_id)
+        # Decided: a later return to the queue is a new submission.
+        await kyc_announce.reset(lawyer_id)
         # Approval is what makes a lawyer matchable, so it is what indexes them.
         # This used to be a manual admin endpoint nobody called, which is why
         # the vector store held two smoke-test rows and no real lawyer at all.
@@ -277,6 +281,7 @@ async def process_kyc(lawyer_id: str, approved: bool, reason: str | None,
         except Exception:
             logger.error("KYC rejection email not delivered to %s", lawyer["email"])
         await _audit(actor, "kyc.rejected", lawyer_id, {"reason": reason or "Not specified"})
+        await kyc_announce.reset(lawyer_id)
         # A rejected lawyer must leave the candidate pool. Rejection can follow
         # an earlier approval, and nothing used to remove a vector once written.
         forget_lawyers([lawyer_id])

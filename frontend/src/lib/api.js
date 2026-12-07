@@ -1755,6 +1755,15 @@ export async function signAgreementByInvitation({ token, method, signature_data,
   });
 }
 
+/* An invited signer declines, with the reason the sender is told (2026-12-07).
+ * The token travels in the BODY, as for viewing and signing. */
+export async function declineAgreementByInvitation({ token, reason }) {
+  return apiFetch('/agreements/invitation/decline', {
+    method: 'POST',
+    body: JSON.stringify({ token, reason }),
+  });
+}
+
 /* A FRESH LINK for an invited signer whose old one never arrived — filtered by
  * their mail server, or lost when the one-time panel was closed. The response
  * carries the new token exactly once, like the original send, and says whether

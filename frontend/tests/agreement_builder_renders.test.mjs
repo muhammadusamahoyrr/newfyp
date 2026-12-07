@@ -989,9 +989,12 @@ test("a template's text arrives as escaped paragraphs", async () => {
     listWith([]);
     const ui = await mount();
     await ui.openPage("templates");
+    // The gallery says the wording is sample text; nothing is "withdrawn" any more.
+    assert.match(ui.text(), /Sample wording for Pakistan/);
+    assert.doesNotMatch(ui.text(), /Under review|withdrawn pending review/);
     await ui.clickText("Employment Contract");
     const html = paperOf(ui).innerHTML;
-    assert.ok(html.startsWith("<p>[UNREVIEWED SAMPLE - NOT LEGAL CONTENT]</p>"),
+    assert.ok(html.startsWith("<p>EMPLOYMENT CONTRACT</p>"),
               "each line of the template should be its own paragraph");
 });
 
@@ -1077,4 +1080,19 @@ test("a body the server could not check is not sent", async () => {
     assert.ok(ui.text().includes("Could not check"));
     await ui.clickText("Sign & Send");
     assert.equal(__calls("createAgreement").length, 0, "an unchecked body was sent");
+});
+
+test("every template carries real wording the server will accept, and says it is sample text", async () => {
+    const { AGREEMENT_TEMPLATES } = await import("../src/components/client/agreementTemplates.js");
+    assert.equal(AGREEMENT_TEMPLATES.length, 6);
+    // The server's guard (agreement_service.is_unreviewed_template) refuses these.
+    const refused = ["[unreviewed sample", "unreviewed sample", "this template has been withdrawn pending review",
+                     "an agreement that still contains this notice cannot be sent"];
+    for (const t of AGREEMENT_TEMPLATES) {
+        const text = t.body.toLowerCase().replace(/\s+/g, " ");
+        for (const r of refused) assert.ok(!text.includes(r), `${t.name} still carries "${r}"`);
+        assert.ok(t.body.length > 1500, `${t.name} is too short to be an agreement`);
+        assert.ok(/laws of Pakistan|Partnership Act, 1932/.test(t.body), `${t.name} does not name Pakistani law`);
+        assert.ok(!/\$|\[State\]|bi-weekly/i.test(t.body), `${t.name} still has US boilerplate`);
+    }
 });

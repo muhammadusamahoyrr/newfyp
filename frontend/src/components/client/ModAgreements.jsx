@@ -24,6 +24,7 @@ import { shortMatterTitle, fullMatterTitle } from "@/lib/matterTitle.js";
 import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
 import { isDraftCase, isEndedCase } from "@/lib/caseStatus.js";
+import { AGREEMENT_TEMPLATES } from "./agreementTemplates.js";
 import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement } from "@/lib/api.js";
 
 /* ══════════════════════════════════════════════════════
@@ -133,77 +134,9 @@ const Input = ({ style, ...p }) => {
 
 
 // ── TEMPLATE DATA ────────────────────────────
-// Sentinel shared with the backend (agreement_service.UNREVIEWED_TEMPLATE_MARKER).
-// ASCII only and no em-dash on purpose: it crosses a language boundary and gets
-// compared byte-for-byte.
-const UNREVIEWED_MARKER = "[UNREVIEWED SAMPLE - NOT LEGAL CONTENT]";
-
-// The bodies these templates used to carry were United States contract
-// boilerplate: incorporation in a "[State]", salaries in "$[Amount]" on a
-// bi-weekly schedule, and a non-compete over a "[Geographic Area]". They were
-// the starting text of a real, e-signed, binding agreement in a Pakistani
-// product.
-//
-// Withdrawn rather than rewritten. Drafting Pakistani contract templates is
-// legal work, and generating them would be the same failure the intake prompt
-// was already hardened against -- authoritative-looking legal text nobody
-// verified. The names and descriptions stay so the gallery still reads
-// sensibly; the bodies say what happened and what to do.
-//
-// The backend refuses to create or sign an agreement whose body still contains
-// the marker, so nothing can reach `executed` off this text.
-const unreviewedBody = (name) => `${UNREVIEWED_MARKER}
-
-${name}
-
-This template has been withdrawn pending review by a qualified Pakistani lawyer.
-
-The previous wording was drafted for United States law and was not suitable to
-sign in Pakistan. Rather than substitute wording that has not been reviewed
-either, the body has been removed.
-
-Replace this notice entirely with the agreement you actually want, or ask your
-lawyer for the wording. An agreement that still contains this notice cannot be
-sent for signature.`;
-
-const TEMPLATES = [
-    {
-        ico: "💼", name: "Employment Contract", cat: "Employment", popular: true,
-        desc: "Standard employment agreement with terms, compensation, and responsibilities.",
-        unreviewed: true,
-        body: unreviewedBody("Employment Contract"),
-    },
-    {
-        ico: "🔒", name: "Non-Disclosure Agreement", cat: "NDA", popular: true,
-        desc: "Mutual or one-way NDA for protecting confidential information.",
-        unreviewed: true,
-        body: unreviewedBody("Non-Disclosure Agreement"),
-    },
-    {
-        ico: "🏠", name: "Lease Agreement", cat: "Property", popular: true,
-        desc: "Residential or commercial property lease with standard terms.",
-        unreviewed: true,
-        body: unreviewedBody("Lease Agreement"),
-    },
-    {
-        ico: "📄", name: "Service Agreement", cat: "Business", popular: true,
-        desc: "Professional services agreement for contractors and clients.",
-        unreviewed: true,
-        body: unreviewedBody("Service Agreement"),
-    },
-    {
-        ico: "🤝", name: "Partnership Agreement", cat: "Business", popular: false,
-        desc: "Business partnership terms, profit sharing, and responsibilities.",
-        unreviewed: true,
-        body: unreviewedBody("Partnership Agreement"),
-    },
-    {
-        ico: "💼", name: "Freelancer Contract", cat: "Employment", popular: false,
-        desc: "Independent contractor agreement for freelance work.",
-        unreviewed: true,
-        body: unreviewedBody("Freelancer Contract"),
-    },
-];
+// Pakistani sample wording (2026-12-07), replacing the withdrawal notice. Not
+// reviewed by a lawyer: the gallery says so. See agreementTemplates.js.
+const TEMPLATES = AGREEMENT_TEMPLATES;
 
 // ── REAL AGREEMENT HELPERS ───────────────────
 /* A failed send needs a different action depending on WHY, and the sender is
@@ -722,7 +655,6 @@ const PageTemplates = ({ onNavigate, onSelectTemplate }) => {
         tmpl.name.toLowerCase().includes(search.toLowerCase())
     );
     const start = (tmpl) => { onSelectTemplate(tmpl); onNavigate("create"); };
-    const anyUnreviewed = TEMPLATES.some(x => x.unreviewed);
     return (
         <div data-ag-tpl="">
             <style>{AG_TPL_CSS}</style>
@@ -737,15 +669,11 @@ const PageTemplates = ({ onNavigate, onSelectTemplate }) => {
                 </label>
             </header>
 
-            {/* Said once. The POPULAR badge and the per-card paragraph are gone:
-                every template body is the withdrawal notice, and the backend
-                refuses it at both create and sign. */}
-            {anyUnreviewed && (
-                <div className="tp-note" role="note">
-                    <span className="ic"><AdIcon d="M12 3l10 18H2zM12 10v5M12 18h.01" s={17} w={2.2} /></span>
-                    <span><b>Templates are under review.</b> Their wording was withdrawn pending review by a qualified Pakistani lawyer. You can start from one, but you must replace the notice with your own wording before it can be sent.</span>
-                </div>
-            )}
+            {/* Said once: the wording is sample text nobody has reviewed. */}
+            <div className="tp-note" role="note" data-tpl-sample-note>
+                <span className="ic"><AdIcon d="M12 3l10 18H2zM12 10v5M12 18h.01" s={17} w={2.2} /></span>
+                <span><b>Sample wording for Pakistan.</b> Fill in every [bracket] and have your lawyer check the agreement before you send it for signature.</span>
+            </div>
 
             <div className="tp-cats" role="group" aria-label="Filter by category">
                 {cats.map(c => (
@@ -769,7 +697,6 @@ const PageTemplates = ({ onNavigate, onSelectTemplate }) => {
                         <button key={tmpl.name} type="button" className="tp-card" style={{ "--c": look.c }} onClick={() => start(tmpl)}>
                             <div className="tp-top">
                                 <span className="tp-ic"><AdIcon d={look.d} s={22} /></span>
-                                {tmpl.unreviewed && <span className="tp-flag" title="Wording withdrawn pending a lawyer's review">Under review</span>}
                             </div>
                             <span className="tp-tag">{tmpl.cat}</span>
                             <h3>{tmpl.name}</h3>
@@ -3185,15 +3112,9 @@ const AgmtIc = ({ name, s = 18, c = "currentColor" }) => {
    `agreements_diy_builder_enabled`, which is the real enforcement -- this only
    decides whether to show a door that the server would slam.
 
-   Every template was withdrawn (the wording was US contract boilerplate,
-   unsuitable to sign in Pakistan) and the server refuses any body still
-   carrying the withdrawal notice, at create AND at sign. So while this is off
-   the builder has no success case: the wizard's only outcome is a refusal on
-   the last click, after four steps of the user's work.
-
-   BOTH SIDES MUST BE FLIPPED TOGETHER, and the backend must be flipped first --
-   turning this on alone just restores the wasted-work path. Enabling either
-   needs counsel-reviewed templates, not a deployment.
+   The templates now carry Pakistani sample wording (2026-12-07; not reviewed
+   by a lawyer, and the gallery says so). The server still refuses any body
+   carrying the old withdrawal notice, at create AND at sign.
 
    WHAT STAYS VISIBLE, ALWAYS: Dashboard and All Agreements. Engagement letters
    from a lawyer the client hired live in this same list, and an agreement

@@ -26,9 +26,12 @@ const kycDocs = (u) => Object.keys(u.lawyer_profile?.kyc_documents || {})
   .map(kind => ({ kind, label: KYC_LABELS[kind] }));
 const ST = { waiting: ["Waiting", "var(--ak-gold)"], approved: ["Approved", "var(--ak-brand)"], rejected: ["Rejected", "var(--ak-red)"] };
 
+const PROVINCE = { punjab: "Punjab", sindh: "Sindh", kpk: "Khyber Pakhtunkhwa", balochistan: "Balochistan", federal: "Islamabad (Federal)" };
+const pkr = n => (typeof n === "number" && Number.isFinite(n) ? `PKR ${n.toLocaleString("en-PK")}` : null);
+
 const csv = (rows) => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
 
-export const KYCVerification = ({ T }) => {
+export const KYCVerification = ({ T, args, onCounts }) => {
   const [queue, setQueue]   = useState([]);       // waiting lawyers, with documents
   const [others, setOthers] = useState([]);       // approved / rejected (monitoring)
   const [loading, setLoading] = useState(true);
@@ -53,10 +56,17 @@ export const KYCVerification = ({ T }) => {
         setLoading(false);
         return;
       }
-      setQueue(data.map(u => ({
-        id: u._id, name: u.full_name, email: u.email, bar: u.lawyer_profile?.bar_number || "—",
-        areas: u.lawyer_profile?.specializations || [], docs: kycDocs(u), status: "waiting", joined: u.created_at,
-      })));
+      setQueue(data.map(u => {
+        const lp = u.lawyer_profile || {};
+        return {
+          id: u._id, name: u.full_name, email: u.email, bar: lp.bar_number || "—",
+          areas: lp.specializations || [], docs: kycDocs(u), status: "waiting", joined: u.created_at,
+          // Everything the lawyer filled in during onboarding, for the admin to check.
+          phone: u.phone || null, province: PROVINCE[u.province] || null, address: lp.address || null,
+          exp: typeof lp.experience_years === "number" ? lp.experience_years : null,
+          fee: pkr(lp.hourly_rate), bio: lp.bio || null,
+        };
+      }));
       setLoading(false);
     });
     adminListLawyers().then(res => {
@@ -68,6 +78,23 @@ export const KYCVerification = ({ T }) => {
     });
   }, []);
   useEffect(load, [load]);
+
+  // Opened from a notification: THAT lawyer's review. Read the queue again
+  // first, since the lawyer may have arrived after this page loaded.
+  const [wanted, setWanted] = useState(null);
+  useEffect(() => {
+    if (!args?.lawyerId) return;
+    setWanted(args.lawyerId);
+    setPill("waiting"); setSearch(""); setArea("all");
+    load();
+  }, [args, load]);
+  useEffect(() => {
+    if (!wanted || loading) return;
+    const row = queue.find(l => l.id === wanted) || others.find(l => l.id === wanted);
+    setWanted(null);
+    if (row) { setPill(row.status); setOpen(row); setReason(""); setRejectError(null); }
+    else if (!loadError) showToast("That lawyer is no longer waiting for review — someone may have decided already.", false);
+  }, [wanted, loading, queue, others, loadError]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = useMemo(() => [...queue, ...others], [queue, others]);
   const count = k => k === "all" ? all.length : all.filter(l => l.status === k).length;
@@ -101,6 +128,7 @@ export const KYCVerification = ({ T }) => {
       return;
     }
     setQueue(q => q.filter(l => l.id !== lawyer.id));
+    onCounts?.();   // the sidebar's gold KYC count, at once
     setOthers(o => [...o, { ...lawyer, docs: null, status: approved ? "approved" : "rejected" }]);
     showToast(`${lawyer.name} ${approved ? "approved" : "rejected"} — they were notified by email and in the app.${cancelNote(data?.message)}`);
     setOpen(null); setReason(""); setRejectError(null);
@@ -179,11 +207,24 @@ export const KYCVerification = ({ T }) => {
           <dl className="ak-kv">
             <dt>Bar number</dt><dd className="ak-mono">{open.bar}</dd>
             <dt>Practice</dt><dd>{open.areas.join(", ") || "—"}</dd>
+            {open.province !== undefined && (<>
+              <dt>Province</dt><dd>{open.province || <span className="ak-faint">Not given</span>}</dd>
+              <dt>Office</dt><dd>{open.address || <span className="ak-faint">Not given</span>}</dd>
+              <dt>Phone</dt><dd className="ak-mono">{open.phone || <span className="ak-faint">Not given</span>}</dd>
+              <dt>Experience</dt><dd>{open.exp != null ? `${open.exp} year${open.exp === 1 ? "" : "s"}` : <span className="ak-faint">Not given</span>}</dd>
+              <dt>Fee from</dt><dd>{open.fee || <span className="ak-faint">Not given</span>}</dd>
+            </>)}
             <dt>Status</dt><dd><span className="ak-chip" style={{ "--c": ST[open.status][1] }}>{ST[open.status][0]}</span></dd>
             {open.joined && <><dt>Joined</dt><dd>{fmtDay(open.joined)}</dd></>}
           </dl>
+          {open.bio && (<>
+            <span className="ak-lbl">About</span>
+            <p style={{ margin: "0 0 4px", lineHeight: 1.5, whiteSpace: "pre-wrap" }} data-kyc-bio>{open.bio}</p>
+          </>)}
           <span className="ak-lbl">Documents</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><DocLinks lawyer={open} /></div>
+          {open.status === "waiting" && !open.province && (
+            <div role="note" className="ak-err" style={{ marginTop: 10 }}>No province yet: approval is refused until the lawyer adds one, or they could never be matched.</div>)}
           {open.status === "waiting" ? (<>
             <span className="ak-lbl">Reason (sent to the lawyer if you reject)</span>
             <textarea className="ak-ta" maxLength={500} value={reason} onChange={e => { setReason(e.target.value); setRejectError(null); }}

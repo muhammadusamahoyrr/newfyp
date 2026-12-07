@@ -126,7 +126,34 @@ def is_unreviewed_template(body_html: str) -> bool:
     is the guarantee, because it also covers agreements created before the
     templates were withdrawn.
     """
-    return UNREVIEWED_TEMPLATE_MARKER in (body_html or "")
+    body = body_html or ""
+    if UNREVIEWED_TEMPLATE_MARKER in body:
+        return True
+    # The marker is one line the sender can delete or retype ("Example",
+    # "[UNREVIEWED SAMPLE - NOT EGAL CONTENT]"), and agreements still carrying
+    # the whole withdrawn notice were sent and even executed that way
+    # (2026-12-07). The notice's own sentences are what make it the notice, so
+    # they are checked too, on the text as a reader sees it.
+    text = _reader_text(body)
+    return any(phrase in text for phrase in _UNREVIEWED_PHRASES)
+
+
+# Sentences that exist only in the withdrawn-template notice (ModAgreements.jsx
+# `unreviewedBody`), compared lower-case with whitespace collapsed.
+_UNREVIEWED_PHRASES = (
+    "unreviewed sample",
+    "this template has been withdrawn pending review",
+    "an agreement that still contains this notice cannot be sent",
+)
+
+
+def _reader_text(body: str) -> str:
+    """The body as words: tags dropped, entities decoded, whitespace collapsed,
+    lower-case -- so neither markup nor line breaks hide a sentence."""
+    import html as _html
+    text = re.sub(r"<[^>]+>", " ", body)
+    text = _html.unescape(text)   # &nbsp; becomes U+00A0, which \s matches
+    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 # ── Plain-text body handling ─────────────────────────────────────────────────
@@ -1575,8 +1602,10 @@ def decline_record(agreement: dict) -> dict | None:
     if not entry:
         return None
     actor = entry.get("actor_id")
+    party_ref = entry.get("party_id")   # an invited signer has no account
     name = next((p.get("full_name") for p in agreement.get("parties") or []
-                 if actor and p.get("user_id") == actor), None)
+                 if (actor and p.get("user_id") == actor)
+                 or (party_ref and p.get("party_id") == party_ref)), None)
     return {"by_user_id": actor, "by_name": name or "A party",
             "at": entry.get("timestamp"), "reason": entry.get("reason") or None}
 
@@ -2072,7 +2101,119 @@ async def agreement_by_invitation(token: str) -> dict:
             for p in agreement.get("parties", [])
         ],
         "expires_at": (party.get("invite") or {}).get("expires_at"),
+        # Said BEFORE the signer draws anything: this wording cannot be signed
+        # (the withdrawn-template notice is still in it), so the page offers
+        # Decline instead of a Sign button that can only fail.
+        "cannot_sign_reason": (_UNREVIEWED_REFUSAL_SIGNER
+                               if is_unreviewed_template(agreement.get("body_html", ""))
+                               else None),
+        "declined": _public_decline(agreement),
     }
+
+
+_UNREVIEWED_REFUSAL_SIGNER = (
+    "This agreement still contains a sample notice instead of real wording, so it "
+    "cannot be signed. Decline it and tell the sender what is wrong.")
+
+
+def _public_decline(agreement: dict) -> dict | None:
+    """The decline, for an invited signer: who and why, never ids or IPs."""
+    rec = decline_record(agreement)
+    if not rec:
+        return None
+    return {"by_name": rec["by_name"], "at": rec["at"], "reason": rec["reason"]}
+
+
+async def decline_by_invitation(*, token: str, reason: str,
+                                ip_address: str | None = None,
+                                ip_verifiable: bool = False) -> dict:
+    """An invited signer refuses to sign (2026-12-07), ending the agreement.
+
+    The page had only "Sign": a signer who disagreed with the wording could
+    sign it anyway or leave it pending until the link expired, and the sender
+    was never told why. This mirrors `decline_agreement` for an account, with
+    the invitation's own guards from `sign_by_invitation`:
+
+      * the token resolves to exactly one usable party slot;
+      * that slot has not signed (a signer cannot undo their own signature by
+        declining -- the other parties relied on it);
+      * the agreement is still pending and the link unexpired, enforced by
+        the conditional update, so a decline racing the last signature loses.
+
+    A reason is required: "declined" with nothing else tells the sender
+    nothing they can fix. The signer cannot edit the wording -- every
+    signature is over the body's digest, so a change would invalidate the
+    signatures already made; asking for changes is what this is for.
+    """
+    clean = (reason or "").strip()
+    if len(clean) < 5:
+        raise AppValidationError("Tell the sender why you are declining (at least 5 characters).")
+
+    agreement, party = await _party_for_token(token)
+    agreement_id = agreement["_id"]
+    party_id = party["party_id"]
+    expected_token_hash = (party.get("invite") or {}).get("token_hash")
+
+    if agreement.get("status") == AgreementStatus.CANCELLED.value:
+        raise AppValidationError("This agreement has already been declined.")
+    if agreement.get("status") != AgreementStatus.PENDING.value:
+        raise AppValidationError("This agreement is no longer awaiting signatures.")
+    if party.get("signed"):
+        raise AppValidationError(
+            "You have already signed this agreement, so it can no longer be declined.")
+    _refuse_if_expired(agreement)
+
+    now = datetime.now(timezone.utc)
+    digest = agreement.get("body_sha256") or body_digest(agreement.get("body_html", ""))
+    decliner = party.get("full_name") or party.get("email") or "An invited signer"
+    title = agreement.get("title", "Agreement")
+
+    async def _txn(session):
+        col = get_agreements_col()
+        moved = await col.update_one(
+            {"_id": agreement_id,
+             "status": AgreementStatus.PENDING.value,
+             "expires_at": {"$gt": now},
+             "parties": {"$elemMatch": {"party_id": party_id,
+                                        "signed": {"$ne": True},
+                                        "invite.token_hash": expected_token_hash,
+                                        "invite.revoked_at": None,
+                                        "invite.expires_at": {"$gt": now}}}},
+            {"$set": {"status": AgreementStatus.CANCELLED.value, "updated_at": now},
+             "$push": {"audit_log": {
+                 "action": "declined",
+                 "actor_id": None,
+                 "party_id": party_id,
+                 "invited_email": party.get("email"),
+                 "identity_verified": False,
+                 "timestamp": now,
+                 "ip_address": ip_address if ip_verifiable else None,
+                 "reason": clean,
+                 "body_sha256": digest,
+             }}},
+            session=session,
+        )
+        if moved.modified_count == 0:
+            raise _TransitionConflict(
+                "This agreement changed while you were declining it -- it may "
+                "have been signed by everyone, declined, or withdrawn. Reload "
+                "the page to see where it stands.")
+        body = _decline_notice(decliner, title, clean)
+        for other in agreement.get("parties", []):
+            if not other.get("user_id"):
+                continue
+            await _park_notification(
+                session, agreement_id, f"declined:party:{party_id}", other["user_id"],
+                NotificationType.AGREEMENT_DECLINED, "Agreement declined", body,
+            )
+
+    try:
+        await _run_in_transaction(_txn)
+    except _TransitionConflict as conflict:
+        raise AppValidationError(conflict.message) from conflict
+
+    await _drain_soon()
+    return await agreement_by_invitation(token)
 
 
 async def sign_by_invitation(*, token: str, method: str, signature_data: str,

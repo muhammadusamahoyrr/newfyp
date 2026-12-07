@@ -81,27 +81,34 @@ def test_the_marker_is_pure_ascii():
     assert UNREVIEWED_TEMPLATE_MARKER.isascii()
 
 
-def test_the_frontend_and_backend_markers_are_identical():
-    """The only thing tying the two sides together. If someone edits one string,
-    the guard silently stops matching and the boilerplate becomes signable."""
+def _client_template_sources():
     from pathlib import Path
+    client = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "client"
+    return (client / "ModAgreements.jsx").read_text(encoding="utf-8"),         (client / "agreementTemplates.js").read_text(encoding="utf-8")
 
-    jsx = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "components"
-           / "client" / "ModAgreements.jsx").read_text(encoding="utf-8")
 
-    assert f'const UNREVIEWED_MARKER = "{UNREVIEWED_TEMPLATE_MARKER}";' in jsx
+def test_the_client_templates_are_accepted_by_the_guard():
+    """2026-12-07: the six client templates carry Pakistani sample wording in
+    place of the withdrawal notice. Each body must pass the server's guard, or
+    the template would be refused at create and at sign."""
+    import re
+    from app.services.agreement_service import is_unreviewed_template
+
+    _jsx, src = _client_template_sources()
+    bodies = re.findall(r"^const [A-Z]+ = `(.*?)`;", src, flags=re.S | re.M)
+    assert len(bodies) == 6
+    for body in bodies:
+        assert len(body) > 1500
+        assert is_unreviewed_template(body) is False, body[:60]
+        assert UNREVIEWED_TEMPLATE_MARKER not in body
 
 
 def test_the_us_boilerplate_is_gone_from_the_templates():
     """The specific strings that made the old bodies unsafe."""
-    from pathlib import Path
-
-    jsx = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "components"
-           / "client" / "ModAgreements.jsx").read_text(encoding="utf-8")
-
-    for phrase in ("[State] corporation", "Bi-weekly", "Non-Compete",
-                   "$[Amount] per year"):
-        assert phrase not in jsx, f"US boilerplate still present: {phrase!r}"
+    for text in _client_template_sources():
+        for phrase in ("[State] corporation", "Bi-weekly", "Non-Compete",
+                       "$[Amount] per year"):
+            assert phrase not in text, f"US boilerplate still present: {phrase!r}"
 
 
 # ── the guarantee (needs Mongo) ──────────────────────────────────────────────

@@ -7,6 +7,7 @@ from app.dependencies import get_current_user, require_lawyer
 from app.schemas.agreement import (
     AgreementCreateAndSend,
     AgreementCreated,
+    InvitationDecline,
     InvitationSign,
     InvitationToken,
     AgreementListItem,
@@ -185,6 +186,19 @@ async def sign_by_invitation(body: InvitationSign, request: Request):
         method=body.method.value,
         signature_data=body.signature_data,
         consent=body.consent,
+        ip_address=client_ip(request),
+        ip_verifiable=ip_is_verifiable(request),
+    )
+
+
+@router.post("/invitation/decline")
+@limiter.limit(_LIMIT_INVITATION_GLOBAL)
+async def decline_by_invitation(body: InvitationDecline, request: Request):
+    """An invited signer declines, with a reason the sender is told."""
+    await _limit_invitation("invitation-decline", body.token)
+    return await agreement_service.decline_by_invitation(
+        token=body.token,
+        reason=body.reason,
         ip_address=client_ip(request),
         ip_verifiable=ip_is_verifiable(request),
     )
