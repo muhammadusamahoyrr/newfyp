@@ -399,6 +399,8 @@ def _is_matchable(lawyer: dict | None) -> bool:
         return False
     if not lawyer.get("is_active", True):
         return False
+    if lawyer.get("activation_pending"):
+        return False
     return bool((lawyer.get("lawyer_profile") or {}).get("kyc_verified"))
 
 

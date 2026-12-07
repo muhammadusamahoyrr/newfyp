@@ -1019,3 +1019,51 @@ def _assert_access(case: dict, user_id: str, role: str) -> None:
     if role == "lawyer" and case.get("lawyer_id") == user_id:
         return
     raise ForbiddenError("Access denied to this case")
+
+
+# ── Client deletes a case that never went anywhere (2026-12-04) ──────────────
+# My Cases offers Delete on a row. A case is only removable while nothing else
+# points at it: no lawyer, no hire request, meeting, fee, document or
+# agreement, no messages or hearings. Anything with a history stays a record.
+_CASE_LINKED = (
+    ("hire requests", "get_engagements_col"),
+    ("meetings", "get_appointments_col"),
+    ("meeting times", "get_meeting_proposals_col"),
+    ("payments", "get_payments_col"),
+    ("documents", "get_documents_col"),
+    ("agreements", "get_agreements_col"),
+    ("document drafts", "get_doc_drafts_col"),
+)
+
+
+async def delete_case_for_client(case_id: str, client_id: str) -> dict:
+    from app.db import collections as cols
+
+    case = await case_repo.find_by_id(case_id)
+    # Someone else's case reads as missing, not forbidden: no existence probe.
+    if not case or case.get("client_id") != client_id:
+        raise NotFoundError("Case")
+    if case.get("status") in CLOSED_STATUSES:
+        raise ConflictError("A closed case is a record and can't be deleted.")
+    if case.get("lawyer_id"):
+        raise ConflictError("A lawyer is working on this case, so it can't be deleted.")
+    if case.get("messages") or case.get("hearing_dates"):
+        raise ConflictError("This case has messages or hearings, so it can't be deleted.")
+    linked = []
+    for label, accessor in _CASE_LINKED:
+        if await getattr(cols, accessor)().find_one({"case_id": case_id}, {"_id": 1}):
+            linked.append(label)
+    if linked:
+        raise ConflictError(
+            f"This case has {', '.join(linked)} linked to it, so it can't be deleted.")
+    # Conditional delete: a lawyer assigned or the case closed since the read
+    # above leaves it in place.
+    deleted = await case_repo.delete_one({
+        "_id": case_id, "client_id": client_id,
+        "lawyer_id": {"$in": [None, ""]},
+        "status": {"$nin": list(CLOSED_STATUSES)},
+    })
+    if not deleted:
+        raise ConflictError("This case changed while deleting it. Refresh and try again.")
+    logger.info("case %s deleted by its client", case_id)
+    return {"deleted": True, "id": case_id}

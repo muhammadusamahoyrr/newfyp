@@ -27,10 +27,26 @@ from app.core.config import settings
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
 
+import re as _re
+
+_SHARE_TOKEN = _re.compile(r"(/share/)[^/?\s\"]+")
+
+
+def redact_secrets(value):
+    """A shared-document link's token IS the permission to open it (2026-12-06):
+    it must not sit in the access log, where anyone reading the log could use it."""
+    return _SHARE_TOKEN.sub(lambda m: m.group(1) + "<redacted>", value) if isinstance(value, str) and "/share/" in value else value
+
+
 class RequestIdFilter(logging.Filter):
-    """Attach the current request id to every record so formatters can render it."""
+    """Attach the current request id to every record so formatters can render
+    it, and redact secrets that travel in URLs (share-link tokens)."""
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id_ctx.get()
+        if isinstance(record.args, tuple) and record.args:
+            record.args = tuple(redact_secrets(a) for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = redact_secrets(record.msg)
         return True
 
 

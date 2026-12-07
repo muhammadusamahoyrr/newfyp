@@ -911,3 +911,22 @@ test("a failed request is never shown as a PDF-only template, and can be retried
     assert.match(dialog.querySelector("[data-tpl-text]").textContent, /I, \[DEPONENT NAME\], solemnly affirm/);
     await p.unmount();
 });
+
+/* Free / Paid templates (Module 6, 2026-12-05). */
+test("every card says Free or Paid, and a locked Paid template cannot be used", async () => {
+    const templates = TEMPLATES.map(s => (s.template_type === "affidavit" ? { ...s, paid: true, locked: true, plan: "firm", plan_name: "Firm" }
+        : s.template_type === "legal_notice" ? { ...s, paid: true, locked: false, plan: "professional", plan_name: "Professional" } : s));
+    const v = await mountHome({ templates });
+    try {
+        const price = id => v.container.querySelector(`[data-template="${id}"] [data-template-price]`).textContent;
+        assert.equal(price("labour_demand"), "Free");
+        assert.equal(price("affidavit"), "Firm");
+        assert.equal(price("legal_notice"), "Professional");
+        const locked = v.container.querySelector('[data-template="affidavit"] [data-template-locked]');
+        assert.ok(locked && locked.disabled, "a locked template offers no Use");
+        assert.match(locked.textContent, /Available on the Firm plan/);
+        assert.equal(buttons(v.container.querySelector('[data-template="affidavit"]'), "Use template").length, 0);
+        // Paid but this user may use it (a lawyer on a paid plan): usable.
+        assert.equal(buttons(v.container.querySelector('[data-template="legal_notice"]'), "Use template").length, 1);
+    } finally { await v.unmount(); }
+});

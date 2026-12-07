@@ -71,6 +71,22 @@ async def get_case(
     )
 
 
+@router.get("/{case_id}/summary.pdf")
+async def case_summary_pdf(
+    case_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """The structured case summary as a PDF (Module 2). Same access as the
+    case itself: its client and its lawyer."""
+    from fastapi import Response
+    from app.services.case_summary_pdf import case_summary_pdf as build
+    content, filename = await build(case_id, current_user["_id"], current_user["role"])
+    return Response(content, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    })
+
+
 @router.patch("/{case_id}", response_model=CaseOut)
 async def update_case(
     case_id: str,
@@ -84,6 +100,15 @@ async def update_case(
     return await case_service.update_case(
         case_id, updates, current_user["_id"], current_user["role"]
     )
+
+
+@router.delete("/{case_id}")
+async def delete_case(
+    case_id: str,
+    current_user: dict = Depends(require_client),
+):
+    """The client removes their own case that never went anywhere."""
+    return await case_service.delete_case_for_client(case_id, current_user["_id"])
 
 
 @router.patch("/{case_id}/confirm", response_model=CaseOut)

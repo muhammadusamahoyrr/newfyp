@@ -165,8 +165,10 @@ async def logout(request: Request, response: Response):
 @router.get("/sessions", response_model=AuthSessionList)
 async def sessions(request: Request, current_user: dict = Depends(get_current_user)):
     from app.services import auth_sessions
-    return {"items": await auth_sessions.list_active(
-        current_user["_id"], _current_session_id(request))}
+    items = await auth_sessions.list_active(current_user["_id"], _current_session_id(request))
+    # The list stops at 100; the count is every active session.
+    total = await auth_sessions.count_active(current_user["_id"])
+    return {"items": items, "total": max(total, len(items))}
 
 
 @router.post("/sessions/revoke-all", response_model=SessionsRevoked)

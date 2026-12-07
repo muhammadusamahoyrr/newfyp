@@ -291,7 +291,7 @@ const useMatterNames = () => {
             const read = await readAllMatters();
             if (!read.ok) return;
             const out = {};
-            read.cases.forEach(c => { if (c) out[String(c._id || c.id)] = c.title || "Untitled matter"; });
+            read.cases.forEach(c => { if (c) out[String(c._id || c.id)] = c.title || "Untitled case"; });
             if (live) setNames(out);
         })().catch(() => {});
         return () => { live = false; };
@@ -311,7 +311,7 @@ const AGREEMENTS_PAGE_SIZE = 25;
  * page size is indistinguishable from a complete one. Asking for 50 and
  * ignoring the total is how somebody's 51st agreement stops existing. */
 const AGREEMENTS_RETRY_MS = 1500;   // one retry after "could not reach the server"
-const NOT_LINKED = "__not_linked";   // the Matter filter's "Not linked to a matter"
+const NOT_LINKED = "__not_linked";   // the Matter filter's "Not linked to a case"
 const useMyAgreements = (userId, status = null, archived = false, caseId = null) => {
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -488,12 +488,12 @@ const AG_ALL_CSS = `[data-ag-all] .al-head{display:flex;align-items:flex-end;jus
 [data-ag-all] .al-new:hover svg{transform:rotate(90deg)}
 [data-ag-all] .al-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 [data-ag-all] .al-seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
-[data-ag-all] .al-seg button{height:34px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
-[data-ag-all] .al-seg button:hover{color:var(--ink);background:var(--hover)}
-[data-ag-all] .al-seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+[data-ag-all] .al-seg button{height:34px;padding:0 16px;border:0;border-radius:999px;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+[data-ag-all] .al-seg button:hover{color:var(--ink);background:var(--hover-tint)}
+[data-ag-all] .al-seg button[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A);font-weight:700}
 [data-ag-all] .al-arch{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 [data-ag-all] .al-arch:hover{color:var(--ink);border-color:var(--muted)}
-[data-ag-all] .al-arch[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+[data-ag-all] .al-arch[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A);border-color:transparent}
 [data-ag-all] .al-table{border-radius:18px;border:1px solid color-mix(in srgb,var(--brand-text) 14%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,#fff 12%),var(--surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 14px 28px -16px rgba(0,0,0,.7)}
 [data-ag-all] .al-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1.5fr) 120px 150px 150px;gap:16px;align-items:center;min-width:820px}
 [data-ag-all] .al-th{padding:11px 22px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--faint);background:color-mix(in srgb,var(--surface-2) 70%,transparent);border-radius:18px 18px 0 0;border-bottom:1px solid var(--line)}
@@ -681,9 +681,9 @@ const AG_TPL_CSS = `[data-ag-tpl] .tp-head{display:flex;align-items:flex-end;jus
 [data-ag-tpl] .tp-note b{color:var(--gold)}
 [data-ag-tpl] .tp-note .ic{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--gold);background:color-mix(in srgb,var(--gold) 20%,transparent)}
 [data-ag-tpl] .tp-cats{display:flex;gap:4px;padding:4px;margin-bottom:18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);width:max-content;max-width:100%;flex-wrap:wrap}
-[data-ag-tpl] .tp-cats button{height:34px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
-[data-ag-tpl] .tp-cats button:hover{color:var(--ink);background:var(--hover)}
-[data-ag-tpl] .tp-cats button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+[data-ag-tpl] .tp-cats button{height:34px;padding:0 16px;border:0;border-radius:999px;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+[data-ag-tpl] .tp-cats button:hover{color:var(--ink);background:var(--hover-tint)}
+[data-ag-tpl] .tp-cats button[aria-pressed="true"]{background:var(--brand-solid);color:var(--on-brand);font-weight:700}
 [data-ag-tpl] .tp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
 [data-ag-tpl] .tp-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:20px;border-radius:18px;text-align:left;font:inherit;color:var(--ink);cursor:pointer;border:1px solid color-mix(in srgb,var(--brand-text) 14%,var(--line));background:radial-gradient(120% 110% at 100% 0%,color-mix(in srgb,var(--c) 10%,transparent) 0%,transparent 55%),linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,#fff 12%),var(--surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -3px 0 rgba(0,0,0,.2),0 14px 28px -16px rgba(0,0,0,.7);transition:transform .2s cubic-bezier(.22,1,.36,1),border-color .2s,box-shadow .2s}
 [data-ag-tpl] .tp-card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c) 50%,var(--line));box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 18px 30px -16px color-mix(in srgb,var(--c) 60%,#000)}
@@ -1266,7 +1266,7 @@ export async function readAllMatters() {
 export const shortTitle = (s, n = 60) => shortMatterTitle(s, n);   // the shared rule (lib/matterTitle.js)
 /* How many matters were left out (no lawyer), as a COUNT: listing their
  * titles printed whole intake questions under the select. */
-const hiddenNote = (n) => (n ? ` ${n} matter${n === 1 ? "" : "s"} without a lawyer ${n === 1 ? "isn't" : "aren't"} listed.` : "");
+const hiddenNote = (n) => (n ? ` ${n} case${n === 1 ? "" : "s"} without a lawyer ${n === 1 ? "isn't" : "aren't"} listed.` : "");
 
 export async function loadMatterOptions() {
     const read = await readAllMatters();
@@ -1279,10 +1279,10 @@ export async function loadMatterOptions() {
         const id = String(c._id || c.id);
         const hired = engs.find(x => x && x.lawyer_id === c.lawyer_id && String(x.case_id || "") === id && x.lawyer_name)
             || engs.find(x => x && x.lawyer_id === c.lawyer_id && x.lawyer_name);
-        return { caseId: id, title: c.title || "Untitled matter", caseNumber: c.case_number || null,
+        return { caseId: id, title: c.title || "Untitled case", caseNumber: c.case_number || null,
             lawyerId: c.lawyer_id, lawyerName: hired?.lawyer_name || "Your lawyer" };
     });
-    return { state: "ready", options, hidden: live.filter(c => !c.lawyer_id).map(c => c.title || "A matter"), truncated: read.truncated };
+    return { state: "ready", options, hidden: live.filter(c => !c.lawyer_id).map(c => c.title || "A case"), truncated: read.truncated };
 }
 
 /* `matter` (board 2, 2026-11-25): when the builder is opened from a matter
@@ -1351,7 +1351,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
     // narrowed to one registered counterparty in the meantime.
     const [signers, setSigners] = useState(() => (matter?.lawyerId
         ? [{ kind: "user", user_id: matter.lawyerId, name: matter.lawyerName || "Your lawyer",
-             spec: "Your lawyer on this matter", required: true }]
+             spec: "Your lawyer on this case", required: true }]
         : []));   // {kind:'user'|'email', ...}
     const [cpList, setCpList] = useState([]);
     const [cpLoading, setCpLoading] = useState(true);
@@ -1429,7 +1429,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
         const rest = already ? others.filter(s => s !== already) : others;
         return {
             ok: true,
-            signers: [{ ...(already || { kind: "user", user_id: next.lawyerId }), name: next.lawyerName, spec: "Your lawyer on this matter", required: true }, ...rest],
+            signers: [{ ...(already || { kind: "user", user_id: next.lawyerId }), name: next.lawyerName, spec: "Your lawyer on this case", required: true }, ...rest],
             removed: required ? [nameOf(required)] : [], added: next.lawyerName, kept: rest.map(nameOf),
         };
     };
@@ -1440,11 +1440,11 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
     // every other moment a compact chip says what it is for (2026-11-25).
     const showForSelect = choosingMatter || (step === 0 && !matter);
     // The one-line note under the FOR select: short, so it fits on one line.
-    const forHelp = !matterOptions ? "Loading your matters…"
-        : matterOptions.state !== "ready" ? "Couldn't load your matters. It can still be sent unlinked."
+    const forHelp = !matterOptions ? "Loading your cases…"
+        : matterOptions.state !== "ready" ? "Couldn't load your cases. It can still be sent unlinked."
         : matterOptions.options.length
             ? `Its lawyer signs too.${hiddenNote(matterOptions.hidden.length)}`
-            : "None of your matters has a lawyer yet.";
+            : "None of your cases has a lawyer yet.";
     const requestMatter = (next) => {
         setMatterNote(null);
         if ((matter?.caseId || null) === (next?.caseId || null)) { setChoosingMatter(false); return; }
@@ -1519,7 +1519,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 24, marginBottom: 24 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                     <button type="button" className="ag-back" onClick={() => (cameFromMatter && onBackToMatter ? onBackToMatter() : onNavigate("templates"))}
-                        aria-label={cameFromMatter ? "Back to the matter" : "Back to templates"} title={cameFromMatter ? "Back to the matter" : "Back to templates"}>
+                        aria-label={cameFromMatter ? "Back to the case" : "Back to templates"} title={cameFromMatter ? "Back to the case" : "Back to templates"}>
                         <LIcon name="back" size={18} stroke={2} />
                     </button>
                     <div>
@@ -1551,14 +1551,14 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", height: 42, padding: "0 6px 0 4px",
                                 borderRadius: 999, background: t.inputBg, border: `1px solid ${t.border}`,
                             }}>
-                                <select id="ag-for" aria-label="Which matter this agreement is for" data-agreement-for-select value={matter?.caseId || ""}
+                                <select id="ag-for" aria-label="Which case this agreement is for" data-agreement-for-select value={matter?.caseId || ""}
                                     disabled={!matterOptions || matterOptions.state !== "ready"}
                                     onChange={e => {
                                         const id = e.target.value;
                                         requestMatter(id ? (matterOptions?.options || []).find(o => o.caseId === id) || null : null);
                                     }}
                                     style={{ fieldSizing: "content", minWidth: 0, maxWidth: 300, height: 34, padding: "0 10px", borderRadius: 999, border: 0, background: "transparent", color: t.text, fontSize: 13.5, fontWeight: 700, fontFamily: "inherit", outline: "none", cursor: "pointer" }}>
-                                    <option value="">Not linked to a matter</option>
+                                    <option value="">Not linked to a case</option>
                                     {(matterOptions?.options || []).map(o => (
                                         <option key={o.caseId} value={o.caseId}>{shortTitle(o.title)}{o.caseNumber ? ` · ${o.caseNumber}` : ""} — {o.lawyerName} signs too</option>
                                     ))}
@@ -1574,21 +1574,21 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{forHelp}</span>
                             {matterOptions?.truncated && (
                                 <span data-agreement-for-truncated style={{ fontSize: 12, color: t.warn, fontWeight: 600, paddingLeft: 14 }}>
-                                    Only your first {MATTER_PAGE_GUARD * 50} matters could be listed here.
+                                    Only your first {MATTER_PAGE_GUARD * 50} cases could be listed here.
                                 </span>
                             )}
                             {matterNote && <span role="alert" data-agreement-for-note style={{ fontSize: 12.5, color: t.warn, fontWeight: 600 }}>{matterNote}</span>}
                         </section>
                     ) : (
-                        <section aria-label={matter ? "Linked matter" : "Not linked to a matter"}
+                        <section aria-label={matter ? "Linked case" : "Not linked to a case"}
                             {...(matter ? { "data-agreement-matter": matter.caseId } : { "data-agreement-unlinked": "" })}
-                            title={matter ? `${fullMatterTitle(matter.title)} — ${matter.lawyerName || "Your lawyer"}, your lawyer on this matter, signs it too.` : "A standalone agreement"}
+                            title={matter ? `${fullMatterTitle(matter.title)} — ${matter.lawyerName || "Your lawyer"}, your lawyer on this case, signs it too.` : "A standalone agreement"}
                             style={{
                                 display: "inline-flex", alignItems: "center", gap: 10, maxWidth: "100%", height: 42, padding: "0 6px 0 14px",
                                 borderRadius: 999, background: matter ? t.primaryGlow : t.inputBg, border: `1px solid ${matter ? `${t.primary}59` : t.border}`,
                             }}>
                             <b style={{ minWidth: 0, fontSize: 13.5, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {matter ? shortTitle(matter.title, 36) : "Not linked to a matter"}{matter?.caseNumber ? <span style={{ fontWeight: 500, color: t.textMuted }}> · {matter.caseNumber}</span> : null}
+                                {matter ? shortTitle(matter.title, 36) : "Not linked to a case"}{matter?.caseNumber ? <span style={{ fontWeight: 500, color: t.textMuted }}> · {matter.caseNumber}</span> : null}
                             </b>
                             <button type="button" className="ag-tint" data-agreement-matter-change onClick={() => setChoosingMatter(true)}
                                 style={{ ...TINT_BTN, height: 30, padding: "0 12px", gap: 6, flexShrink: 0 }}>
@@ -1604,10 +1604,10 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                         onClick={e => e.stopPropagation()}
                         style={{ width: "100%", maxWidth: 520, borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, boxShadow: "0 24px 64px rgba(0,0,0,0.4)", padding: "22px 24px", display: "flex", flexDirection: "column", gap: 14, fontFamily: CLIENT_BODY_FONT, color: t.text }}>
                         <h3 id="ag-change-matter" style={{ margin: 0, fontSize: 18, fontWeight: 800, lineHeight: 1.3 }}>
-                            {pendingMatter.next ? `Link it to "${shortTitle(pendingMatter.next.title)}" instead?` : "Send it without a matter?"}
+                            {pendingMatter.next ? `Link it to "${shortTitle(pendingMatter.next.title)}" instead?` : "Send it without a case?"}
                         </h3>
                         <p style={{ margin: 0, fontSize: 13.5, color: t.textMuted }}>
-                            {pendingMatter.next ? "The lawyer on the new matter has to sign, so the signers change:" : "It will no longer be on any matter's page, and the signers change:"}
+                            {pendingMatter.next ? "The lawyer on the new case has to sign, so the signers change:" : "It will no longer be on any case's page, and the signers change:"}
                         </p>
                         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8, fontSize: 14 }}>
                             {pendingMatter.plan.removed.map(n => (
@@ -1633,7 +1633,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 Keep {matter?.title ? `"${shortTitle(matter.title, 32)}"` : "it as it is"}</button>
                             <button type="button" data-change-confirm onClick={() => { const p = pendingMatter; setPendingMatter(null); chooseMatter(p.next, p.plan); }}
                                 style={{ height: 40, padding: "0 20px", borderRadius: 999, border: 0, background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)", fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
-                                {pendingMatter.next ? "Change matter" : "Remove the link"}</button>
+                                {pendingMatter.next ? "Change case" : "Remove the link"}</button>
                         </div>
                     </section>
                 </div>,
@@ -1700,7 +1700,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                     </div>
                                 </div>
                                 {sg.required ? (
-                                    <span data-signer-required title="Required while the agreement is for this matter" style={{
+                                    <span data-signer-required title="Required while the agreement is for this case" style={{
                                         display: "inline-flex", alignItems: "center", height: 30, borderRadius: 999, padding: "0 14px", fontSize: 12.5, fontWeight: 800,
                                         color: t.primary, background: `${t.primary}1F`, border: `1px solid ${t.primary}55`,
                                     }}>Required</span>
@@ -2321,14 +2321,14 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                             const second = { flex: 1, padding: "11px 20px", marginTop: 6 };
                             if (matter && cameFromMatter) return (
                                 <div style={{ display: "flex", gap: 10 }}>
-                                    <Btn primary data-sent-back-to-matter onClick={() => { close(); finish("matter"); }} style={second}>{copied}Back to matter</Btn>
+                                    <Btn primary data-sent-back-to-matter onClick={() => { close(); finish("matter"); }} style={second}>{copied}Back to case</Btn>
                                     <Btn data-sent-back-to-agreements onClick={() => { close(); finish("list"); }} style={second}>Back to Agreements</Btn>
                                 </div>
                             );
                             if (matter) return (
                                 <div style={{ display: "flex", gap: 10 }}>
                                     <Btn primary data-sent-done onClick={() => { close(); finish("list"); }} style={second}>{copied ? "I have copied the links — done" : "Done"}</Btn>
-                                    <Btn data-sent-open-matter onClick={() => { close(); finish("matter"); }} style={second}>Open matter</Btn>
+                                    <Btn data-sent-open-matter onClick={() => { close(); finish("matter"); }} style={second}>Open case</Btn>
                                 </div>
                             );
                             return (
@@ -2711,11 +2711,11 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     {matterNames && Object.keys(matterNames).length > 0 && (
-                        <select aria-label="Filter by matter" data-matter-filter value={matterFilter}
+                        <select aria-label="Filter by case" data-matter-filter value={matterFilter}
                             onChange={e => setMatterFilter(e.target.value)} className="al-arch"
                             style={{ appearance: "auto", paddingRight: 10, color: matterFilter ? "var(--ink)" : undefined, maxWidth: 260 }}>
-                            <option value="">All matters</option>
-                            <option value={NOT_LINKED}>Not linked to a matter</option>
+                            <option value="">All cases</option>
+                            <option value={NOT_LINKED}>Not linked to a case</option>
                             {Object.entries(matterNames).sort((x, y) => x[1].localeCompare(y[1])).map(([id, name]) => (
                                 <option key={id} value={id}>{shortTitle(name)}</option>
                             ))}
@@ -2763,7 +2763,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                         background: a.caseId ? "var(--brand-soft, rgba(62,224,161,.13))" : "var(--chip-n, rgba(255,255,255,.08))",
                                         color: a.caseId ? "var(--brand-text, #5EE6B0)" : "var(--muted)",
                                     }}>
-                                        {a.caseId ? shortTitle(matterNames?.[String(a.caseId)] || "On a matter", 40) : "Not linked"}
+                                        {a.caseId ? shortTitle(matterNames?.[String(a.caseId)] || "On a case", 40) : "Not linked"}
                                     </span>
                                 </div>
                             </div>
@@ -3214,12 +3214,12 @@ const AgmtIc = ({ name, s = 18, c = "currentColor" }) => {
 export async function loadAgreementMatter(caseId) {
     const c = await getCase(caseId);
     const row = c?.data;
-    if (c?.error || !row) return { state: "error", message: c?.error?.message || "This matter could not be opened." };
+    if (c?.error || !row) return { state: "error", message: c?.error?.message || "This case could not be opened." };
     const lawyerId = row.lawyer_id || null;
-    if (!lawyerId) return { state: "no_lawyer", title: row.title || "This matter" };
+    if (!lawyerId) return { state: "no_lawyer", title: row.title || "This case" };
     const e = await listEngagements({ caseId });
     const hired = (Array.isArray(e?.data) ? e.data : []).find(x => x && x.lawyer_id === lawyerId && x.lawyer_name);
-    return { state: "ready", matter: { caseId: String(row._id || row.id || caseId), title: row.title || "This matter",
+    return { state: "ready", matter: { caseId: String(row._id || row.id || caseId), title: row.title || "This case",
         caseNumber: row.case_number || null, lawyerId, lawyerName: hired?.lawyer_name || "Your lawyer" } };
 }
 
@@ -3241,7 +3241,7 @@ function ModAgreements() {
         let live = true;
         setMatterState({ state: "loading" });
         loadAgreementMatter(caseParam).then(r => { if (live) setMatterState(r); })
-            .catch(() => { if (live) setMatterState({ state: "error", message: "This matter could not be opened." }); });
+            .catch(() => { if (live) setMatterState({ state: "error", message: "This case could not be opened." }); });
         return () => { live = false; };
     }, [caseParam]);
     const backToMatter = () => router.push(matterHref(caseParam, { tab: "documents" }));
@@ -3303,9 +3303,9 @@ function ModAgreements() {
                         }}>
                             {matterState?.state === "no_lawyer" ? (<>
                                 <b>{matterState.title} has no lawyer yet</b>
-                                <span style={{ color: t.textMuted }}>Agreements on a matter need a lawyer on it. You can still write a standalone agreement.</span>
+                                <span style={{ color: t.textMuted }}>Agreements on a case need a lawyer on it. You can still write a standalone agreement.</span>
                             </>) : matterState?.state === "error" ? (<>
-                                <b>Couldn&rsquo;t open this matter</b>
+                                <b>Couldn&rsquo;t open this case</b>
                                 <span style={{ color: t.textMuted }}>{matterState.message}</span>
                             </>) : <span style={{ color: t.textMuted }}>Opening the agreement for this matter…</span>}
                             {matterState?.state !== "loading" && (

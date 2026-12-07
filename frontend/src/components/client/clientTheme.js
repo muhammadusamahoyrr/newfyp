@@ -26,10 +26,11 @@ export const CLIENT_TOKENS_CSS = `@import url('https://fonts.googleapis.com/css2
 [data-client-theme] .ch-tcard:hover .ch-card-use,[data-client-theme] .ch-tcard:focus-within .ch-card-use{background:var(--brand-solid)!important;color:var(--on-brand)!important;border-color:transparent!important}
 [data-client-theme] .ch-tcard .ch-card-use:hover{background:var(--brand-solid-hover)!important}
 [data-client-theme] .ch-chip{min-height:38px!important;padding:0 8px 0 16px!important;gap:10px!important;font-size:14px!important;border:1px solid transparent!important;background:var(--chip-n)!important;color:var(--ink)!important;transition:background .15s,color .15s}
-[data-client-theme] .ch-chip:hover{background:color-mix(in srgb,var(--chip-on-bg) 82%,transparent)!important;color:var(--chip-on-ink)!important}
-[data-client-theme] .ch-chip[aria-pressed="true"]{background:var(--chip-on-bg)!important;color:var(--chip-on-ink)!important;font-weight:600!important}
+[data-client-theme] .ch-chip:hover{background:var(--hover-tint)!important;color:var(--ink)!important}
+[data-client-theme] .ch-chip[aria-pressed="true"]{background:var(--brand-solid)!important;color:var(--on-brand)!important;font-weight:700!important}
 [data-client-theme] .ch-chip .n{min-width:22px;text-align:center;font-size:11.5px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--chip-n);color:var(--muted);box-sizing:border-box}
-[data-client-theme] .ch-chip:hover .n,[data-client-theme] .ch-chip[aria-pressed="true"] .n{background:rgba(127,127,127,.2);color:var(--chip-on-ink)}
+[data-client-theme] .ch-chip:hover .n{background:rgba(127,127,127,.2);color:var(--ink)}
+[data-client-theme] .ch-chip[aria-pressed="true"] .n{background:rgba(4,33,42,.2);color:inherit}
 [data-client-theme] .ch-pill-solid{background:linear-gradient(135deg,#12897f 0%,#1c9c66 100%)!important;color:#fff!important;border:1px solid transparent!important;border-radius:999px!important;font-weight:700!important;box-shadow:0 4px 14px rgba(28,156,102,.28);transition:filter .15s,box-shadow .15s}
 [data-client-theme] .ch-pill-solid:hover{filter:brightness(1.08);box-shadow:0 6px 18px rgba(28,156,102,.36)}
 [data-client-theme] .ch-pill-go{min-height:44px!important;height:44px;padding:0 14px 0 8px!important;gap:10px!important;font-size:14px!important}

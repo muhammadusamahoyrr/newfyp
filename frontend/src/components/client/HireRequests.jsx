@@ -94,9 +94,9 @@ const NOTE_DIALOG = {
         confirm: "End engagement", danger: true, required: true,
     },
     complete: {
-        title: "Mark this matter complete?",
+        title: "Mark this case complete?",
         body: () => "Your lawyer has to confirm before the engagement closes.",
-        label: "How did the matter conclude?", hint: "optional",
+        label: "How did the case conclude?", hint: "optional",
         placeholder: "e.g. Settled out of court",
         confirm: "Mark complete", danger: false, required: false,
     },

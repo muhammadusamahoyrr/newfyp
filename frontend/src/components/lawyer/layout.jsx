@@ -1,6 +1,7 @@
 'use client';
 // Lawyer layout — paste your code here
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import useMyModules, { OFF_TIP } from "@/components/shared/useMyModules.js";
 import { useTheme } from "./theme.js";
 import { useCase } from "./theme.js";
 import { useNotif } from "./theme.js";
@@ -117,24 +118,30 @@ const navIcon = (name) => NAV_ICONS[name] || I[name] || I.fileText;
    groups that open and close. Grouped by what the lawyer is doing — finding
    law, working on documents, running the practice — not by which module
    built the page. Only pages that exist are listed. */
+/* ORDER (2026-12-03, as the client sidebar): two headed sections.
+   YOUR WORK first, ordered by who is waiting: a client waiting on a booking
+   answer, client messages, client documents to review or sign, then the
+   court's cause lists, then the client list (looked up, never waited on).
+   TOOLS below: the lawyer's own instruments, where nobody waits. Only
+   Research stays a folding group. `heading` rows draw the section titles. */
 const NAV_SECTIONS = [
+    { heading: "work", label: "Your work" },
     { id: "dashboard", label: "Dashboard", icon: "dashboard" },
+    { id: "appointments", label: "Appointments", icon: "calendar" },
+    { id: "cases", label: "Cases", icon: "cases" },
+    { id: "clients", label: "Clients", icon: "clients" },
+    { id: "causelist", label: "Cause Lists", icon: "scale" },
+    // OUT OF SCOPE, 2026-09-23: "Overseas Disputes" stays hidden with the
+    // client's "Property Dispute" module (see client/Dashboard.jsx).
+    // HIDDEN 2026-10-19 at the user's request: payments are not shown
+    // to lawyers for now. The page is kept; /lawyer/payments redirects.
+    // { id: "payments", label: "Payments", icon: "dollar" },
+    { heading: "tools", label: "Tools" },
     { id: "ai-legal", label: "AI Assistant", icon: "chat" },
-    {
-        id: "research",
-        label: "Research",
-        icon: "search",
-        items: [
-            { id: "caselaw", label: "Legal Library", icon: "library" },
-            // The bail checker and the calculators (2026-10-09): served by the
-            // backend all along, with no lawyer page until now.
-            { id: "bail-checker", label: "Bail Checker", icon: "shield" },
-            { id: "calculators", label: "Calculators", icon: "calc" },
-        ],
-    },
-    // THE DOCUMENT MODULE in one group: review, drafting, the Vault, review
-    // requests and agreements. The analyzer page remains available by route,
-    // but is hidden from the lawyer dashboard navigation.
+    // The analyzer page remains available by route, but is hidden from the
+    // lawyer dashboard navigation.
+    // The "Documents" group, in its original order and names (restored
+    // 2026-12-04); only its place in the sidebar moved, under Tools.
     {
         id: "documents-group",
         label: "Documents",
@@ -153,19 +160,15 @@ const NAV_SECTIONS = [
         ],
     },
     {
-        id: "work",
-        label: "Work Management",
-        icon: "briefcase",
+        id: "research",
+        label: "Research",
+        icon: "search",
         items: [
-            { id: "cases", label: "Cases", icon: "cases" },
-            { id: "clients", label: "Clients", icon: "clients" },
-            { id: "appointments", label: "Appointments", icon: "calendar" },
-            // OUT OF SCOPE, 2026-09-23: "Overseas Disputes" stays hidden with the
-            // client's "Property Dispute" module (see client/Dashboard.jsx).
-            { id: "causelist", label: "Cause Lists", icon: "scale" },
-            // HIDDEN 2026-10-19 at the user's request: payments are not shown
-            // to lawyers for now. The page is kept; /lawyer/payments redirects.
-            // { id: "payments", label: "Payments", icon: "dollar" },
+            { id: "caselaw", label: "Legal Library", icon: "library" },
+            // The bail checker and the calculators (2026-10-09): served by the
+            // backend all along, with no lawyer page until now.
+            { id: "bail-checker", label: "Bail Checker", icon: "shield" },
+            { id: "calculators", label: "Calculators", icon: "calc" },
         ],
     },
 ];
@@ -197,23 +200,38 @@ function Badge({ id, count }) {
 }
 
 /* A destination. `sub` = inside a group (smaller, on the group's rail). */
-function NavItem({ item, page, setPage, collapsed, counts, sub = false }) {
+/* Menu numbering (2026-12-03, as on the client sidebar): icon · number · name
+   on the top-level rows only; pages inside a group are not numbered. */
+const NavNum = ({ n }) => (n ? <span className="ln-num" aria-hidden="true" data-nav-num={n}>{n}.</span> : null);
+
+// Modules the admin turned off stay in the menu, disabled (2026-12-06).
+const ModCtx = createContext(null);
+
+function NavItem({ item, page, setPage, collapsed, counts, sub = false, num = 0 }) {
+    const off = useContext(ModCtx)?.[item.id] === false;
     const targetPage = PAGE_REDIRECT[item.id] || item.id;
     const active = page === item.id || (PAGE_REDIRECT[item.id] && page === PAGE_REDIRECT[item.id]);
     const count = badgeFor(item.id, counts);
     return (
-        <button type="button" onClick={() => setPage(targetPage)}
-            className={`ln-item${sub ? " sub" : ""}${active ? " on" : ""}`}
+        <button type="button" onClick={() => { if (!off) setPage(targetPage); }}
+            className={`ln-item${sub ? " sub" : ""}${active ? " on" : ""}${off ? " off" : ""}`}
             aria-current={active ? "page" : undefined}
-            title={collapsed ? item.label : undefined}>
+            aria-disabled={off || undefined}
+            data-module-off={off ? item.id : undefined}
+            title={off ? OFF_TIP : collapsed ? item.label : undefined}>
             <span className="ln-ic">
                 <Icon d={navIcon(item.icon)} size={sub ? 17 : 19} />
                 {collapsed && count > 0 && <i className="ln-dot" />}
             </span>
             {!collapsed && (
                 <>
+                    {!sub && <NavNum n={num} />}
                     <span className="ln-label">{item.label}</span>
-                    <Badge id={item.id} count={count} />
+                    {off ? (
+                        <span className="ln-lock" aria-hidden="true">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                        </span>
+                    ) : <Badge id={item.id} count={count} />}
                 </>
             )}
         </button>
@@ -221,7 +239,7 @@ function NavItem({ item, page, setPage, collapsed, counts, sub = false }) {
 }
 
 /* A group: a header that opens and closes, its pages on a rail beneath. */
-function NavGroup({ group, items, page, setPage, collapsed, counts, open, onToggle, onExpand }) {
+function NavGroup({ group, items, page, setPage, collapsed, counts, open, onToggle, onExpand, num = 0 }) {
     const holdsPage = items.some(i => page === i.id || page === PAGE_REDIRECT[i.id]);
     const total = items.reduce((n, i) => n + badgeFor(i.id, counts), 0);
     if (collapsed) {
@@ -241,6 +259,7 @@ function NavGroup({ group, items, page, setPage, collapsed, counts, open, onTogg
             <button type="button" className={`ln-item ln-head${holdsPage ? " holds" : ""}`}
                 aria-expanded={open} onClick={() => onToggle(group.id)}>
                 <span className="ln-ic"><Icon d={navIcon(group.icon)} size={19} /></span>
+                <NavNum n={num} />
                 <span className="ln-label">{group.label}</span>
                 {!open && total > 0 && <span className="ln-badge sum">{total}</span>}
                 <span className="ln-chev" aria-hidden="true"><Icon d={I.chevronDown} size={15} /></span>
@@ -257,12 +276,19 @@ function NavGroup({ group, items, page, setPage, collapsed, counts, open, onTogg
 }
 
 // Scoped to the sidebar; colours follow the lawyer theme's tokens.
-const NAV_CSS = `
+const NAV_CSS = `@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap');
 [data-sidebar] .ln-item{position:relative;display:flex;align-items:center;gap:11px;width:100%;height:38px;padding:0 10px;margin:2px 0;border:0;border-radius:9px;background:transparent;color:var(--ln-dim);font:inherit;font-size:14.5px;font-weight:550;text-align:left;cursor:pointer;transition:background .15s,color .15s}
 [data-sidebar] .ln-item:hover{background:var(--ln-hover);color:var(--ln-ink)}
+[data-sidebar] .ln-item.off,[data-sidebar] .ln-item.off:hover{opacity:.45;cursor:not-allowed;background:transparent;color:var(--ln-dim)}
+[data-sidebar] .ln-lock{margin-left:auto;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,currentColor 14%,transparent)}
 [data-sidebar] .ln-ic{position:relative;width:24px;height:24px;flex:none;display:grid;place-items:center;color:var(--ln-muted);transition:color .15s}
 [data-sidebar] .ln-item:hover .ln-ic{color:var(--ln-ink)}
 [data-sidebar] .ln-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-sidebar] .ln-sec{margin:12px 0 3px;padding:4px 6px;color:var(--ln-muted);font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+[data-sidebar] .ln-sec:first-child{margin-top:2px}
+[data-sidebar] .ln-gap{height:1px;margin:8px 10px;background:var(--ln-line)}
+[data-sidebar] .ln-num{flex:none;width:16px;margin-right:-4px;text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ln-muted)}
+[data-sidebar] .ln-item:hover .ln-num,[data-sidebar] .ln-item.on .ln-num,[data-sidebar] .ln-head.holds .ln-num{color:inherit}
 [data-sidebar] .ln-item.on:not(.sub){background:linear-gradient(90deg,#1F7A4D,#147C74);color:#fff;font-weight:650;box-shadow:0 8px 18px -12px rgba(20,124,116,.9)}
 [data-sidebar] .ln-item.on:not(.sub) .ln-ic{color:#fff}
 [data-sidebar] .ln-head.holds{color:var(--ln-ink);font-weight:650}
@@ -299,11 +325,16 @@ const NAV_CSS = `
 @keyframes lnArrowGo{to{transform:translateX(-5px);opacity:.6}}
 @keyframes lnLineGo{to{transform:scaleX(.2)}}
 @media (prefers-reduced-motion:reduce){[data-sidebar] .ln-fold *{animation:none!important}}
-[data-sidebar] .ln-av{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--ln-hover);color:var(--ln-ink);border:1px solid var(--ln-line);font-size:12.5px;font-weight:700}
-[data-sidebar] .ln-me{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px;border:0;border-radius:10px;background:transparent;color:var(--ln-ink);font:inherit;cursor:pointer;transition:background .15s}
+[data-sidebar] .ln-edge{position:fixed;top:20px;z-index:45;width:32px;height:32px;padding:0;border-radius:50%;border:1px solid var(--ln-line);background:var(--ln-bg);color:var(--ln-ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.22);transition:left .25s ease,background .15s,color .15s}
+[data-sidebar] .ln-edge:hover{background:var(--ln-accent);border-color:var(--ln-accent);color:#fff}
+[data-sidebar] .ln-edge:focus-visible{outline:2px solid var(--ln-accent);outline-offset:2px}
+@media (max-width:900px){[data-sidebar] .ln-edge{display:none}}
+/* The account row's sizes match the client sidebar's (2026-12-03). */
+[data-sidebar] .ln-av{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:50%;background:linear-gradient(135deg,#3ee0a1,#2ec4d6);color:#04212a;border:0;font-size:12px;font-weight:800}
+[data-sidebar] .ln-me{flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:5px 6px;border:0;border-radius:10px;background:transparent;color:var(--ln-ink);font:inherit;cursor:pointer;transition:background .15s}
 [data-sidebar] .ln-me:hover,[data-sidebar] .ln-me[aria-expanded="true"]{background:var(--ln-hover)}
-[data-sidebar] .ln-me b,[data-sidebar] .ln-menu-who b{display:block;font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-[data-sidebar] .ln-me small,[data-sidebar] .ln-menu-who small{display:block;font-size:12.5px;color:var(--ln-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-sidebar] .ln-me b,[data-sidebar] .ln-menu-who b{display:block;font-size:13.5px;line-height:1.25;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-sidebar] .ln-me small,[data-sidebar] .ln-menu-who small{display:block;font-size:12px;line-height:1.25;color:var(--ln-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-sidebar] .ln-menu{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);z-index:60;padding:6px;border-radius:14px;background:var(--ln-bg);border:1px solid var(--ln-line);box-shadow:0 20px 44px -14px rgba(0,0,0,.65);animation:lnUp .16s ease-out}
 @keyframes lnUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 [data-sidebar] .ln-menu-who{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:4px;border-radius:10px;background:var(--ln-hover);color:var(--ln-ink)}
@@ -313,11 +344,30 @@ const NAV_CSS = `
 [data-sidebar] .ln-menu-sep{height:1px;background:var(--ln-line);margin:4px 6px}
 `;
 
+/* THE SIDEBAR WEARS THE CLIENT SIDEBAR'S COLOURS AND FONT (2026-12-03, at the
+   user's request): the same values as the client's refined tokens
+   (client/clientTheme.js + CLIENT_REFINED_CSS), copied so the lawyer shell does
+   not import the client's theme. Only this sidebar; the pages keep the lawyer
+   palette. */
+const SIDE_COLOURS = {
+    dark: {
+        "--ln-bg": "#16343A", "--ln-ink": "#F1F5F6", "--ln-dim": "#F1F5F6", "--ln-muted": "#BFCACC",
+        "--ln-hover": "rgba(62,224,161,0.12)", "--ln-line": "rgba(150,215,220,.11)",
+        "--ln-accent": "#3EE0A1", "--ln-danger": "#FF8A80",
+    },
+    light: {
+        "--ln-bg": "#FFFFFF", "--ln-ink": "#1E1C21", "--ln-dim": "#1E1C21", "--ln-muted": "#5A5660",
+        "--ln-hover": "rgba(14,138,95,0.07)", "--ln-line": "#DFDCE3",
+        "--ln-accent": "#0E7A55", "--ln-danger": "#B42318",
+    },
+};
+const SIDE_FONT = '"Hanken Grotesk",system-ui,sans-serif';
+
 function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadAppts, pendingReviews = 0, mobileOpen = false, onNavigate, reviewQueueOn = false }) {
+    const mods = useMyModules();
     const { t, toggle } = useTheme();
     const { user, logout } = useAuth();
     const [menuOpen, setMenuOpen] = useState(false);   // the account menu
-    const [folding, setFolding] = useState(false);     // the collapse button's click motion
     useEffect(() => {
         if (!menuOpen) return undefined;
         const close = (e) => { if (!e.target.closest?.("[data-account]")) setMenuOpen(false); };
@@ -371,20 +421,21 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
             onClick={e => { e.stopPropagation(); setShowNotifs(v => !v); }}
             title="Notifications"
             style={{
-                width: size, height: size, borderRadius: 7, border: "none",
-                background: showNotifs ? t.primaryGlow2 : "transparent", color: t.textFaint,
+                width: size, height: size, borderRadius: 9, border: "none",
+                background: showNotifs ? "var(--ln-hover)" : "transparent", color: "var(--ln-muted)",
                 cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
                 transition: "background .13s, color .13s", flexShrink: 0, position: "relative",
             }}
-            onMouseEnter={e => { e.currentTarget.style.background = t.primaryGlow2; e.currentTarget.style.color = t.text; }}
-            onMouseLeave={e => { e.currentTarget.style.background = showNotifs ? t.primaryGlow2 : "transparent"; e.currentTarget.style.color = t.textFaint; }}>
-            <Icon d={I.bell} size={15} />
+            onMouseEnter={e => { e.currentTarget.style.background = "var(--ln-hover)"; e.currentTarget.style.color = "var(--ln-ink)"; }}
+            onMouseLeave={e => { e.currentTarget.style.background = showNotifs ? "var(--ln-hover)" : "transparent"; e.currentTarget.style.color = "var(--ln-muted)"; }}>
+            {/* Sizes match the client sidebar's bell (2026-12-03). */}
+            <Icon d={I.bell} size={17} />
             {unreadCount > 0 && (
                 <span style={{
-                    position: "absolute", top: -2, right: -2,
-                    minWidth: 15, height: 15, borderRadius: 8, padding: "0 3px",
-                    background: t.danger, border: `2px solid ${t.surface}`,
-                    fontSize: 8.5, fontWeight: 700, color: "#fff", boxSizing: "content-box",
+                    position: "absolute", top: -1, right: -2,
+                    minWidth: 16, height: 16, borderRadius: 8, padding: "0 4px",
+                    background: "var(--ln-danger)",
+                    fontSize: 9, fontWeight: 700, color: "#fff", boxSizing: "border-box",
                     display: "flex", alignItems: "center", justifyContent: "center",
                 }}>{unreadCount > 99 ? "99+" : unreadCount}</span>
             )}
@@ -392,13 +443,14 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
     );
 
     return (
+        <ModCtx.Provider value={mods}>
         <div data-sidebar data-collapsed={collapsed || undefined} className={`lw-sidebar${mobileOpen ? " open" : ""}`} style={{
-            "--ln-bg": t.surface, "--ln-ink": t.text, "--ln-dim": t.textDim, "--ln-muted": t.textMuted,
-            "--ln-hover": t.primaryGlow2, "--ln-line": t.border, "--ln-accent": t.primary, "--ln-danger": t.danger,
-            width: collapsed ? 56 : 216,
-            minWidth: collapsed ? 56 : 216,
-            height: "100vh", background: t.surface,
-            borderRight: `1px solid ${t.border}`,
+            ...SIDE_COLOURS[t?.mode === "light" ? "light" : "dark"],
+            fontFamily: SIDE_FONT,
+            width: collapsed ? 56 : 236,
+            minWidth: collapsed ? 56 : 236,
+            height: "100vh", background: "var(--ln-bg)",
+            borderRight: "1px solid var(--ln-line)",
             display: "flex", flexDirection: "column",
             transition: "width .25s ease, min-width .25s ease",
             overflowX: "hidden", zIndex: 10, flexShrink: 0,
@@ -407,9 +459,9 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
 
             {/* ── Brand ── */}
             <div style={{
-                padding: collapsed ? "14px 0" : "0 10px 0 14px", minHeight: 64,
+                padding: collapsed ? "14px 0" : "0 10px 0 14px", minHeight: 60,
                 display: "flex", alignItems: "center", gap: 10,
-                borderBottom: `1px solid ${t.border}`, flexShrink: 0,
+                borderBottom: "1px solid var(--ln-line)", flexShrink: 0,
                 justifyContent: collapsed ? "center" : "flex-start",
             }}>
                 {collapsed ? (
@@ -431,45 +483,51 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
                     <>
                         <span className="ln-logo"><img src={logo} alt="AttorneyAI" /></span>
                         <div className="ln-word">Attorney<span>AI</span></div>
-                        <button type="button" className={`ln-fold${folding ? " go" : ""}`}
-                            onClick={() => { if (folding) return; setFolding(true); setTimeout(() => { setFolding(false); setCollapsed(true); }, 220); }}
-                            aria-label="Collapse sidebar" title="Collapse sidebar">
-                            <svg width={30} height={30} viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="4.5" fill="var(--ln-accent)" opacity=".16" /><path d="M6.5 3H10v18H6.5A4.5 4.5 0 0 1 2 16.5v-9A4.5 4.5 0 0 1 6.5 3z" fill="var(--ln-accent)" /><g stroke="#04212A" strokeWidth="2" strokeLinecap="round"><path className="fl fl1" d="M4.3 7.2h3.9" /><path className="fl fl2" d="M4.3 10.4h3.9" /><path className="fl fl3" d="M4.3 13.6h3.9" /></g><path className="fa" d="M21.2 12.5h-8.4M16.6 8.7l-3.8 3.8 3.8 3.8" stroke="var(--ln-ink)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        </button>
                     </>
                 )}
             </div>
 
-            {/* Expand tab when collapsed */}
-            {collapsed && (
-                <button
-                    onClick={() => setCollapsed(false)}
-                    style={{
-                        position: "absolute", left: 56, top: 16, zIndex: 20,
-                        width: 16, height: 24, borderRadius: "0 6px 6px 0",
-                        border: `1px solid ${t.border}`, borderLeft: "none",
-                        background: t.surface, color: t.textFaint, cursor: "pointer",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                    }}>
-                    <Icon d={I.chevronRight} size={10} />
-                </button>
-            )}
+            {/* EDGE TOGGLE (2026-12-03, as on the client sidebar): a round button on
+                the bar's right edge, level with the brand row. "‹" folds, "›" opens.
+                `fixed` so the bar's overflow cannot clip it; hidden below 900px,
+                where the bar is a drawer with its own menu button. Replaces the
+                brand-row fold icon and the small expand tab. */}
+            <button type="button" className="ln-edge" data-sidebar-toggle=""
+                style={{ left: (collapsed ? 56 : 236) - 16 }}
+                onClick={() => setCollapsed(!collapsed)}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+                <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={collapsed ? "M9 6l6 6-6 6" : "M15 6l-6 6 6 6"} />
+                </svg>
+            </button>
 
             {/* ── Nav ── */}
             <style>{NAV_CSS}</style>
             <nav aria-label="Main" data-lenis-prevent style={{ flex: 1, padding: collapsed ? "10px 6px 0" : "12px 10px 0", overflowY: "auto", overflowX: "hidden" }}>
-                {NAV_SECTIONS.map(section => section.items ? (
-                    <NavGroup key={section.id} group={section}
-                        items={section.items.filter(item => item.requires !== "reviewQueue" || reviewQueueOn)}
-                        page={page} setPage={navigate} collapsed={collapsed} counts={counts}
-                        open={openGroups.has(section.id)} onToggle={toggleGroup} onExpand={expandTo} />
-                ) : (
-                    <NavItem key={section.id} item={section} page={page} setPage={navigate} collapsed={collapsed} counts={counts} />
-                ))}
+                {(() => {
+                    // Numbers count the rows actually shown, so a hidden Review
+                    // Queue leaves no gap; section titles are not numbered.
+                    let n = 0;
+                    return NAV_SECTIONS
+                        .filter(s => s.requires !== "reviewQueue" || reviewQueueOn)
+                        .map((section, i) => section.heading ? (
+                            collapsed
+                                ? (i > 0 && <div key={section.heading} className="ln-gap" aria-hidden="true" />)
+                                : <div key={section.heading} className="ln-sec">{section.label}</div>
+                        ) : section.items ? (
+                            <NavGroup key={section.id} group={section} num={++n}
+                                items={section.items.filter(item => item.requires !== "reviewQueue" || reviewQueueOn)}
+                                page={page} setPage={navigate} collapsed={collapsed} counts={counts}
+                                open={openGroups.has(section.id)} onToggle={toggleGroup} onExpand={expandTo} />
+                        ) : (
+                            <NavItem key={section.id} item={section} num={++n} page={page} setPage={navigate} collapsed={collapsed} counts={counts} />
+                        ));
+                })()}
             </nav>
 
             {/* ── Account: click the person for the menu ── */}
-            <div data-account style={{ borderTop: `1px solid ${t.border}`, padding: collapsed ? "8px 6px" : "8px 8px", flexShrink: 0, position: "relative" }}>
+            <div data-account style={{ borderTop: "1px solid var(--ln-line)", padding: collapsed ? "6px" : "5px 8px", flexShrink: 0, position: "relative" }}>
                 {menuOpen && (
                     <div role="menu" className="ln-menu" style={collapsed ? { left: 6, width: 240 } : undefined}>
                         <div className="ln-menu-who">
@@ -504,11 +562,11 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
                                 <small>View profile</small>
                             </span>
                         </button>
-                        {bellBtn(30)}
+                        {bellBtn(34)}
                     </div>
                 ) : (
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                        {bellBtn(32)}
+                        {bellBtn(34)}
                         <button type="button" className="ln-av" style={{ border: 0, cursor: "pointer" }}
                             aria-haspopup="menu" aria-expanded={menuOpen} title={displayName}
                             onClick={() => setMenuOpen(v => !v)}>{initials}</button>
@@ -527,6 +585,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
                 />
             )}
         </div>
+        </ModCtx.Provider>
     );
 }
 

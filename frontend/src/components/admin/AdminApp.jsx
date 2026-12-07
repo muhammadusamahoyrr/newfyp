@@ -1,26 +1,40 @@
 'use client';
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { DARK } from '@/components/admin/themes.js';
+import { DARK, LIGHT, APP } from '@/components/admin/themes.js';
 import { Dashboard } from '@/components/admin/AdminDashboard.jsx';
 import { UserManagement } from '@/components/admin/AdminUserManagement.jsx';
 import { KYCVerification } from '@/components/admin/AdminKYCVerification.jsx';
 import { CaseTracking } from '@/components/admin/AdminCaseTracking.jsx';
+import { Payments } from '@/components/admin/AdminPayments.jsx';
 import { LawyerMonitoring } from '@/components/admin/AdminLawyerMonitoring.jsx';
 import { AppointmentDisputes } from '@/components/admin/AdminDisputes.jsx';
 import { AccountSettings } from '@/components/admin/AdminAccountSettings.jsx';
+import { SystemSettings } from '@/components/admin/AdminSystemSettings.jsx';
 import { IC } from '@/components/admin/icons.js';
-import { Ic } from '@/components/admin/AdminComponent.jsx';
+import { Ic, Avatar } from '@/components/admin/AdminComponent.jsx';
+import { adminVars, ADMIN_KIT_CSS } from '@/components/admin/adminKit.jsx';
 import { useAuth } from '@/context/AuthContext.jsx';
+import { adminGetAnalytics, listOpenDisputes } from '@/lib/api.js';
 
-const NAV = [
-  { id: 'dashboard', label: 'Dashboard',        icon: IC.dashboard ?? IC.home ?? "M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" },
-  { id: 'users',     label: 'Users',             icon: IC.users },
-  { id: 'kyc',       label: 'KYC Verification',  icon: IC.verify ?? IC.shield ?? "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" },
-  { id: 'cases',     label: 'Case Tracking',     icon: IC.briefcase },
-  { id: 'lawyers',   label: 'Lawyer Monitoring', icon: IC.balance ?? IC.scale ?? "M12 3v18M6 6l-3 6h6L6 6zM18 6l-3 6h6L18 6z" },
-  { id: 'disputes',  label: 'Appointment Reports', icon: IC.flag ?? IC.alert ?? "M4 3v18M4 4h12l-2 4 2 4H4z" },
-  { id: 'account',   label: 'Account',           icon: IC.settings ?? IC.lock ?? "M12 15a3 3 0 100-6 3 3 0 000 6zM5 21v-1a7 7 0 0114 0v1" },
+// The sidebar in groups (2026-12-05, admin redesign phase 1). `badge` names the
+// count shown in gold while something waits for the admin.
+export const NAV_GROUPS = [
+  { title: 'Overview', items: [{ id: 'dashboard', label: 'Dashboard', icon: IC.dashboard }] },
+  { title: 'People', items: [
+    { id: 'users', label: 'Users', icon: IC.users },
+    { id: 'kyc', label: 'KYC verification', icon: IC.verify, badge: 'kyc' },
+    { id: 'lawyers', label: 'Lawyer monitoring', icon: IC.balance },
+  ] },
+  { title: 'Activity', items: [
+    { id: 'cases', label: 'Case tracking', icon: IC.briefcase },
+    { id: 'payments', label: 'Payments', icon: IC.card },
+    { id: 'disputes', label: 'Appointment reports', icon: IC.flag, badge: 'reports' },
+  ] },
+  { title: 'Settings', items: [
+    { id: 'system', label: 'System settings', icon: IC.settings },
+    { id: 'account', label: 'Account', icon: IC.users },
+  ] },
 ];
 
 const PAGE_MAP = {
@@ -28,16 +42,35 @@ const PAGE_MAP = {
   users:     UserManagement,
   kyc:       KYCVerification,
   cases:     CaseTracking,
+  payments:  Payments,
   lawyers:   LawyerMonitoring,
   disputes:  AppointmentDisputes,
   account:   AccountSettings,
+  system:    SystemSettings,
 };
 
+const THEME_KEY = 'aai-admin-theme';
+const THEME_PREFS = ['light', 'system', 'dark'];
+const THEME_NOTE = { light: 'Light theme', system: 'The client and lawyer apps’ theme', dark: 'Dark theme' };
+
 export default function AdminApp({ initialSection = 'dashboard' }) {
-  const T = DARK;
+  // Light, System or Dark, remembered per browser, like the client's Theme
+  // menu (2026-12-06). As there, "System" is the app's own theme: the look the
+  // client and lawyer apps use (APP). It is a dark-family theme.
+  const [pref, setPref] = useState('light');
+  useEffect(() => {
+    try { const m = localStorage.getItem(THEME_KEY); if (THEME_PREFS.includes(m)) setPref(m); } catch { /* storage blocked */ }
+  }, []);
+  const choosePref = next => {
+    setPref(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* storage blocked */ }
+  };
+  const mode = pref === 'light' ? 'light' : 'dark';
+  const look = pref === 'system' ? 'app' : mode;
+  const T = look === 'app' ? APP : mode === 'dark' ? DARK : LIGHT;
+
   const { user, logout } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
-  // There was no way to sign out of the admin panel at all.
   const signOut = async () => {
     setSigningOut(true);
     await logout();
@@ -45,10 +78,31 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
   };
   const normalizedInitial = PAGE_MAP[initialSection] ? initialSection : 'dashboard';
   const [nav, setNav] = useState(normalizedInitial);
+  // One page may open another with something already filled in (Payments → a case in Case tracking).
+  const [navArgs, setNavArgs] = useState(null);
+  const go = useCallback((id, args = null) => { setNavArgs(args); setNav(id); }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const meRef = useRef(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = e => { if (meRef.current && !meRef.current.contains(e.target)) setMenuOpen(false); };
+    const esc = e => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [menuOpen]);
+  const [folded, setFolded] = useState(false);   // desktop: icons-only sidebar
   const Page = useMemo(() => PAGE_MAP[nav] ?? Dashboard, [nav]);
 
-  // Lock body scroll while the mobile drawer is open.
+  // Gold counts in the sidebar: lawyers waiting for KYC, reports waiting for a
+  // decision. Re-read on every page change so a decision clears its badge.
+  const [badges, setBadges] = useState({ kyc: 0, reports: 0 });
+  const loadBadges = useCallback(async () => {
+    const [a, d] = await Promise.all([adminGetAnalytics(), listOpenDisputes({ page: 1, page_size: 1 })]);
+    setBadges({ kyc: a?.data?.pending_kyc ?? 0, reports: d?.data?.total ?? 0 });
+  }, []);
+  useEffect(() => { loadBadges(); }, [nav, loadBadges]);
+
   useEffect(() => {
     if (!drawerOpen) return;
     const prev = document.body.style.overflow;
@@ -56,7 +110,6 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
     return () => { document.body.style.overflow = prev; };
   }, [drawerOpen]);
 
-  // Close the drawer on Escape.
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = e => { if (e.key === 'Escape') setDrawerOpen(false); };
@@ -64,113 +117,160 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
 
-  useEffect(() => {
-    const id = 'admin-gs'; if (document.getElementById(id)) return;
-    const s = document.createElement('style'); s.id = id;
-    s.textContent = `
-      .admin-page-enter{animation:adminFadeUp .45s cubic-bezier(.22,.68,0,1.2) both}
-      .admin-card-lift{transition:transform .22s cubic-bezier(.4,0,.2,1),box-shadow .22s cubic-bezier(.4,0,.2,1)}
-      .admin-card-lift:hover{transform:translateY(-3px);box-shadow:0 14px 38px rgba(0,0,0,.5),0 0 0 1px rgba(64,240,220,0.12)}
-      @keyframes adminFadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-      .admin-burger{display:none}
-      .admin-scrim{display:none}
-      @media (max-width:900px){
-        .admin-sidebar{position:fixed;top:0;left:0;bottom:0;z-index:60;
-          transform:translateX(-100%);transition:transform .25s cubic-bezier(.4,0,.2,1);
-          box-shadow:0 0 40px rgba(0,0,0,.5)}
-        .admin-sidebar.open{transform:translateX(0)}
-        .admin-scrim{display:block;position:fixed;inset:0;z-index:55;
-          background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
-        .admin-burger{display:inline-flex;align-items:center;justify-content:center}
-        .admin-main{padding:16px !important;padding-top:64px !important}
-      }
-    `;
-    document.head.appendChild(s);
-  }, []);
-
+  const ink = T.text, muted = T.textMuted, line = T.border;
+  // The sidebar keeps the theme's own colours: light in light mode (the user
+  // asked for it back after trying a deep teal one), dark in dark mode.
+  const SB = { bg: T.navBg, ink, muted, faint: T.textFaint, line, ai: T.success };
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: T.bg, fontFamily: "'DM Sans',sans-serif", position: 'relative' }}>
-      {/* Gradient mesh background */}
-      <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0,
-        backgroundImage: "radial-gradient(ellipse at 18% 14%, rgba(64,240,220,0.08) 0%, transparent 50%), radial-gradient(ellipse at 80% 80%, rgba(64,200,220,0.06) 0%, transparent 48%), radial-gradient(ellipse at 50% 95%, rgba(91,179,255,0.05) 0%, transparent 42%)" }} />
-      {/* Noise texture overlay */}
-      <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0, opacity: 0.035,
-        backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }} />
-      {/* Mobile hamburger — hidden above 900px by .admin-burger */}
-      <button
-        className="admin-burger"
-        onClick={() => setDrawerOpen(true)}
-        aria-label="Open navigation"
-        aria-expanded={drawerOpen}
-        style={{
-          position: 'fixed', top: 14, left: 14, zIndex: 50,
-          width: 38, height: 38, borderRadius: 10,
-          background: T.surface, border: `1px solid ${T.border}`,
-          color: T.primary, cursor: 'pointer',
-        }}>
-        <Ic d="M3 6h18M3 12h18M3 18h18" size={18} color={T.primary} />
+    <div data-admin-app data-mode={mode} data-look={look} style={{ colorScheme: mode, display: 'flex', height: '100vh', overflow: 'hidden', background: T.bg, color: ink, fontFamily: '"Hanken Grotesk",system-ui,sans-serif', WebkitFontSmoothing: 'antialiased', ...adminVars(T) }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=Literata:opsz,wght@7..72,600&display=swap');
+        [data-admin-app] button,[data-admin-app] input,[data-admin-app] select,[data-admin-app] textarea{font-family:inherit}
+        /* The app-wide Lenis smooth scroll swallows the wheel unless an area opts
+           out (data-lenis-prevent). The menu shows a thin bar only on hover. */
+        .admin-navlist{scrollbar-width:thin;scrollbar-color:transparent transparent}
+        .admin-navlist:hover{scrollbar-color:var(--ak-line-hi) transparent}
+        .admin-navlist::-webkit-scrollbar{width:6px}
+        .admin-navlist::-webkit-scrollbar-thumb{background:transparent;border-radius:6px}
+        .admin-navlist:hover::-webkit-scrollbar-thumb{background:var(--ak-line-hi)}
+        .admin-me{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:0;border-radius:12px;background:transparent;color:var(--ak-ink);font:inherit;cursor:pointer;text-align:left}
+        .admin-me:hover,.admin-me[aria-expanded="true"]{background:var(--ak-fill-h)}
+        .admin-me b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .admin-me small{display:block;font-size:12px;color:var(--ak-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .admin-menu{position:absolute;left:8px;right:8px;bottom:calc(100% + 6px);z-index:60;padding:6px;border-radius:14px;background:var(--ak-pop);border:1px solid var(--ak-line-hi);box-shadow:0 20px 44px -14px rgba(0,0,0,.45);animation:adminUp .16s ease-out}
+        @keyframes adminUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+        .admin-menu-who{display:flex;align-items:center;gap:10px;padding:10px;margin-bottom:4px;border-radius:10px;background:var(--ak-fill)}
+        .admin-menu button{display:flex;align-items:center;justify-content:space-between;width:100%;height:38px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--ak-ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+        .admin-menu button:hover{background:var(--ak-fill-h)}
+        .admin-menu button.danger{color:var(--ak-red)}
+        [data-admin-app][data-look="app"] .ak-head h1,[data-admin-app][data-look="app"] .db-head h1{font-family:"Literata",Georgia,serif;font-weight:600;letter-spacing:-.01em}
+        .admin-theme{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px;color:var(--ak-muted);font-size:13px;font-weight:600}
+        .admin-theme-seg{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:3px;border-radius:10px;background:var(--ak-fill)}
+        .admin-theme-thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 10px) / 3);border-radius:7px;background:var(--ak-bg);box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .32s cubic-bezier(.3,1.25,.5,1)}
+        .admin-theme-seg[data-pos="1"] .admin-theme-thumb{transform:translateX(calc(100% + 2px))}
+        .admin-theme-seg[data-pos="2"] .admin-theme-thumb{transform:translateX(calc(200% + 4px))}
+        .admin-menu .admin-theme-seg button{position:relative;z-index:1;height:32px;padding:0 4px;justify-content:center;gap:4px;font-size:12px;border-radius:7px;color:var(--ak-muted);background:transparent;white-space:nowrap;min-width:0}
+        .admin-menu .admin-theme-seg button:hover{background:transparent;color:var(--ak-ink)}
+        .admin-menu .admin-theme-seg button.on{color:var(--ak-ink)}
+        .admin-theme-note{font-size:11.5px;font-weight:500;color:var(--ak-muted)}
+        @media (prefers-reduced-motion:reduce){.admin-theme-thumb{transition:none}}
+        .admin-menu-sep{height:1px;background:var(--ak-line);margin:4px 6px}
+        ${ADMIN_KIT_CSS}
+        /* Dark polish (2026-12-05 review of every screen): teal checkboxes,
+           dark option lists, tinted selected pills (white text on a light pill
+           colour was unreadable), and no bright white button on dark glass. */
+        [data-admin-app][data-mode="dark"] input[type="checkbox"],[data-admin-app][data-mode="dark"] input[type="radio"]{accent-color:#22B3B9}
+        [data-admin-app][data-mode="dark"] select option{background:#0E2627;color:#E8F4F4}
+        [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--c) 24%,transparent);border-color:color-mix(in srgb,var(--c) 70%,transparent);color:var(--ak-ink)}
+        [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"] i{background:var(--c)}
+        [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"] .n{color:var(--ak-ink)}
+        [data-admin-app][data-mode="dark"] .py-btn.dark{background:var(--ak-mint);color:var(--ak-on-mint)}
+        .admin-burger{display:none}
+        .admin-nav{transition:background .15s,color .15s}
+        .admin-nav:not(.on):hover{background:var(--ak-fill-h) !important}
+        .admin-edge:hover{background:var(--ak-mint) !important;color:var(--ak-on-mint) !important}
+        .admin-scrim{display:none}
+        @media (max-width:900px){
+          .admin-sidebar{position:fixed;top:0;left:0;bottom:0;z-index:60;transform:translateX(-100%);transition:transform .25s cubic-bezier(.4,0,.2,1);box-shadow:0 0 40px rgba(0,0,0,.5)}
+          .admin-sidebar.open{transform:translateX(0)}
+          .admin-sidebar{width:232px !important}
+          .admin-edge{display:none !important}
+          .admin-scrim{display:block;position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.55)}
+          .admin-burger{display:inline-flex;align-items:center;justify-content:center}
+          .admin-main{padding:16px !important;padding-top:64px !important}
+        }
+      `}</style>
+
+      <button className="admin-burger" onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen}
+        style={{ position: 'fixed', top: 14, left: 14, zIndex: 50, width: 38, height: 38, borderRadius: 10, background: T.card, border: `1px solid ${line}`, color: ink, cursor: 'pointer' }}>
+        <Ic d="M3 6h18M3 12h18M3 18h18" size={18} />
       </button>
+      {drawerOpen && <div className="admin-scrim" onClick={() => setDrawerOpen(false)} aria-hidden />}
 
-      {/* Scrim — only rendered while the drawer is open */}
-      {drawerOpen && (
-        <div className="admin-scrim" onClick={() => setDrawerOpen(false)} aria-hidden />
-      )}
-
-      {/* Sidebar */}
-      <aside className={`admin-sidebar${drawerOpen ? ' open' : ''}`} style={{ width: 220, background: T.surface, borderRight: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', padding: '24px 0', flexShrink: 0, position: 'relative', zIndex: 1 }}>
-        <div style={{ padding: '0 20px 24px', borderBottom: `1px solid ${T.border}40` }}>
-          <span style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 20, fontWeight: 700, color: T.primary }}>AttorneyAI</span>
-          <div style={{ fontSize: 10, color: T.textFaint, fontWeight: 600, letterSpacing: '.06em', marginTop: 2 }}>ADMIN PANEL</div>
+      <aside className={`admin-sidebar${drawerOpen ? ' open' : ''}`} style={{ width: folded ? 68 : 232, background: SB.bg, borderRight: `1px solid ${SB.line}`, display: 'flex', flexDirection: 'column', padding: '18px 0 8px', flexShrink: 0, position: 'relative', height: '100%', zIndex: 2, transition: 'width .25s ease' }}>
+        <button type="button" className="admin-edge" data-sidebar-toggle="" onClick={() => setFolded(f => !f)}
+          aria-label={folded ? 'Expand sidebar' : 'Collapse sidebar'} title={folded ? 'Expand sidebar' : 'Collapse sidebar'}
+          style={{ position: 'absolute', top: 22, right: -16, zIndex: 5, width: 32, height: 32, padding: 0, borderRadius: '50%', border: `1px solid ${line}`, background: T.card, color: ink, display: 'grid', placeItems: 'center', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,.18)' }}>
+          <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={folded ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'} /></svg>
+        </button>
+        <div data-admin-brand style={{ display: 'flex', alignItems: 'center', gap: 10, padding: folded ? '0 0 12px' : '0 14px 12px', justifyContent: folded ? 'center' : 'flex-start', borderBottom: `1px solid ${SB.line}`, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+          <img src="/logo.png" alt="Attorney.AI" width={38} height={38} style={{ width: 38, height: 38, objectFit: 'contain', flex: 'none' }} />
+          {!folded && <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-.01em', color: SB.ink, lineHeight: 1.1 }}>Attorney<span style={{ color: look === 'app' ? T.success : mode === 'dark' ? T.tealInk : SB.ai }}>AI</span></div>
+            <div style={{ fontSize: 10.5, color: SB.faint, fontWeight: 800, letterSpacing: '.14em', marginTop: 2 }}>ADMIN</div>
+          </div>}
         </div>
-        <nav style={{ flex: 1, padding: '16px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {NAV.map(item => {
-            const active = nav === item.id;
-            return (
-              <button key={item.id} onClick={() => { setNav(item.id); setDrawerOpen(false); }} style={{
-                display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px',
-                borderRadius: 10, border: 'none', cursor: 'pointer', textAlign: 'left', width: '100%',
-                background: active ? T.primaryGlow2 : 'transparent',
-                color: active ? T.primary : T.textMuted,
-                fontWeight: active ? 600 : 400, fontSize: 13,
-                borderLeft: active ? `3px solid ${T.primary}` : '3px solid transparent',
-                transition: 'all 0.15s',
-              }}>
-                <Ic d={item.icon} size={16} color={active ? T.primary : T.textMuted} />
-                {item.label}
-              </button>
-            );
-          })}
+        <nav className="admin-navlist" data-lenis-prevent style={{ flex: 1, minHeight: 0, padding: '0 10px', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' }} aria-label="Admin">
+          {NAV_GROUPS.map(g => (
+            <div key={g.title} data-nav-group={g.title}>
+              {!folded && <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.12em', color: SB.faint, padding: '16px 10px 6px' }}>{g.title.toUpperCase()}</div>}
+              {folded && <div style={{ height: 12 }} />}
+              {g.items.map(item => {
+                const active = nav === item.id;
+                const n = item.badge ? badges[item.badge] : 0;
+                return (
+                  <button key={item.id} className={`admin-nav${active ? ' on' : ''}`} data-nav={item.id} onClick={() => { setNavArgs(null); setNav(item.id); setDrawerOpen(false); }}
+                    title={folded ? item.label : undefined} aria-label={folded ? item.label : undefined} aria-current={active ? 'page' : undefined}
+                    style={{ display: 'flex', alignItems: 'center', gap: 11, height: 38, padding: '0 10px', justifyContent: folded ? 'center' : 'flex-start', whiteSpace: 'nowrap',
+                      borderRadius: 10, border: 'none', cursor: 'pointer', textAlign: 'left', width: '100%', font: 'inherit', marginBottom: 2,
+                      background: active ? (look === 'app' ? 'linear-gradient(135deg,#12897f,#1c9c66)' : mode === 'dark' ? 'linear-gradient(135deg,#0C8C92,#0A6A6F)' : 'linear-gradient(135deg,#1C7F62,#1A6E73)') : 'transparent', color: active ? '#fff' : SB.ink,
+                      fontWeight: 700, fontSize: 14, position: 'relative' }}>
+                    <Ic d={item.icon} size={18} color={active ? '#fff' : SB.muted} />
+                    {!folded && <span style={{ flex: 1 }}>{item.label}</span>}
+                    {n > 0 && <span data-nav-badge={item.badge} style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 999, background: T.gold, color: T.onGold, fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', ...(folded ? { position: 'absolute', top: 2, right: 6 } : {}) }}>{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
-        <div style={{ padding: '12px 10px 0', borderTop: `1px solid ${T.border}40` }}>
-          {user?.email && (
-            <div title={user.email} style={{ padding: '0 12px 8px', fontSize: 11, color: T.textFaint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.email}</div>
+        <div ref={meRef} style={{ position: 'relative', padding: '8px', borderTop: `1px solid ${SB.line}` }}>
+          {menuOpen && (
+            <div role="menu" className="admin-menu" data-admin-menu style={{ ...adminVars(T), ...(folded ? { left: 6, width: 240 } : {}) }}>
+              <div className="admin-menu-who">
+                <Avatar name={user?.full_name || 'Admin'} size={34} />
+                <span style={{ minWidth: 0 }}><b style={{ display: 'block', fontSize: 13.5 }}>{user?.full_name || 'Admin'}</b><small style={{ display: 'block', fontSize: 12, color: muted, overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email}</small></span>
+              </div>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setNav('account'); }}>Account <Ic d={IC.settings} size={17} /></button>
+              <div className="admin-theme" role="group" aria-label="Theme" data-admin-theme>
+                <span>Theme</span>
+                <div className="admin-theme-seg" data-pos={Math.max(0, THEME_PREFS.indexOf(pref))}>
+                  <span className="admin-theme-thumb" aria-hidden="true" />
+                  {[['light', 'Light', IC.sun], ['system', 'System', IC.monitor], ['dark', 'Dark', IC.moon]].map(([v, label, icon]) => (
+                    <button key={v} type="button" role="menuitemradio" aria-checked={pref === v} data-theme-pref={v}
+                      className={pref === v ? 'on' : undefined} onClick={() => choosePref(v)}>
+                      <Ic d={icon} size={14} /> {label}
+                    </button>
+                  ))}
+                </div>
+                <small className="admin-theme-note" key={pref} data-theme-note role="status">{THEME_NOTE[pref]}</small>
+              </div>
+              <div className="admin-menu-sep" />
+              <button type="button" role="menuitem" className="danger" onClick={signOut} disabled={signingOut} data-admin-logout>
+                {signingOut ? 'Signing out…' : 'Log out'} <Ic d={IC.logout} size={17} />
+              </button>
+            </div>
           )}
-          <button onClick={signOut} disabled={signingOut} style={{
-            display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', width: '100%',
-            borderRadius: 10, border: 'none', background: 'transparent', cursor: signingOut ? 'default' : 'pointer',
-            color: T.textMuted, fontSize: 13, textAlign: 'left', borderLeft: '3px solid transparent',
-          }}>
-            <Ic d={IC.logout} size={16} color={T.textMuted} />
-            {signingOut ? 'Signing out…' : 'Log out'}
+          <button type="button" className="admin-me" data-admin-me aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}
+            title={folded ? user?.full_name || 'Admin' : undefined} style={folded ? { justifyContent: 'center', padding: 6 } : undefined}>
+            <Avatar name={user?.full_name || 'Admin'} size={34} />
+            {!folded && <span style={{ minWidth: 0, flex: 1 }}><b>{user?.full_name || 'Admin'}</b><small>{user?.email || 'Admin'}</small></span>}
+            {!folded && <Ic d="M6 15l6-6 6 6" size={15} color={SB.muted} />}
           </button>
         </div>
       </aside>
 
-      {/* Main content */}
-      <main className="admin-main" style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: 28, position: 'relative', zIndex: 1 }}>
+      <main className="admin-main" data-admin-main data-lenis-prevent style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '26px 34px 40px', position: 'relative', zIndex: 1,
+        background: look === 'app' ? T.bg : mode === 'light'
+          ? 'radial-gradient(900px 500px at 100% 0%,rgba(255,255,255,.55),transparent 60%),linear-gradient(160deg,#DCECEA,#C9E0DD)'
+          : 'radial-gradient(620px 420px at 18% 8%,rgba(12,150,156,.30),transparent 62%),radial-gradient(640px 480px at 92% 96%,rgba(107,163,190,.22),transparent 62%),radial-gradient(420px 320px at 60% 45%,rgba(10,112,117,.12),transparent 70%),linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px) 0 0/44px 44px,#041314',
+        backgroundAttachment: 'local' }}>
         <AnimatePresence mode="wait">
-          <motion.div
-            key={nav}
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Page T={T} nav={setNav} />
+          <motion.div key={nav} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
+            <Page T={T} nav={setNav} go={go} args={navArgs} user={user} />
           </motion.div>
         </AnimatePresence>
       </main>
     </div>
   );
 }
-

@@ -437,15 +437,17 @@ test("the dashboard total comes from the server, not the first page", async () =
     });
     await act(async () => { await new Promise(r => realSetTimeout(r, 80)); });
 
-    // Figures no single page of rows could have told it.
-    assert.match(container.textContent, /61 appointment requests to answer/,
-                 "the dashboard did not use the server's totals");
-    assert.match(container.textContent, /12 upcoming in total/);
-    assert.equal(seen.filter(a => a.status).length, 0, "it still counted appointment rows itself");
+    // Figures no single page of rows could have told it (v4, 2026-12-04: the
+    // per-status counters are the server's totals, asked one status at a time).
+    const count = (label) => container.querySelector(`section[aria-label="Appointments"] [data-metric="${label}"] .ds-mn`).textContent;
+    assert.equal(count("Total"), "73", "the dashboard did not use the server's total");
+    assert.equal(count("Pending"), "61");
+    assert.equal(count("Confirmed"), "12");
+    assert.ok(seen.filter(a => a.status).every(a => a.page_size === 1), "it counted appointment rows itself");
     await act(async () => root.unmount());
 });
 
-test("the dashboard reads its agenda by date, not from the first page", async () => {
+test("the dashboard reads its year of appointments by date, not from the first page", async () => {
     const { DashboardPage } =
         await import("../src/components/lawyer/DashboardPage.jsx");
     const { NotifCtx, CaseCtx } = await import("../src/components/lawyer/theme.js");
@@ -470,10 +472,10 @@ test("the dashboard reads its agenda by date, not from the first page", async ()
     });
     await act(async () => { await new Promise(r => realSetTimeout(r, 80)); });
 
-    // The first page is the OLDEST fifty; the agenda asks for today instead.
+    // The first page is the OLDEST fifty; the charts ask for the last year instead.
     const calls = api.__calls("listAppointments").map(c => c.args[0] || {});
-    assert.ok(calls.some(a => a.starts_from && a.starts_before), "today's agenda was not asked for by date");
-    assert.ok(!calls.some(a => !a.status && !a.starts_from && a.page_size === 50), "the agenda still reads the first page");
+    assert.ok(calls.some(a => a.starts_from), "the year of appointments was not asked for by date");
+    assert.ok(!calls.some(a => !a.status && !a.starts_from && a.page_size === 50), "the charts still read the first page");
     await act(async () => root.unmount());
 });
 
@@ -517,7 +519,9 @@ test("the overview offers a real control that loads page two", async () => {
     });
     await act(async () => { await new Promise(r => realSetTimeout(r, 80)); });
 
-    const pagesAsked = asked.filter(a => a.page === 2);
+    // The shared list only: the Overview also reads every appointment that
+    // needs the client (needs_action, 2026-12-05), and pages through it itself.
+    const pagesAsked = asked.filter(a => a.page === 2 && !a.needs_action);
     assert.equal(pagesAsked.length, 1,
                  `page two was not requested: ${JSON.stringify(asked)}`);
 

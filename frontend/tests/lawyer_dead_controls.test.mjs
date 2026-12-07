@@ -175,7 +175,7 @@ const CLIENT_CASE = { _id: "665f00000000000000000001", case_number: "CIV-2026-00
     client_id: "cl1", client_name: "Ayesha", province: "punjab", case_type: "civil", status: "in_progress",
     hearing_dates: [], created_at: "2026-09-01T00:00:00Z" };
 
-test("3.7 Clients: no fake Add Client; Suggest a meeting opens a real dialog, no fake notification", async () => {
+test("3.7 Clients: Add client opens the real walk-in form; Suggest a meeting opens a real dialog, no fake notification", async () => {
     // 2026-10-19 (Marhala 4): the page reads /lawyer-clients; "Schedule" (which
     // only jumped to Appointments) became "Suggest a meeting" on the case.
     api.__respond("listMyClients", { data: { items: [{
@@ -191,11 +191,24 @@ test("3.7 Clients: no fake Add Client; Suggest a meeting opens a real dialog, no
     const notifs = [];
     const pages = [];
     const view = await mountPage(ClientsPage, { notif: n => notifs.push(n), caseCtx: { setPage: p => pages.push(p) } });
-    assert.ok(!buttonTexts(view.container).some(t => /Add Client/.test(t)));
-    // Filter chips, the case link, Open, and the row's ⋯ menu (Message, Suggest) — no inert "more".
-    assert.deepEqual(buttonTexts(view.container).filter(Boolean),
-        ["All 1", "Engaged 1", "Rent dispute", "Open", "Message", "Suggest a meeting"]);
-    const suggest = [...view.container.querySelectorAll("button")].find(b => b.textContent.includes("Suggest a meeting"));
+    // 2026-12-04: "Add client" is real now — it opens the walk-in client + case form.
+    const add = view.container.querySelector("[data-client-add]");
+    await act(async () => { add.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    assert.match(document.body.textContent, /Someone who is not on Attorney.AI/, "Add client did not open its form");
+    const cancel = [...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Cancel");
+    await act(async () => { cancel.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    // Design A (2026-12-04): the summary blocks, Sort, Stage, the pills, Columns,
+    // the case link and the row's one button; Message and Suggest a meeting live
+    // in the row's quick view — no inert "more".
+    assert.deepEqual(buttonTexts(view.container).filter(Boolean), ["Add client", "0Need youYour step is waiting", "0Waiting for the clientTerms sent, no answer yet",
+        "1EngagedHired you", "0Upcoming meetingsA meeting is booked", "Needs you first", "Stage", "All 1", "Engaged 1", "Columns", "Rent dispute", "Open case"]);
+    const row = view.container.querySelector("[data-client-card]");
+    await act(async () => { row.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const quick = document.querySelector("[data-client-quick]");
+    assert.ok(quick, "the row did not open its quick view");
+    assert.deepEqual(buttonTexts(quick).filter(Boolean), ["Message", "Suggest a meeting", "Open case", "Rent dispute", "Open"]);
+    assert.ok(quick.querySelector('[aria-label="Close quick view"]'), "the quick view has no close button");
+    const suggest = [...quick.querySelectorAll("button")].find(b => b.textContent.includes("Suggest a meeting"));
     await act(async () => { suggest.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     assert.ok(document.querySelector("[data-propose-meeting]"), "Suggest a meeting did nothing");
     assert.deepEqual(pages, []);
@@ -203,14 +216,17 @@ test("3.7 Clients: no fake Add Client; Suggest a meeting opens a real dialog, no
     await view.unmount();
 });
 
-test("3.7 Dashboard: case rows carry no inert overflow button", async () => {
+test("3.7 Dashboard: no inert buttons — only Ctrl K and the chart range switches", async () => {
+    // v4 (2026-12-04) has no case rows; every button it has must do something.
     api.__respond("listCases", { data: { items: [CLIENT_CASE], total: 1 }, error: null });
     api.__respond("listAppointments", { data: { items: [], total: 0, pages: 0 }, error: null });
     const { DashboardPage } = await import("../src/components/lawyer/DashboardPage.jsx");
     const view = await mountPage(DashboardPage);
-    const row = [...view.container.querySelectorAll("[data-recent-case]")].find(r => r.textContent.includes("Rent dispute"));
-    assert.ok(row, "the case row did not render");
-    assert.equal(row.querySelectorAll("button").length, 0);
+    const buttons = [...view.container.querySelectorAll("button")];
+    assert.ok(buttons.length > 0);
+    for (const b of buttons) {
+        assert.ok(b.classList.contains("db-cmdk") || b.closest(".ds-rng"), `unexpected button "${b.textContent}"`);
+    }
     await view.unmount();
 });
 
@@ -255,9 +271,14 @@ test("3.8b Onboarding: no fields that are never sent, and no dead support link",
     for (const gone of ["Maximum Fee", "Working Days", "Office Hours", "Map Preview", "Exception/Holiday"]) {
         assert.ok(!text.includes(gone), `"${gone}" is still offered`);
     }
-    assert.equal(root.querySelectorAll("select").length, 0, "an unsent select remains");
+    // The one select is Province, and it is sent (updateMe.province).
+    const selects = [...root.querySelectorAll("select")];
+    assert.deepEqual(selects.map(x => x.id), ["ob-prov"], "an unsent select remains");
+    await act(async () => { selects[0].value = "punjab"; selects[0].dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
 
     await press("Finish profile");
+    assert.ok(JSON.stringify(api.__calls("updateMe")[0]).includes('"province":"punjab"'), "province was not sent");
     assert.equal(api.__calls("updateLawyerProfile").length, 1);
     assert.ok(!root.textContent.includes("Admin Support"), "the dead support link remains");
     await view.unmount();

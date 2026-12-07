@@ -75,6 +75,12 @@ async def mock_pay(payment_id: str, current_user: dict = Depends(get_current_use
 @router.get("/{payment_id}/receipt")
 async def receipt(payment_id: str, current_user: dict = Depends(get_current_user)):
     payment = await payment_service.get_payment(payment_id, current_user["_id"])
+    return receipt_response(payment, payment_id)
+
+
+def receipt_response(payment: dict, payment_id: str):
+    """The receipt PDF for a paid payment. The admin's receipt route uses the
+    same function, so both see exactly the receipt the client gets."""
     if payment["status"] != PaymentStatus.PAID.value:
         raise AppValidationError("Receipt is available once the payment is completed")
 

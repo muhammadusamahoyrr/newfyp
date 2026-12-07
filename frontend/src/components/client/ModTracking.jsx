@@ -27,7 +27,8 @@ const NEXT_STEP_STATES = new Set(["none", "terms_proposed"]);
 const isRecentCompleted = (a, now = Date.now()) => a.status === "completed"
     && a.scheduled_at && now - new Date(a.scheduled_at).getTime() <= NEXT_STEP_DAYS * 864e5;
 import { confirmedCases, caseStatusLabel, isDraftCase } from "@/lib/caseStatus.js";
-import { listAgreements, listCases, getCase, getCaseTimeline, listAppointments, cancelAppointment as apiCancelAppointment, getAppointment as apiGetAppointment, rescheduleAppointment as apiRescheduleAppointment, listMessages as apiListMessages, sendMessage as apiSendMessage, listDocuments as apiListDocuments, downloadDocument as apiDownloadDocument, fetchDocumentPreviewUrl, myDocumentsV2, fetchRevisionPreview, downloadDocumentFile, listPayments, startCheckout, mockPay, downloadReceipt, openAppointmentDispute, listAppointmentDisputes, getBookableSlots, listMeetingProposals, acceptMeetingProposal, declineMeetingProposal, listEngagements, listAppointmentFiles as apiListAppointmentFiles, uploadAppointmentFile as apiUploadAppointmentFile, openAppointmentFile as apiOpenAppointmentFile, deleteAppointmentFile as apiDeleteAppointmentFile, acceptAppointmentSuggestion as apiAcceptAppointmentSuggestion, proposeNewTime as apiProposeNewTime, withdrawNewTime as apiWithdrawNewTime, declineNewTime as apiDeclineNewTime, acceptNewTime as apiAcceptNewTime, getSummaryDraft as apiGetSummaryDraft, readSharedSummary as apiReadSharedSummary, shareSummary as apiShareSummary, revokeSummary as apiRevokeSummary } from "@/lib/api.js";
+import { deleteCase as apiDeleteCase, updateCase as apiUpdateCase } from "@/lib/api.js";
+import { listAgreements, listCases, getCase, getCaseTimeline, listAppointments, cancelAppointment as apiCancelAppointment, getAppointment as apiGetAppointment, rescheduleAppointment as apiRescheduleAppointment, listMessages as apiListMessages, sendMessage as apiSendMessage, listDocuments as apiListDocuments, downloadDocument as apiDownloadDocument, fetchDocumentPreviewUrl, myDocumentsV2, fetchRevisionPreview, downloadDocumentFile, listPayments, startCheckout, mockPay, downloadReceipt, downloadCaseSummaryPdf, openAppointmentDispute, listAppointmentDisputes, getBookableSlots, listMeetingProposals, acceptMeetingProposal, declineMeetingProposal, listEngagements, listAppointmentFiles as apiListAppointmentFiles, uploadAppointmentFile as apiUploadAppointmentFile, openAppointmentFile as apiOpenAppointmentFile, deleteAppointmentFile as apiDeleteAppointmentFile, acceptAppointmentSuggestion as apiAcceptAppointmentSuggestion, proposeNewTime as apiProposeNewTime, withdrawNewTime as apiWithdrawNewTime, declineNewTime as apiDeclineNewTime, acceptNewTime as apiAcceptNewTime, getSummaryDraft as apiGetSummaryDraft, readSharedSummary as apiReadSharedSummary, shareSummary as apiShareSummary, revokeSummary as apiRevokeSummary } from "@/lib/api.js";
 import { formatPkt, pktToday, pktDayKey, pktHourMinute, pktSlotToUtcISO, isPktSlotPast } from "@/lib/bookingTime.js";
 import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
@@ -35,6 +36,7 @@ import { useAuth } from "@/context/AuthContext.jsx";
 import { requestDocumentsView } from "@/lib/documentsNav.js";
 import { AppointmentThread } from "@/components/shared/AppointmentThread.jsx";
 import { documentStatusView } from "@/lib/documentStatus.js";
+import { listOf, itemsOf, readPendingAgreements, readAllAppointments, readAllV2Documents } from "./todoSources.js";
 import { useAgreementBuilderOn } from "./useAgreementBuilder.js";
 import { shortMatterTitle, fullMatterTitle, matterLabel } from "@/lib/matterTitle.js";
 
@@ -237,28 +239,67 @@ const BackToMatters = ({ t, onClick }) => (
         style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer",
             color: t.primary, fontSize: 14, fontWeight: 700 }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
-        My matters
+        My Cases
     </button>
 );
 
-// ─── CASE BAR (2026-11-23, Tracking v2) ──────────────────────────────────────
-// One quiet line instead of a second "CaseTrack" sidebar and a top bar (which
-// showed the raw case id, a second bell and an avatar the app sidebar already
-// has): where you are on the left, the case's sections as tabs on the right.
+// ─── CASE HEADER (2026-12-04, the approved "cases flow v2" preview) ─────────
+// One header on every tab: breadcrumb (My Cases / type / case no. / Switch
+// case), the title, its status and lawyer, Message + Book a meeting, and the
+// case's 5-stage track. The tabs sit under it, each with its icon.
 const CASE_TABS = [
-    { key: "overview", label: "Overview" },
-    { key: "timeline", label: "Timeline" },
-    { key: "documents", label: "Documents" },
-    { key: "communication", label: "Messages" },
-    { key: "payments", label: "Payments" },
+    // Each tab has its own colour (the Overview cards' colours), dark / light (2026-12-04, option B).
+    { key: "overview", label: "Overview", icon: "dash", ink: ["#6ADDEB", "#0E8FA0"] },
+    { key: "timeline", label: "Timeline", icon: "route", ink: ["#FF9F7A", "#C25A2E"] },
+    { key: "documents", label: "Documents", icon: "folder", ink: ["#B488EE", "#6F55C0"] },
+    { key: "communication", label: "Messages", icon: "chat", ink: ["#9FD0F5", "#2477B8"] },
+    { key: "payments", label: "Payments", icon: "wallet", ink: ["#3EE0A1", "#0F9D6E"] },
 ];
+
+const CASE_TABS_CSS = `
+.case-tabs .ct-tab{position:relative;display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 14px;flex-shrink:0;border:0;border-radius:10px 10px 0 0;background:none;cursor:pointer;font:inherit;font-size:14.5px;font-weight:700;transition:background .15s,color .15s}
+.case-tabs .ct-tab:hover{background:var(--hover-tint,rgba(62,224,161,.10))}
+.case-tabs .ct-tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6))}
+.case-tabs .ct-ic{display:inline-flex}
+`;
 
 // Short title (an old matter's title is the whole intake question) + number.
 const caseLabel = c => (c ? matterLabel(c.title, c.caseNumber, 60) : "Case");
+const shortDay = iso => (iso ? formatPkt(iso, { day: "numeric", month: "short" }) : "");
 
-function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatters = null }) {
+function CaseStageTrack({ t, stages }) {
+    if (!stages.length) return <div data-hero-no-stages style={{ fontSize: 13, color: t.textMuted }}>The steps of this case appear here once your lawyer adds them.</div>;
+    return (
+        <ol aria-label="Stages" data-hero-stages style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))`, gap: 8 }}>
+            {stages.map((st, i) => {
+                const done = st.state === "done", now = st.state === "now";
+                const ink = now ? TEAL_INK : done ? t.primary : "color-mix(in srgb, var(--ink, #F1F5F6) 16%, transparent)";
+                return (
+                    <li key={i} aria-current={now ? "step" : undefined} data-stage={st.state}
+                        style={{ padding: "10px 12px 11px", borderRadius: 12, borderTop: `4px solid ${ink}`, minWidth: 0,
+                            background: now ? `color-mix(in srgb, ${TEAL_INK} 12%, transparent)` : done ? `color-mix(in srgb, ${t.primary} 7%, transparent)` : "var(--surface-2, #0F2429)" }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                            {done && <span aria-hidden="true" style={{ color: t.primary, fontWeight: 800, fontSize: 13 }}>✓</span>}
+                            <b style={{ fontSize: 13, color: st.state === "next" ? t.textMuted : t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{st.title}</b></span>
+                        <span style={{ display: "block", fontSize: 12, marginTop: 2, color: now ? TEAL_INK : t.textMuted, fontWeight: now ? 700 : 400 }}>{st.when || (st.state === "next" ? "—" : "")}</span>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatters = null, hearings = [], steps = [] }) {
     const [open, setOpen] = useState(false);
+    // The case summary as a PDF (Module 2, 2026-12-05).
+    const [pdf, setPdf] = useState({ busy: false, error: null });
+    const downloadSummary = async () => {
+        setPdf({ busy: true, error: null });
+        const r = await downloadCaseSummaryPdf(activeCase.id, `case-summary-${activeCase.caseNumber || activeCase.id}.pdf`);
+        setPdf({ busy: false, error: r?.error || null });
+    };
     const box = useRef(null);
+    const engagements = useEngagements(activeCase?.id || null);
     useEffect(() => {
         if (!open) return undefined;
         const away = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
@@ -268,55 +309,98 @@ function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatte
         return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
     }, [open]);
     const others = cases.filter(c => c.id !== activeCase?.id);
-    return (
-        <div data-case-bar style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", minHeight: 40, marginBottom: 18 }}>
-            <nav aria-label="Breadcrumb" ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontSize: 13.5, color: t.textMuted }}>
-                <BackToMatters t={t} onClick={onMatters} />
-                {activeCase && (<>
-                    <span aria-hidden="true">/</span>
-                    <b data-case-bar-title title={fullMatterTitle(activeCase.title)} style={{ color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 420 }}>
-                        {shortMatterTitle(activeCase.title, 48)}
-                    </b>
-                    {activeCase.caseNumber && <span data-case-bar-number style={{ whiteSpace: "nowrap", color: t.textMuted }}>· {activeCase.caseNumber}</span>}
-                </>)}
-                {others.length > 0 && (
-                    <button type="button" aria-haspopup="menu" aria-expanded={open} data-case-switch onClick={() => setOpen(v => !v)}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 28, padding: "0 10px", borderRadius: 999,
-                            ...NEUTRAL_FILL, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                        Switch
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    const engagement = activeCase ? pickEngagement(engagements.data, activeCase.id) : null;
+    const engaged = engagement?.status === "accepted";
+    const lawyer = engaged ? engagement.lawyer_name : null;
+    const fromMilestones = stageWindow(steps);
+    const stages = !activeCase ? [] : fromMilestones.length ? fromMilestones
+        : journeyStages({ caseInfo: activeCase, engagement, nextHearing: nextHearingOf(hearings), hadHearing: hearings.length > 0 });
+    const closed = activeCase && MATTER_CLOSED.has(String(activeCase.status || ""));
+    const btn = { ...boardBtn, height: 38, padding: "0 16px" };
+    const crumbSep = <span aria-hidden="true" style={{ opacity: .6 }}>/</span>;
+    // Underline tabs (2026-12-04, option A of the case-menu preview): plain
+    // text with a small grey icon; the open tab's icon turns mint and a mint
+    // line sits under it. Same look as the lawyer's case menu.
+    const tabs = (
+        <nav aria-label="Case sections" className="case-tabs" style={{ display: "flex", gap: 4, marginTop: 14, borderBottom: `1px solid ${t.border}`, overflowX: "auto" }}>
+            <style>{CASE_TABS_CSS}</style>
+            {CASE_TABS.map(tab => {
+                const on = page === tab.key;
+                return (
+                    <button key={tab.key} type="button" data-case-tab={tab.key} aria-current={on ? "page" : undefined} onClick={() => onNavigate(tab.key)}
+                        className={`ct-tab${on ? " on" : ""}`} style={{ color: on ? t.text : t.textMuted }}>
+                        <span className="ct-ic" data-tab-chip={on ? "on" : ""} style={{ color: on ? t.primary : t.textMuted }}>
+                            <Icon name={tab.icon} size={17} /></span>{tab.label}
                     </button>
-                )}
-                {open && (
-                    <div role="menu" aria-label="Your other cases" style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, minWidth: 300, zIndex: 50,
-                        background: t.card, border: `1px solid ${t.border}`, borderRadius: 14, boxShadow: t.shadowHover, padding: 6 }}>
-                        {others.map(c => (
-                            <button key={c.id} type="button" role="menuitem" data-case-option={c.id} title={fullMatterTitle(c.title)}
-                                onClick={() => { setOpen(false); onCaseSwitch(c.id); }}
-                                style={{ display: "block", width: "100%", maxWidth: 420, textAlign: "left", padding: "9px 12px", borderRadius: 10, border: 0,
-                                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                                    background: "transparent", color: t.text, cursor: "pointer", fontSize: 13.5, fontWeight: 600 }}
-                                onMouseEnter={e => { e.currentTarget.style.background = t.cardHi; }}
-                                onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}>
-                                {caseLabel(c)}
-                            </button>
-                        ))}
-                    </div>
-                )}
-            </nav>
-            <nav aria-label="Case sections" className="case-tabs" style={{ marginLeft: "auto", display: "flex", gap: 2, padding: 4, borderRadius: 999, background: t.cardHi, maxWidth: "100%", overflowX: "auto" }}>
-                {CASE_TABS.map(tab => {
-                    const on = page === tab.key;
-                    return (
-                        <button key={tab.key} type="button" data-case-tab={tab.key} aria-current={on ? "page" : undefined}
-                            onClick={() => onNavigate(tab.key)}
-                            style={{ height: 32, padding: "0 14px", flexShrink: 0, borderRadius: 999, border: 0, cursor: "pointer", fontSize: 13, fontWeight: 700,
-                                background: on ? "var(--chip-on-bg, #F3F2F4)" : "transparent", color: on ? "var(--chip-on-ink, #2A282C)" : t.textMuted }}>
-                            {tab.label}
+                );
+            })}
+        </nav>
+    );
+    return (
+        <div data-case-bar style={{ marginBottom: 18 }}>
+            <section style={{ padding: "16px 22px 18px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}` }}>
+                <nav aria-label="Breadcrumb" ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontSize: 13.5, color: t.textMuted, flexWrap: "wrap" }}>
+                    <BackToMatters t={t} onClick={onMatters} />
+                    {activeCase && (<>
+                        {activeCase.type && <>{crumbSep}<span>{titleCase(activeCase.type)}</span></>}
+                        {activeCase.caseNumber && <>{crumbSep}<span data-case-bar-number style={{ whiteSpace: "nowrap", color: TEAL_INK, fontSize: 13 }}>{activeCase.caseNumber}</span></>}
+                    </>)}
+                    {others.length > 0 && (
+                        <button type="button" aria-haspopup="menu" aria-expanded={open} data-case-switch onClick={() => setOpen(v => !v)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 28, padding: "0 10px", borderRadius: 999, marginLeft: 4,
+                                ...NEUTRAL_FILL, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
+                            Switch case
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                         </button>
-                    );
-                })}
-            </nav>
+                    )}
+                    {open && (
+                        <div role="menu" aria-label="Your other cases" style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, minWidth: 300, zIndex: 50,
+                            background: t.card, border: `1px solid ${t.border}`, borderRadius: 14, boxShadow: t.shadowHover, padding: 6 }}>
+                            {others.map(c => (
+                                <button key={c.id} type="button" role="menuitem" data-case-option={c.id} title={fullMatterTitle(c.title)}
+                                    onClick={() => { setOpen(false); onCaseSwitch(c.id); }}
+                                    style={{ display: "block", width: "100%", maxWidth: 420, textAlign: "left", padding: "9px 12px", borderRadius: 10, border: 0,
+                                        whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                                        background: "transparent", color: t.text, cursor: "pointer", fontSize: 13.5, fontWeight: 600 }}
+                                    onMouseEnter={e => { e.currentTarget.style.background = t.cardHi; }}
+                                    onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}>
+                                    {caseLabel(c)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </nav>
+                {activeCase && (<>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 14, marginTop: 10 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <h2 data-case-bar-title title={fullMatterTitle(activeCase.title)} dir="auto"
+                                style={{ margin: 0, font: "800 24px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {shortMatterTitle(activeCase.title, 80)}</h2>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8, fontSize: 13, color: t.textMuted }}>
+                                <CaseBadge b={{ icon: "●", text: caseStatusLabel(activeCase.status), color: closed ? t.textMuted : t.primary }} />
+                                <span>{[activeCase.filed && activeCase.filed !== "—" ? `Opened ${activeCase.filed}` : null,
+                                    lawyer ? null : engagement ? `Request sent to ${engagement.lawyer_name || "a lawyer"}` : "No lawyer yet"].filter(Boolean).join(" · ")}
+                                    {lawyer && <> · with <b style={{ color: t.text }}>{lawyer}</b>{engagement.accepted_at ? ` since ${shortDay(engagement.accepted_at)}` : ""}</>}</span>
+                            </div>
+                        </div>
+                        <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                            <button type="button" data-header-summary-pdf onClick={downloadSummary} disabled={pdf.busy}
+                                title="Download this case's summary as a PDF" style={{ ...btn, ...NEUTRAL_FILL }}>
+                                <Icon name="file" size={16} />{pdf.busy ? "Preparing…" : "Summary PDF"}</button>
+                            {pdf.error && <span role="alert" data-summary-pdf-error style={{ fontSize: 12, color: t.warn, maxWidth: 260, textAlign: "right" }}>{pdf.error}</span>}
+                        </span>
+                        {!closed && (lawyer || activeCase.lawyerAssigned) && <>
+                            <button type="button" data-header-message onClick={() => onNavigate("communication")} style={{ ...btn, ...MINT_BTN }}><Icon name="msg" size={16} />Message</button>
+                            {engagement?.lawyer_id && <a data-header-book href={lawyerHref({ lawyer_id: engagement.lawyer_id, lawyer_name: engagement.lawyer_name }, "book")}
+                                style={{ ...btn, ...TEAL_SOLID }}><Icon name="cal" size={16} />Book a meeting</a>}
+                        </>}
+                        {!closed && !lawyer && !activeCase.lawyerAssigned && !engagement && (
+                            <a href="/lawyers" data-header-find style={{ ...btn, ...MINT_BTN }}><Icon name="search" size={16} />Find a lawyer</a>)}
+                    </div>
+                    <div style={{ marginTop: 16 }}><CaseStageTrack t={t} stages={stages} /></div>
+                </>)}
+            </section>
+            {tabs}
         </div>
     );
 }
@@ -351,69 +435,12 @@ function useSource(read, deps) {
     return { ...src, reload: load };
 }
 
-const listOf = r => { if (!r || r.error || !Array.isArray(r.data)) throw new Error("read failed"); return r.data; };
-const itemsOf = r => { if (!r || r.error || !Array.isArray(r.data?.items)) throw new Error("read failed"); return r.data.items; };
-
 /** The signed-in user's id, or null outside an AuthProvider (a test, a preview). */
 function useMyId() {
     let user = null;
     try { user = useAuth()?.user || null; } catch { user = null; }
     return user?._id || user?.id || null;
 }
-
-/** Read every pending agreement. A first-page-only read could incorrectly say
- *  nothing needs signing when the client's agreement is on a later page. */
-const readPendingAgreements = async (caseId = null) => {
-    const out = [];
-    let page = 1, pages = 1;
-    do {
-        const r = await listAgreements({ page, page_size: 50, status: "pending", case_id: caseId });
-        const rows = itemsOf(r);
-        out.push(...rows);
-        pages = Number.isInteger(r.data?.pages) ? r.data.pages : 1;
-        page += 1;
-    } while (page <= pages);
-    return out;
-};
-
-/** Read every appointment needed to calculate client actions. Case pages ask
- * the server for one case; My Matters pages through the caller's whole list. */
-const readAllAppointments = async (caseId = null) => {
-    const out = [];
-    let page = 1, pages = 1;
-    do {
-        const r = await listAppointments({ page, page_size: 50, needs_action: true,
-            ...(caseId ? { case_id: caseId } : {}) });
-        const rows = itemsOf(r);
-        out.push(...rows);
-        pages = Number.isInteger(r.data?.pages) ? r.data.pages : 1;
-        page += 1;
-    } while (page <= pages);
-    return out;
-};
-
-/** Read the cursor-paginated V2 vault completely for authoritative case and
- *  My Matters action counts. Feature-disabled is a valid empty source. */
-const readAllV2Documents = async (caseId = null, { needsAction = false } = {}) => {
-    const out = [];
-    let cursor = null;
-    const seenCursors = new Set();
-    let pages = 0;
-    do {
-        const r = await myDocumentsV2({ caseId, cursor, limit: 100, needsAction });
-        if (r?.status === 404 && errorCode(r.error) === "feature_disabled") return [];
-        if (!r || r.error || !Array.isArray(r.data?.items)) throw new Error(r?.error?.message || "Could not load drafted documents.");
-        out.push(...r.data.items);
-        if (!r.data.has_more) break;
-        cursor = r.data.next_cursor;
-        if (!cursor) throw new Error("The document list was incomplete.");
-        if (seenCursors.has(cursor)) throw new Error("The document list repeated a page cursor.");
-        seenCursors.add(cursor);
-        pages += 1;
-        if (pages >= 1000) throw new Error("The document list was too large to verify safely.");
-    } while (cursor);
-    return out;
-};
 
 /** The client's hire requests, read once for the page and re-read when one
  *  changes. `{ data, state, reload }`. */
@@ -441,99 +468,135 @@ function CheckFailed({ t, what, onRetry, children }) {
     );
 }
 
-function CaseStatusHero({ t, activeCase, hearings = [], steps = [], engagements = [], engagementState = "ready", onAction }) {
+// ─── WHAT HAPPENS NOW + YOUR LAWYER (2026-12-04, cases flow v2) ─────────────
+// The status sentence leads the Overview as "What happens now", with the
+// stage it is at and its buttons; the stage track itself is in the header.
+// The lawyer panel moved to the Overview's right rail.
+function heroOf({ activeCase, hearings, engagements, engagementState }) {
     const engagement = pickEngagement(engagements, activeCase.id);
     const hero = caseHero({ caseInfo: activeCase, nextHearing: nextHearingOf(hearings), engagement, feeText: engagement ? feeLabel(engagement) : "", engagementState });
-    // The lawyer's own milestones when there are any; otherwise the case's
-    // journey from real facts (as the approved preview draws it), never blank.
-    const fromMilestones = stageWindow(steps);
-    const stages = fromMilestones.length ? fromMilestones
-        : journeyStages({ caseInfo: activeCase, engagement, nextHearing: nextHearingOf(hearings), hadHearing: hearings.length > 0 });
+    return { engagement, hero };
+}
+const heroBtn = { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 38, padding: "0 18px", borderRadius: 999, fontWeight: 700, fontSize: 13.5, cursor: "pointer", textDecoration: "none" };
+
+function CaseStatusHero({ t, activeCase, hearings = [], engagements = [], engagementState = "ready", onAction }) {
+    const { engagement, hero } = heroOf({ activeCase, hearings, engagements, engagementState });
+    const j = journeyStages({ caseInfo: activeCase, engagement, nextHearing: nextHearingOf(hearings), hadHearing: hearings.length > 0 });
+    const at = j.findIndex(st => st.state === "now");
     const warn = hero.tone === "warn";
-    const pill = warn ? { bg: `${t.warn}22`, ink: t.warn } : hero.tone === "muted" ? { bg: t.cardHi, ink: t.textMuted } : { bg: t.primaryGlow2, ink: t.primary };
-    const meta = [activeCase.type && activeCase.type.charAt(0).toUpperCase() + activeCase.type.slice(1), activeCase.caseNumber].filter(Boolean).join(" · ");
-    const outline = { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 36, padding: "0 16px", borderRadius: 999,
-        border: `1px solid ${t.primary}73`, background: "transparent", color: t.primary, fontWeight: 700, fontSize: 13, cursor: "pointer", textDecoration: "none" };
-    const solid = { ...outline, border: 0, background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" };
+    const accent = warn ? t.warn : TEAL_INK;
     const act = (a, primary = false) => (
-        <button key={a.label} type="button" data-hero-action={a.action} onClick={() => onAction(a.action, engagement)} style={primary ? solid : { ...outline, ...ON_TINT }}>{a.label}</button>
+        <button key={a.label} type="button" data-hero-action={a.action} onClick={() => onAction(a.action, engagement)}
+            style={{ ...heroBtn, ...(primary ? (warn ? GOLD_BTN(t) : MINT_BTN) : { ...ON_TINT }) }}>{a.label}</button>
     );
-    const p = hero.person;
     return (
-        <section aria-label="Case status" data-case-hero={hero.tone}
-            style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 250px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, overflow: "hidden", marginBottom: 18 }}>
-            <div style={{ padding: "18px 22px 16px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12.5, fontWeight: 700, color: t.textMuted }}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 24, padding: "0 10px", borderRadius: 999, background: pill.bg, color: pill.ink }}>
-                        <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "currentColor" }} />{caseStatusLabel(activeCase.status)}
-                    </span>
-                    {meta && <span>{meta}</span>}
+        <section aria-label="What happens now" data-case-hero={hero.tone}
+            style={{ position: "relative", overflow: "hidden", padding: "18px 22px 20px", borderRadius: 18, background: t.card,
+                border: `1px solid color-mix(in srgb, ${accent} 38%, ${t.border})`, boxShadow: `inset 4px 0 0 ${accent}` }}>
+            <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: accent }}>
+                What happens now{at === -1 ? " · all stages done" : ` · Stage ${at + 1} of ${j.length} · ${j[at].title}`}</div>
+            <h3 data-hero-headline style={{ margin: "6px 0 0", font: "800 22px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: t.text }}>{hero.headline}</h3>
+            {hero.sub && <p style={{ margin: "6px 0 0", fontSize: 14, lineHeight: 1.5, color: t.textMuted }}>{hero.sub}</p>}
+            {hero.warning && (
+                <div data-hero-warning style={{ marginTop: 8 }}>
+                    <CheckFailed t={t} what="" onRetry={() => onAction("retry-engagements", engagement)}>{hero.warning}</CheckFailed>
                 </div>
-                <div>
-                    <h1 data-hero-headline style={{ margin: 0, font: "800 26px/1.15 Nunito, 'Hanken Grotesk', sans-serif", letterSpacing: "-.01em", color: t.text }}>{hero.headline}</h1>
-                    {hero.sub && <p style={{ margin: "5px 0 0", fontSize: 14, color: t.textMuted }}>{hero.sub}</p>}
-                    {hero.warning && (
-                        <div data-hero-warning style={{ marginTop: 8 }}>
-                            <CheckFailed t={t} what="" onRetry={() => onAction("retry-engagements", engagement)}>{hero.warning}</CheckFailed>
-                        </div>
-                    )}
+            )}
+            {hero.primary && (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
+                    {act(hero.primary, true)}
+                    {hero.secondary && act(hero.secondary)}
                 </div>
-                {hero.primary && (
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        {act(hero.primary, true)}
-                        {hero.secondary && act(hero.secondary)}
-                    </div>
-                )}
-                {stages.length > 0 ? (
-                    <ol aria-label="Stages" data-hero-stages style={{ listStyle: "none", margin: "4px 0 0", padding: 0, display: "grid", gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
-                        {stages.map((st, i) => (
-                            <li key={i} aria-current={st.state === "now" ? "step" : undefined} data-stage={st.state} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                <div style={{ display: "flex", alignItems: "center" }}>
-                                    <span aria-hidden="true" style={{ width: 22, height: 22, flexShrink: 0, borderRadius: "50%", boxSizing: "border-box", display: "grid", placeItems: "center",
-                                        fontSize: 11, fontWeight: 800, color: "var(--on-brand, #04212A)",
-                                        background: st.state === "done" ? t.primary : st.state === "now" ? t.card : "transparent",
-                                        border: `2px solid ${st.state === "next" ? t.border : t.primary}`,
-                                        boxShadow: st.state === "now" ? `0 0 0 4px ${t.primaryGlow2}` : "none" }}>{st.state === "done" ? "✓" : ""}</span>
-                                    <span aria-hidden="true" style={{ flex: 1, height: 3, borderRadius: 2, background: i === stages.length - 1 ? "transparent" : st.state === "done" ? t.primary : t.border }} />
-                                </div>
-                                <div style={{ paddingRight: 10, lineHeight: 1.3 }}>
-                                    <b style={{ display: "block", fontSize: 13, color: st.state === "next" ? t.textMuted : t.text }}>{st.title}</b>
-                                    <span style={{ fontSize: 12, color: t.textMuted }}>{st.when}</span>
-                                </div>
-                            </li>
-                        ))}
-                    </ol>
-                ) : (
-                    <div data-hero-no-stages style={{ fontSize: 13, color: t.textMuted }}>The steps of this case appear here once your lawyer adds them.</div>
-                )}
+            )}
+        </section>
+    );
+}
+
+function CaseLawyerCard({ t, activeCase, hearings = [], engagements = [], engagementState = "ready", onAction }) {
+    const { engagement, hero } = heroOf({ activeCase, hearings, engagements, engagementState });
+    const p = hero.person;
+    const fee = engagement?.status === "accepted" ? feeLabel(engagement) : "";
+    return (
+        <aside aria-label={p.label} data-hero-person style={{ padding: "16px 18px", borderRadius: 18, background: t.card,
+            border: `1px solid ${p.waiting ? `color-mix(in srgb, ${t.warn} 45%, transparent)` : t.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted }}>{p.label}</span>
+                {p.waiting && <span data-person-waiting style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, height: 22, padding: "0 9px", borderRadius: 999,
+                    fontSize: 11.5, fontWeight: 800, background: `color-mix(in srgb, ${t.warn} 16%, transparent)`, color: t.warn }}>Waiting on you</span>}
             </div>
-            <aside aria-label={p.label} data-hero-person style={{ padding: "18px 18px", borderLeft: `1px solid ${t.border}`,
-                // The theme's own soft brand tint over the card: right in Light, System and Dark alike.
-                background: "var(--brand-soft, rgba(62,224,161,.13))", display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
-                {p.waiting && (
-                    <span data-person-waiting style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 6, height: 24, padding: "0 10px", borderRadius: 999,
-                        fontSize: 12, fontWeight: 800, background: `${t.warn}22`, color: t.warn }}>
-                        <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "currentColor" }} />Waiting on you</span>
-                )}
-                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: t.textMuted }}>{p.label}</div>
-                {p.name && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <span aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 14,
-                            background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" }}>{initialsOf(p.name)}</span>
-                        <b style={{ fontSize: 15, color: t.text, lineHeight: 1.3 }}>{p.name}</b>
-                    </div>
-                )}
-                <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.45 }}>{p.sub}</div>
-                {p.note && <div data-person-note style={{ fontSize: 13, color: t.text, lineHeight: 1.45 }}>{p.note}</div>}
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
+            {p.name && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "12px 0 6px" }}>
+                    <span aria-hidden="true" style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 15,
+                        background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" }}>{initialsOf(p.name)}</span>
+                    <b style={{ fontSize: 16, color: t.text, lineHeight: 1.3 }}>{p.name}</b>
+                </div>
+            )}
+            <div style={{ fontSize: 13, color: t.textMuted, lineHeight: 1.45 }}>{p.sub}</div>
+            {fee && <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0 0", marginTop: 8, borderTop: `1px solid ${t.border}`, fontSize: 13.5 }}>
+                <span style={{ color: t.textMuted }}>Fee</span><b style={{ color: t.text }}>{fee}</b></div>}
+            {p.note && <div data-person-note style={{ fontSize: 13, color: t.text, lineHeight: 1.45, marginTop: 8 }}>{p.note}</div>}
+            {p.actions.length > 0 && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
                     {p.actions.map((a, i) => (
-                        // The step waiting on the client is the card's one solid button (2026-11-25).
+                        // The step waiting on the client is the panel's gold button; Message is the mint one.
                         <button key={a.label} type="button" data-person-action={a.action} onClick={() => onAction(a.action, engagement)}
-                            style={{ ...(p.waiting && i === 0 ? solid : { ...outline, ...ON_TINT }), flex: "1 1 auto", height: 36, fontSize: 13, padding: "0 12px", whiteSpace: "nowrap" }}>{a.label}</button>
+                            style={{ ...heroBtn, height: 36, fontSize: 13, padding: "0 12px", flex: "1 1 auto", whiteSpace: "nowrap",
+                                ...(p.waiting && i === 0 ? GOLD_BTN(t) : a.action === "messages" ? MINT_BTN : { ...ON_TINT }) }}>{a.label}</button>
                     ))}
                 </div>
-            </aside>
-        </section>
+            )}
+        </aside>
+    );
+}
+
+// The four cards under "What happens now": each says one real fact and
+// opens its own tab (2026-12-04, preview's kp row).
+function CaseQuickCards({ t, data, engagement, onTab, onAction }) {
+    const now = Date.now();
+    const appts = (data.appointments.data || []).filter(a => a.scheduled_at && ["confirmed", "pending", "accepted", "scheduled"].includes(String(a.status || ""))
+        && new Date(a.scheduled_at).getTime() >= now - 36e5).sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+    const next = appts[0] || null;
+    const docs = data.docRows || [];
+    const msgs = data.messages.data || [];
+    const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
+    const paid = (data.casePayments || []).filter(p => p.status === "paid").reduce((s, p) => s + Number(p.amount || 0), 0);
+    const agreed = engagement?.status === "accepted" && engagement.fee_amount && !["hourly", "per_hearing"].includes(engagement.fee_type) ? Number(engagement.fee_amount) : 0;
+    const due = (data.casePayments || []).filter(p => PAY_DUE.has(p.status)).length;
+    const money = n => `PKR ${Number(n || 0).toLocaleString()}`;
+    const light = t.mode === "light";
+    const cards = [
+        { key: "meeting", ink: TEAL_INK, icon: "cal", label: "Next meeting", state: data.appointments.state,
+            v: next ? formatPkt(next.scheduled_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "None booked",
+            sub: next ? `${MODE_WORDS[next.mode] || "Meeting"}${next.status === "pending" ? " · waiting for the lawyer" : ""}` : engagement?.lawyer_id ? `Book one with ${engagement.lawyer_name || "your lawyer"}` : "Once you have a lawyer",
+            go: next ? "Open meeting" : "My Appointments",
+            open: () => (next ? onAction("appointment", { id: next.id || next._id }) : engagement?.lawyer_id && engagement.status === "accepted" ? onAction("book", engagement) : onAction("appointments")) },
+        { key: "documents", ink: light ? "#6F55C0" : "#B488EE", icon: "file", label: "Documents", state: data.docsState,
+            v: `${docs.length} file${docs.length === 1 ? "" : "s"}`, sub: docs.length ? "On this case" : "Nothing added yet", go: "Documents", open: () => onTab("documents") },
+        { key: "messages", ink: light ? "#2477B8" : BLUE_INK, icon: "msg", label: "Messages", state: data.messages.state,
+            v: msgs.length ? `${msgs.length} message${msgs.length === 1 ? "" : "s"}` : "No messages yet",
+            sub: lastMsg?.created_at ? `Last ${formatPkt(lastMsg.created_at, { day: "numeric", month: "short" })}` : "Ask anything about this case", go: "Messages", open: () => onTab("communication") },
+        { key: "fee", ink: t.primary, icon: "money", label: "Fee", state: data.payments.state,
+            v: agreed ? <>{money(paid)} <span style={{ fontSize: 13, fontWeight: 600, color: t.textMuted }}>of {Number(agreed).toLocaleString()}</span></> : money(paid),
+            sub: due ? `${due} fee request${due === 1 ? "" : "s"} to pay` : agreed ? "Paid so far" : "Paid on this case", bar: agreed ? Math.min(100, Math.round((paid / agreed) * 100)) : null,
+            go: "Payments", open: () => onTab("payments") },
+    ];
+    return (
+        <div data-case-quick style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12 }}>
+            {cards.map(c => (
+                <button key={c.key} type="button" data-quick={c.key} onClick={c.open} className="mb-pp"
+                    style={{ "--c": c.ink, "--pp-bg": t.card, textAlign: "left", padding: "14px 16px", borderRadius: 16, background: t.card, border: `1px solid ${t.border}`,
+                        cursor: "pointer", fontFamily: "inherit", color: t.text, display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8, color: c.ink, fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase" }}>
+                        <span className="mb-pp-ic" style={{ width: 30, height: 30, borderRadius: 9, display: "grid", placeItems: "center", background: `color-mix(in srgb, ${c.ink} 17%, transparent)` }}><Icon name={c.icon} size={16} /></span>{c.label}</span>
+                    <b style={{ fontSize: 17, marginTop: 6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.state === "loading" ? "…" : c.state === "error" ? "Couldn't check" : c.v}</b>
+                    {/* Wraps (2026-12-05): "Book one with Test …" lost the lawyer's name. */}
+                    <span data-tile-sub style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.35 }}>{c.sub}</span>
+                    {c.bar != null && <span aria-hidden="true" style={{ height: 5, borderRadius: 4, marginTop: 4, background: "color-mix(in srgb, var(--ink, #F1F5F6) 12%, transparent)", overflow: "hidden" }}>
+                        <span style={{ display: "block", height: "100%", width: `${c.bar}%`, background: c.ink }} /></span>}
+                    <span className="mb-pp-name" style={{ marginTop: "auto", paddingTop: 6, fontSize: 12.5, fontWeight: 700, color: TEAL_INK }}>{c.go} →</span>
+                </button>
+            ))}
+        </div>
     );
 }
 
@@ -575,7 +638,7 @@ function useCaseOverviewData(caseId) {
 // ─── YOUR TO-DO (Tracking v2, 2026-11-23) ────────────────────────────────────
 // Only what the client can move on this case, each with one button: fees due,
 // terms to answer, documents back from the lawyer, meeting times to choose.
-function CaseTodos({ t, caseId, sources, userId = null, onAction }) {
+function CaseTodos({ t, caseId, sources, userId = null, onAction, compact = false }) {
     const [showAll, setShowAll] = useState(false);
     // sources: { name: { data, state, reload } } for hire requests, fees, meeting times, documents.
     const get = k => sources[k] || { data: [], state: "ready", reload: () => {} };
@@ -598,25 +661,26 @@ function CaseTodos({ t, caseId, sources, userId = null, onAction }) {
     const solid = { ...outline, border: 0, background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" };
     const second = { ...outline, ...ON_TINT };   // the other to-dos: teal outline (colour roles)
     return (
-        <section aria-label="Your to-do" data-case-todos={items.length} data-todos-state={status} style={{ marginBottom: 20 }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 10 }}>
+        <section aria-label="Your to-do" data-case-todos={items.length} data-todos-state={status}
+            style={compact ? { padding: "16px 18px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}` } : { marginBottom: 20 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 10, flexWrap: compact ? "wrap" : "nowrap" }}>
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: t.text }}>Your to-do</h2>
                 {items.length > 0 && <span style={{ fontSize: 13, color: t.textMuted }}>
                     {status === "loading" ? `${items.length} found so far · Still checking…` : `${items.length} waiting on you`}</span>}
                 {status === "error" && <CheckFailed t={t} what={andList(failed)} onRetry={() => failed.forEach(k => sources[k].reload())} />}
                 {status === "loading" && !items.length && <span style={{ fontSize: 13, color: t.textMuted }}>Checking what's waiting on you…</span>}
                 {status === "ready" && !items.length && <span style={{ fontSize: 13, color: t.textMuted }}>
-                    {inHero ? "Nothing else is waiting on you — the lawyer's request is in the card above." : "Nothing is waiting on you right now."}</span>}
+                    {inHero ? "Nothing else is waiting on you — the lawyer's request is in Your lawyer above." : "Nothing is waiting on you right now. When your lawyer asks for something, it shows here with its own button."}</span>}
                 {items.length > 3 && <button type="button" data-toggle-all-todos onClick={() => setShowAll(v => !v)}
                     style={{ border: 0, background: "none", padding: 0, cursor: "pointer", color: t.primary, fontSize: 13, fontWeight: 700 }}>
                     {showAll ? "Show fewer" : `Show all ${items.length}`}
                 </button>}
             </div>
             {shown.length > 0 && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: compact ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))", gap: compact ? 10 : 14 }}>
                     {shown.map(td => (
-                        <article key={td.key} data-todo={td.action} style={{ display: "flex", flexDirection: "column", gap: 10, padding: "16px 18px", borderRadius: 16,
-                            background: t.card, border: `1px solid ${td.warn ? `${t.warn}66` : t.border}` }}>
+                        <article key={td.key} data-todo={td.action} style={{ display: "flex", flexDirection: "column", gap: compact ? 8 : 10, padding: compact ? "12px 14px" : "16px 18px", borderRadius: compact ? 12 : 16,
+                            background: compact ? "var(--surface-2, #0F2429)" : t.card, border: `1px solid ${td.warn ? `${t.warn}66` : t.border}` }}>
                             <span style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", height: 22, padding: "0 9px", borderRadius: 999, fontSize: 11.5, fontWeight: 800,
                                 background: td.warn ? `${t.warn}22` : t.cardHi, color: td.warn ? t.warn : t.textMuted }}>{td.chip}</span>
                             <div style={{ lineHeight: 1.35 }}>
@@ -661,7 +725,7 @@ function CaseUpdates({ t, caseId, groups, messagesState, missing = [], loadingAn
     return (
         <section aria-label="Updates" data-case-updates={total} style={{ borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, padding: "16px 20px", display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "baseline", marginBottom: 4 }}>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: t.text }}>Updates</h2>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: t.text }}>Latest on this case</h2>
                 <button type="button" onClick={onOpenMessages} style={{ marginLeft: "auto", background: "none", border: 0, padding: 0, cursor: "pointer", fontSize: 13, fontWeight: 700, color: t.primary }}>All messages</button>
             </div>
             {missing.length > 0 && (
@@ -716,7 +780,7 @@ function CaseUpdates({ t, caseId, groups, messagesState, missing = [], loadingAn
 
 function CaseDetails({ t, groups, onTab }) {
     return (
-        <aside aria-label="Case details" data-case-details style={{ borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, padding: "4px 20px" }}>
+        <aside aria-label="Case facts" data-case-details style={{ borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, padding: "4px 18px" }}>
             {groups.map((g, i) => (
                 <section key={g.key} data-details={g.key} style={{ padding: "14px 0", borderBottom: i === groups.length - 1 ? 0 : `1px solid ${t.border}` }}>
                     <div style={{ display: "flex", alignItems: "baseline", marginBottom: 8 }}>
@@ -784,9 +848,8 @@ const NEUTRAL_FILL = { background: "color-mix(in srgb, var(--ink, #F1F5F6) 11%, 
     border: "1px solid color-mix(in srgb, var(--ink, #F1F5F6) 16%, transparent)", color: "var(--ink, #F1F5F6)" };
 const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
 
-function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenAppointment, onAllPayments = null }) {
+function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenTab = () => {}, onOpenAppointment, onAllPayments = null }) {
     const engagements = useEngagements();
-    const [showClosed, setShowClosed] = useState(false);
     const payments = useSource(() => Promise.resolve(listPayments()).then(listOf), []);
     const proposals = useSource(() => Promise.resolve(listMeetingProposals({ status: "open", all: true })).then(listOf), []);
     // The client's actionable documents across cases, so one sent back or
@@ -817,7 +880,7 @@ function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenA
         return { c, engagement, hero, todos };
     });
     // What waits on the client comes first; otherwise the server's order (newest).
-    // Closed matters fold away under "Closed matters (n)" (2026-11-25, as the preview).
+    // Closed matters fold away under "Closed cases (n)" (2026-11-25, as the preview).
     const isClosed = r => MATTER_CLOSED.has(String(r.c.status || ""));
     const live = rows.filter(r => !isClosed(r));
     const closedRows = rows.filter(isClosed);
@@ -834,150 +897,585 @@ function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenA
         <div data-my-matters>
             <header style={{ display: "flex", alignItems: "flex-end", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
                 <div style={{ flex: "1 1 360px" }}>
-                    <h1 style={{ margin: 0, font: "800 32px/1.15 Nunito, 'Hanken Grotesk', sans-serif", letterSpacing: "-.01em", color: t.text }}>My matters</h1>
+                    <h1 style={{ margin: 0, font: "800 32px/1.15 Nunito, 'Hanken Grotesk', sans-serif", letterSpacing: "-.01em", color: t.text }}>My Cases</h1>
                     <div data-matters-summary style={{ marginTop: 4, fontSize: 14.5, color: t.textMuted }}>
-                        {casesState !== "ready" || !cases.length ? "Your matters, newest first."
+                        {casesState !== "ready" || !cases.length ? "Your cases, newest first."
                             : failed.length ? <CheckFailed t={t} what={andList(failed)} onRetry={() => failed.forEach(k => sources[k].reload())} />
                             : waiting && checking ? <><b style={{ color: t.warn }}>{waiting} thing{waiting === 1 ? "" : "s"} found so far</b> · Still checking…</>
-                            : waiting ? <><b style={{ color: t.warn }}>{waiting} thing{waiting === 1 ? "" : "s"}</b> {waiting === 1 ? "is" : "are"} waiting on you across your matters.</>
+                            : waiting ? <><b style={{ color: t.warn }}>{waiting} thing{waiting === 1 ? "" : "s"}</b> {waiting === 1 ? "is" : "are"} waiting on you across your cases.</>
                             : checking ? "Checking what's waiting on you…"
                             : "Nothing is waiting on you right now."}
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                     {onAllPayments && <button type="button" data-open-all-payments onClick={onAllPayments} style={{ ...outline, ...ON_TINT }}>All my payments</button>}
-                    <a href="/intake" style={solid}>+ Start a new matter</a>
+                    <a href="/intake" style={solid}>+ Start a new case</a>
                 </div>
             </header>
 
-            {casesState === "loading" && <div style={{ fontSize: 13.5, color: t.textMuted }}>Loading your matters…</div>}
+            {casesState === "loading" && <div style={{ fontSize: 13.5, color: t.textMuted }}>Loading your cases…</div>}
             {casesState === "error" && (
                 <div role="alert" data-matters-error style={{ padding: "16px 18px", borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: "flex", alignItems: "center", gap: 12 }}>
-                    <span style={{ flex: 1, fontSize: 13.5, color: t.text }}>Couldn't load your matters. Check your connection and try again.</span>
+                    <span style={{ flex: 1, fontSize: 13.5, color: t.text }}>Couldn't load your cases. Check your connection and try again.</span>
                     <button type="button" onClick={onRetry} style={outline}>Try again</button>
                 </div>
             )}
             {casesState === "ready" && !cases.length && !drafts.length && (
                 <div data-matters-empty style={{ padding: "36px 24px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, textAlign: "center" }}>
-                    <b style={{ display: "block", fontSize: 17, color: t.text }}>No matters yet</b>
+                    <b style={{ display: "block", fontSize: 17, color: t.text }}>No cases yet</b>
                     <div style={{ fontSize: 13.5, color: t.textMuted, margin: "6px 0 14px" }}>Describe your problem in Legal Intake. Once you confirm it, it opens here as a case.</div>
-                    <a href="/intake" style={solid}>Start a new matter</a>
+                    <a href="/intake" style={solid}>Start a new case</a>
                 </div>
             )}
+            {(cases.length > 0 || drafts.length > 0 || otherActions.length > 0) && (
+                <MattersBoard t={t} ordered={ordered} closedRows={closedRows} drafts={drafts} casesState={casesState}
+                    otherActions={otherActions} onChanged={onRetry}
+                    failed={failed} checking={checking}
+                    onOpen={onOpen} onOpenTab={onOpenTab} onOpenAppointment={onOpenAppointment} />
+            )}
+        </div>
+    );
+}
 
-            {otherActions.length > 0 && (
-                <section aria-label="Other actions" data-other-actions style={{ marginBottom: 16 }}>
-                    <h2 style={{ margin: "0 0 9px", fontSize: 16, fontWeight: 800, color: t.text }}>Other actions</h2>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-                        {otherActions.map(action => (
-                            <article key={action.key} data-other-action={action.id} style={{ padding: "15px 17px", borderRadius: 16,
-                                background: t.card, border: `1px solid ${t.warn}55`, display: "flex", alignItems: "center", gap: 14 }}>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontSize: 11.5, fontWeight: 800, color: t.warn, textTransform: "uppercase", letterSpacing: ".06em" }}>Appointment · Waiting on you</div>
-                                    <b style={{ display: "block", marginTop: 3, fontSize: 14.5, color: t.text }}>{action.title}</b>
-                                    <span style={{ display: "block", marginTop: 2, fontSize: 12.5, color: t.textMuted }}>{action.sub}</span>
-                                </div>
-                                <button type="button" onClick={() => onOpenAppointment?.(action.id)} style={solid}>{action.cta}</button>
-                            </article>
-                        ))}
+/* ─── My Cases board (2026-12-04, the approved "cases flow v2" preview) ─────
+ * One page like My Appointments: what needs the client as gold strips, a
+ * 5-stage pipeline whose cards filter the list, then one panel with search,
+ * type / lawyer / sort selects, tabs that double as counts, a Columns menu
+ * and a paged table. Drafts are rows in their own tab. Everything shown is
+ * read from data the page already has: no invented updates or dates. */
+const COLS_KEY = "aai-mycases-cols";
+const OPTIONAL_COLS = [["lawyer", "Lawyer"], ["stage", "Stage"], ["next", "Next step"], ["action", "Next action"]];
+const BOARD_CSS = `
+[data-cases-board] .mb-row{cursor:pointer}
+[data-cases-board] .mb-row:hover>td{background:color-mix(in srgb,var(--ink,#F1F5F6) 4%,transparent)}
+[data-cases-board] .mb-pp{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s,border-color .2s,background .2s}
+[data-cases-board] .mb-pp:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c) 75%,transparent)!important;background:color-mix(in srgb,var(--c) 7%,var(--pp-bg))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 18px 30px -16px color-mix(in srgb,var(--c) 70%,#000)}
+[data-cases-board] .mb-pp .mb-pp-ic{transition:transform .2s cubic-bezier(.22,1,.36,1),background .2s}
+[data-cases-board] .mb-pp:hover .mb-pp-ic{background:color-mix(in srgb,var(--c) 26%,transparent)}
+[data-cases-board] .mb-pp:hover .mb-pp-name{color:var(--c)}
+[data-cases-board] .mb-ia:not([aria-disabled="true"]):hover{background:color-mix(in srgb,var(--ink,#F1F5F6) 9%,transparent)}
+[data-cases-board] button:focus-visible,[data-cases-board] a:focus-visible,[data-cases-board] input:focus-visible,[data-cases-board] select:focus-visible{outline:2px solid var(--teal-ink,#6ADDEB);outline-offset:2px}
+`;
+const GOLD_BTN = (t) => ({ background: t.warn, color: "#2A1D00", border: 0 });
+const BLUE_INK = "#9FD0F5";
+const initialsOfName = (n) => String(n || "").replace(/^(adv\.?|advocate|mr\.?|ms\.?|mrs\.?)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "L";
+const stageInk = (t) => {
+    const light = t.mode === "light";
+    return [light ? "#6F55C0" : "#B488EE", light ? "#2477B8" : BLUE_INK, TEAL_INK, t.warn, t.primary];
+};
+
+function CaseBadge({ b }) {
+    return <span data-case-badge style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 24, padding: "0 9px", borderRadius: 7, fontSize: 12, fontWeight: 700,
+        whiteSpace: "nowrap", color: b.color, background: `color-mix(in srgb, ${b.color} 11%, transparent)`, border: `1px solid color-mix(in srgb, ${b.color} 34%, transparent)` }}>
+        <span aria-hidden="true">{b.icon}</span>{b.text}</span>;
+}
+
+const boardBtn = { height: 34, padding: "0 15px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, whiteSpace: "nowrap",
+    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none" };
+const MINT_BTN = { background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)", border: 0 };
+const lawyerOfRow = (r) => (r.engagement?.status === "accepted" ? r.engagement.lawyer_name : null);
+const openRow = (r, onOpen) => { const first = r.todos[0]; return first?.action === "engagement" ? onOpen(r.c.id, { engagement: first.id }) : onOpen(r.c.id); };
+// The button does what its words say: a document opens the case's Documents
+// tab, a fee its Payments tab, terms the request; anything else the case.
+const STRIP_TAB = { documents: "documents", pay: "payments" };
+const openTodo = (r, onOpen, onOpenTab) => {
+    const first = r.todos[0];
+    if (first && STRIP_TAB[first.action]) return onOpenTab(r.c.id, STRIP_TAB[first.action]);
+    return openRow(r, onOpen);
+};
+const stripLabel = (r) => (r.todos[0] && (STRIP_TAB[r.todos[0].action] || r.todos[0].action === "engagement") ? r.todos[0].cta : "Open case");
+const journeyOf = (r) => journeyStages({ caseInfo: r.c, engagement: r.engagement, nextHearing: r.c.nextHearingRaw ? { date: r.c.nextHearingRaw } : null, hadHearing: !!r.c.nextHearingRaw });
+// Pipeline stage 1-5 (1 = still a draft in Legal Intake).
+const stageOfRow = (r) => { const at = journeyOf(r).findIndex(st => st.state === "now"); return at === -1 ? 5 : at + 1; };
+const needsLawyer = (r) => !lawyerOfRow(r) && !r.c.lawyerAssigned && !r.engagement;
+
+function CaseJourney({ t, r }) {
+    const j = journeyOf(r);
+    const at = j.findIndex(st => st.state === "now");
+    const colour = st => (st.state === "now" ? TEAL_INK : st.state === "done" ? t.primary : "color-mix(in srgb, var(--ink, #F1F5F6) 14%, transparent)");
+    return (
+        <div title={j.map(st => st.title).join(" → ")}>
+            <div aria-hidden="true" data-matter-journey style={{ display: "grid", gridTemplateColumns: `repeat(${j.length}, 1fr)`, gap: 3, width: 118 }}>
+                {j.map((st, i) => <span key={i} data-seg={st.state} style={{ height: 6, borderRadius: 3, background: colour(st) }} />)}
+            </div>
+            <span data-matter-stage style={{ display: "block", marginTop: 5, fontSize: 12, color: t.textMuted, whiteSpace: "nowrap" }}>
+                {at === -1 ? `All ${j.length} stages done` : `Stage ${at + 1} of ${j.length} · ${j[at].title}`}</span>
+        </div>
+    );
+}
+
+const ICONS = {
+    eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
+    msg: <path d="M20.5 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 20.5 12z" />,
+    cal: <><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>,
+    file: <><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5" /></>,
+    pen: <path d="M4 20h4L19 9l-4-4L4 16z" />,
+    cols: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9.5 4.5v15M14.5 4.5v15" /></>,
+    search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+    alert: <><path d="M12 3 2.5 20h19z" /><path d="M12 10v4M12 17h.01" /></>,
+    check: <path d="m5 12 4.5 4.5L19 7" />,
+    trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
+    scale: <path d="M12 4v16M7 20h10M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z" />,
+    flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
+    home: <path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,
+    money: <><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /></>,
+    video: <><rect x="3" y="6.5" width="12.5" height="11" rx="2.5" /><path d="m15.5 10.5 5-3v9l-5-3" /></>,
+    up: <path d="M12 20V9M7 13l5-5 5 5M5 4h14" />,
+    send: <path d="M4 12 20 4l-6 16-3-7z" />,
+    dl: <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />,
+    dash: <><rect x="3.5" y="3.5" width="7" height="9" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.8" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.8" /><rect x="3.5" y="15.5" width="7" height="5" rx="1.8" /></>,
+    route: <><circle cx="6" cy="6" r="2.4" /><circle cx="6" cy="18" r="2.4" /><circle cx="6" cy="12" r=".9" /><path d="M6 8.4v7.2M11 6h9M11 12h7M11 18h5" /></>,
+    folder: <><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /><path d="M8 14h8M8 17h5" /></>,
+    chat: <><path d="M20.5 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.6A8 8 0 1 1 20.5 11.5z" /><path d="M8.5 11.5h.01M12.5 11.5h.01M16.5 11.5h.01" strokeWidth="2.6" /></>,
+    wallet: <><path d="M18 8V6a2 2 0 0 0-2-2H5.5a2 2 0 0 0 0 4h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6" /><path d="M20.5 12h-3.5a2 2 0 0 0 0 4h3.5" /></>,
+    archive: <><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" /></>,
+};
+const Icon = ({ name, size = 18 }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>{ICONS[name]}</svg>);
+
+// A bare action icon (the reference's Actions column). Faded and explained
+// when the action is not possible yet; never a dead click.
+const DANGER_INK = "var(--danger-ink, #FF8A80)";
+const iconBtnStyle = (t, off, danger = false) => ({ width: 28, height: 28, borderRadius: 7, display: "grid", placeItems: "center", border: 0, background: "transparent", padding: 0,
+    color: off ? t.textMuted : danger ? (t.mode === "light" ? "#B42318" : DANGER_INK) : t.text, opacity: off ? 0.38 : 1, cursor: off ? "not-allowed" : "pointer", textDecoration: "none" });
+function IconAction({ t, icon, label, off = false, danger = false, href = null, onClick = null, ...data }) {
+    if (href && !off) return <a href={href} aria-label={label} title={label} className="mb-ia" style={iconBtnStyle(t, false, danger)} {...data}><Icon name={icon} size={16} /></a>;
+    return <button type="button" aria-label={label} title={label} className="mb-ia" aria-disabled={off || undefined}
+        onClick={off ? undefined : onClick} style={iconBtnStyle(t, off, danger)} {...data}><Icon name={icon} size={16} /></button>;
+}
+
+// Delete is offered only where the server would allow it: the client's own
+// case with no lawyer, no hire request and nothing waiting. The server still
+// checks everything linked (meetings, fees, documents) and says what blocks it.
+const deleteBlock = (r, closed) => (closed ? "A closed case is a record and can't be deleted"
+    : (lawyerOfRow(r) || r.c.lawyerAssigned) ? "A lawyer is working on this case, so it can't be deleted"
+    : r.engagement ? "This case has a hire request, so it can't be deleted" : null);
+
+function CaseTableRow({ t, r, cols, failed, checking, onOpen, onOpenTab, onEdit, onDelete }) {
+    const { c, todos } = r;
+    const lawyer = lawyerOfRow(r);
+    const closed = MATTER_CLOSED.has(String(c.status || ""));
+    const first = todos[0] || null;
+    const td = { padding: "10px 12px", borderBottom: `1px solid ${t.border}`, verticalAlign: "middle" };
+    const hasLawyer = !!(lawyer || c.lawyerAssigned);
+    const next = closed ? { label: "Open case", style: TEAL_SOLID, go: () => onOpen(c.id) }
+        : first ? { label: stripLabel(r), style: GOLD_BTN(t), go: () => openTodo(r, onOpen, onOpenTab) }
+        : needsLawyer(r) ? { label: "Find a lawyer", style: MINT_BTN, href: "/lawyers" }
+        : { label: "Open case", style: TEAL_SOLID, go: () => onOpen(c.id) };
+    return (
+        <tr data-matter={c.id} data-waiting={todos.length} className="mb-row"
+            onClick={e => { if (!e.target.closest("a,button,input,select,label")) openRow(r, onOpen); }}
+            style={{ opacity: closed ? 0.75 : 1, boxShadow: todos.length ? `inset 4px 0 0 ${t.warn}` : "none" }}>
+            <td style={{ ...td, maxWidth: 340 }}>
+                {/* Up to two lines (2026-12-05): kept on one, the title's width plus
+                    the other columns pushed the row's last buttons off a 1280px screen. */}
+                <b data-matter-title title={fullMatterTitle(c.title)} dir="auto" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, maxWidth: 280, fontSize: 14, lineHeight: 1.35, color: t.text, overflow: "hidden" }}>{shortMatterTitle(c.title, 60)}</b>
+                <span style={{ fontSize: 12, color: INK.meta }}>{titleCase(c.type) || "Case"}
+                    {c.caseNumber && <> · <span data-matter-number style={{ color: TEAL_INK, fontSize: 12 }}>{c.caseNumber}</span></>}</span>
+            </td>
+            {cols.lawyer && <td style={{ ...td, fontSize: 13, whiteSpace: "nowrap" }}>
+                <span data-matter-lawyer style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: hasLawyer ? 700 : 400, color: hasLawyer ? INK.title : INK.meta }}>
+                    {hasLawyer && <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: "50%", display: "grid", placeItems: "center",
+                        fontSize: 10.5, fontWeight: 800, background: `color-mix(in srgb, ${t.primary} 18%, transparent)`, color: t.primary }}>{initialsOfName(lawyer || "Lawyer")}</span>}
+                    {lawyer || (c.lawyerAssigned ? "Lawyer assigned" : "No lawyer yet")}</span></td>}
+            {cols.stage && <td style={td}>{closed ? <span style={{ fontSize: 12, color: t.textMuted }}>Closed</span> : <CaseJourney t={t} r={r} />}</td>}
+            {cols.next && <td data-matter-side style={{ ...td, fontSize: 12.5, minWidth: 170, maxWidth: 240 }}>
+                {/* Text only (2026-12-04): the status chip said the same thing as the sentence. */}
+                {first ? <>
+                    {/* The gold edge and button show it; a screen reader hears it. */}
+                    <span style={SR_ONLY}>Needs you: </span>
+                    {/* Wraps (2026-12-05): one unbroken line widened the column past the screen and cut "Rs. 850,0…". */}
+                    <b data-matter-next-title style={{ display: "block", color: t.text, lineHeight: 1.35 }}>{first.title}</b>
+                    {(first.sub || (first.chip && first.chip !== "Waiting on you")) && <span data-matter-next-sub style={{ display: "block", color: t.textMuted, fontSize: 12 }}>
+                        {[first.sub, first.chip && first.chip !== "Waiting on you" ? first.chip : null].filter(Boolean).join(" · ")}</span>}
+                    <span data-matter-headline style={SR_ONLY}>{r.hero.headline}</span>
+                </> : failed.length && !closed ? <span data-matter-headline style={{ display: "block", color: INK.meta, lineHeight: 1.4 }}>Couldn't check what is waiting on this case</span>
+                : checking && !closed ? <span data-matter-headline style={{ display: "block", color: INK.meta, lineHeight: 1.4 }}>Checking…</span>
+                : <span data-matter-headline style={{ display: "block", color: r.hero.tone === "muted" ? t.textMuted : t.text, lineHeight: 1.4 }}>{r.hero.headline}</span>}
+            </td>}
+            {cols.action && <td style={{ ...td, whiteSpace: "nowrap" }}>
+                {next.href ? <a href={next.href} data-next-action={c.id} data-find-lawyer={c.id} style={{ ...boardBtn, ...next.style }}>{next.label}</a>
+                    : <button type="button" data-next-action={c.id} onClick={next.go} style={{ ...boardBtn, ...next.style }}>{next.label}</button>}
+            </td>}
+            <td style={{ ...td, whiteSpace: "nowrap" }}>
+                <div style={{ display: "flex", gap: 2 }}>
+                    <IconAction t={t} icon="eye" label="Open case" onClick={() => openRow(r, onOpen)} data-open-matter={c.id} />
+                    <IconAction t={t} icon="msg" label={hasLawyer ? `Message ${lawyer || "your lawyer"}` : "No lawyer yet to message"} off={!hasLawyer || closed}
+                        onClick={() => onOpenTab(c.id, "messages")} data-case-message={c.id} />
+                    <IconAction t={t} icon="cal" label={r.engagement?.lawyer_id && !closed ? `Book a meeting with ${lawyer || "your lawyer"}` : "Book a meeting after choosing a lawyer"}
+                        off={!r.engagement?.lawyer_id || closed} data-case-book={c.id}
+                        href={r.engagement?.lawyer_id ? lawyerHref({ lawyer_id: r.engagement.lawyer_id, lawyer_name: r.engagement.lawyer_name }, "book") : null} />
+                    <IconAction t={t} icon="file" label="Case documents" onClick={() => onOpenTab(c.id, "documents")} data-case-docs={c.id} />
+                    <IconAction t={t} icon="pen" label={closed ? "A closed case can't be edited" : "Edit name and type"} off={closed}
+                        onClick={() => onEdit(r)} data-case-edit={c.id} />
+                    <IconAction t={t} icon="trash" danger label={deleteBlock(r, closed) || "Delete case"} off={!!deleteBlock(r, closed)}
+                        onClick={() => onDelete({ id: c.id, title: c.title, draft: false })} data-case-delete={c.id} />
+                </div>
+            </td>
+        </tr>
+    );
+}
+
+function DraftTableRow({ t, d, cols, onDelete }) {
+    const td = { padding: "10px 12px", borderBottom: `1px solid ${t.border}`, verticalAlign: "middle" };
+    const violet = stageInk(t)[0];
+    return (
+        <tr data-draft-matter={d.id}>
+            <td style={{ ...td, maxWidth: 340 }}>
+                <b title={fullMatterTitle(d.title)} dir="auto" style={{ display: "block", fontSize: 14, color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortMatterTitle(d.title, 60)}</b>
+                <span style={{ fontSize: 12, color: INK.meta }}>{[titleCase(d.type), "draft"].filter(Boolean).join(" · ")}</span>
+            </td>
+            {cols.lawyer && <td style={{ ...td, color: INK.meta }}>—</td>}
+            {cols.stage && <td style={td}>
+                <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3, width: 118 }}>
+                    {[0, 1, 2, 3, 4].map(i => <span key={i} style={{ height: 6, borderRadius: 3, background: i === 0 ? violet : "color-mix(in srgb, var(--ink, #F1F5F6) 14%, transparent)" }} />)}
+                </div>
+                <span style={{ display: "block", marginTop: 5, fontSize: 12, color: t.textMuted }}>Stage 1 of 5 · Describing</span></td>}
+            {cols.next && <td style={{ ...td, fontSize: 12.5 }}>
+                <span style={{ display: "block", color: t.textMuted, lineHeight: 1.4 }}><b style={{ color: t.text }}>Not submitted yet.</b> Confirm it in Legal Intake to open it as a case</span></td>}
+            {cols.action && <td style={td}><a href="/intake" data-continue-intake style={{ ...boardBtn, ...MINT_BTN }}>Continue intake</a></td>}
+            <td style={td}><div style={{ display: "flex", gap: 2 }}>
+                <IconAction t={t} icon="pen" label="Edit draft in Legal Intake" href="/intake" data-edit-draft={d.id} />
+                <IconAction t={t} icon="trash" danger label="Delete draft" onClick={() => onDelete({ id: d.id, title: d.title, draft: true })} data-case-delete={d.id} />
+            </div></td>
+        </tr>
+    );
+}
+
+function readCols() {
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(COLS_KEY) || "null");
+        if (saved && typeof saved === "object") return Object.fromEntries(OPTIONAL_COLS.map(([k]) => [k, saved[k] !== false]));
+    } catch { /* private mode or bad JSON */ }
+    return Object.fromEntries(OPTIONAL_COLS.map(([k]) => [k, true]));
+}
+
+function ColumnsMenu({ t, cols, setCols }) {
+    const [open, setOpen] = useState(false);
+    const box = useRef(null);
+    useEffect(() => {
+        if (!open) return undefined;
+        const away = e => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+        const esc = e => { if (e.key === "Escape") setOpen(false); };
+        document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+        return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+    }, [open]);
+    const tick = (on, locked) => (
+        <span aria-hidden="true" style={{ width: 18, height: 18, borderRadius: 5, display: "grid", placeItems: "center", flex: "none",
+            ...(on ? { background: locked ? "color-mix(in srgb, var(--ink, #F1F5F6) 30%, transparent)" : t.primary, color: "#04212A" } : { border: `1.5px solid ${t.border}` }) }}>
+            {on && <Icon name="check" size={13} />}</span>);
+    // Compact list (2026-12-04): short rows, the always-shown columns greyed,
+    // and ONE button at the bottom.
+    const item = { display: "flex", alignItems: "center", gap: 10, height: 34, padding: "0 10px", borderRadius: 8, fontSize: 13.5, fontWeight: 600, color: t.text, cursor: "pointer", whiteSpace: "nowrap" };
+    const anyOn = OPTIONAL_COLS.some(([k]) => cols[k]);
+    return (
+        <div ref={box} style={{ position: "relative", alignSelf: "center" }}>
+            <button type="button" data-cols-toggle aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(v => !v)}
+                style={{ ...boardBtn, height: 30, padding: "0 10px", gap: 6, fontSize: 12.5, borderRadius: 9, ...NEUTRAL_FILL }}><Icon name="cols" size={14} />Columns<span aria-hidden="true" style={{ opacity: .7 }}>▾</span></button>
+            {open && (
+                <div data-cols-menu role="group" aria-label="Show columns" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, minWidth: 150, padding: 6,
+                    borderRadius: 12, background: t.card, border: `1px solid ${t.border}`, boxShadow: "0 18px 40px -14px rgba(0,0,0,.55)" }}>
+                    <div style={{ ...item, cursor: "default", color: t.textMuted }}>{tick(true, true)}Case</div>
+                    {OPTIONAL_COLS.map(([k, label]) => (
+                        <label key={k} style={item}>
+                            <input type="checkbox" data-col={k} checked={cols[k]} onChange={e => setCols({ ...cols, [k]: e.target.checked })} style={SR_ONLY} />
+                            {tick(cols[k], false)}{label}</label>
+                    ))}
+                    <div style={{ ...item, cursor: "default", color: t.textMuted }}>{tick(true, true)}Actions</div>
+                    <div style={{ padding: "6px 0 0", borderTop: `1px solid ${t.border}`, marginTop: 4 }}>
+                        <button type="button" data-cols={anyOn ? "none" : "all"} onClick={() => setCols(Object.fromEntries(OPTIONAL_COLS.map(([k]) => [k, !anyOn])))}
+                            style={{ ...boardBtn, ...NEUTRAL_FILL, width: "100%", height: 32, justifyContent: "flex-start", padding: "0 10px", borderRadius: 8, fontSize: 13 }}>
+                            {anyOn ? "Deselect all" : "Select all"}
+                        </button>
                     </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+const CASE_TYPES = ["civil", "criminal", "family", "constitutional"];
+
+function BoardDialog({ t, title, label, children, onClose }) {
+    useEffect(() => {
+        const esc = e => { if (e.key === "Escape") onClose(); };
+        document.addEventListener("keydown", esc);
+        return () => document.removeEventListener("keydown", esc);
+    }, [onClose]);
+    return (
+        <div role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
+            style={{ position: "fixed", inset: 0, zIndex: 80, display: "grid", placeItems: "center", background: "rgba(4,16,20,.55)" }}>
+            <div role="dialog" aria-modal="true" aria-label={label} data-case-dialog
+                style={{ width: 440, maxWidth: "calc(100vw - 32px)", padding: 22, borderRadius: 18, background: t.card, border: `1px solid ${t.border}`,
+                    boxShadow: "0 30px 60px -20px rgba(0,0,0,.6)", color: t.text }}>
+                <b style={{ display: "block", fontSize: 18, marginBottom: 12 }}>{title}</b>
+                {children}
+            </div>
+        </div>
+    );
+}
+
+function EditCaseDialog({ t, r, onClose, onSaved }) {
+    const [title, setTitle] = useState(fullMatterTitle(r.c.title) || "");
+    const [type, setType] = useState(String(r.c.type || "civil"));
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const hasLawyer = !!(lawyerOfRow(r) || r.c.lawyerAssigned);
+    const field = { width: "100%", height: 40, borderRadius: 10, padding: "0 12px", fontFamily: "inherit", fontSize: 14, color: t.text,
+        background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}`, outline: "none", boxSizing: "border-box" };
+    const save = async () => {
+        const name = title.trim();
+        if (!name) { setErr("Give the case a name."); return; }
+        const updates = { title: name, ...(hasLawyer || type === String(r.c.type || "") ? {} : { case_type: type }) };
+        setBusy(true); setErr("");
+        const { error } = await apiUpdateCase(r.c.id, updates);
+        setBusy(false);
+        if (error) { setErr(error.message || "Couldn't save. Try again."); return; }
+        onSaved();
+    };
+    return (
+        <BoardDialog t={t} title="Edit case" label="Edit case" onClose={onClose}>
+            <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: t.textMuted, marginBottom: 6 }}>Case name
+                <input data-edit-title value={title} maxLength={200} onChange={e => setTitle(e.target.value)} dir="auto" style={{ ...field, marginTop: 6 }} /></label>
+            <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: t.textMuted, margin: "12px 0 6px" }}>Case type
+                <select data-edit-type value={type} disabled={hasLawyer} onChange={e => setType(e.target.value)} style={{ ...field, marginTop: 6, opacity: hasLawyer ? .6 : 1 }}>
+                    {CASE_TYPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}
+                </select></label>
+            {hasLawyer && <div style={{ fontSize: 12.5, color: t.textMuted }}>Your lawyer is working on this case, so only they can change its type.</div>}
+            {err && <div role="alert" data-edit-error style={{ marginTop: 10, fontSize: 13, color: t.warn }}>{err}</div>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
+                <button type="button" onClick={onClose} style={{ ...boardBtn, height: 38, ...NEUTRAL_FILL }}>Cancel</button>
+                <button type="button" data-edit-save disabled={busy} onClick={save} style={{ ...boardBtn, height: 38, ...MINT_BTN, opacity: busy ? .7 : 1 }}>{busy ? "Saving…" : "Save"}</button>
+            </div>
+        </BoardDialog>
+    );
+}
+
+function DeleteCaseDialog({ t, item, onClose, onDeleted }) {
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const go = async () => {
+        setBusy(true); setErr("");
+        const { error } = await apiDeleteCase(item.id);
+        setBusy(false);
+        if (error) { setErr(error.message || "Couldn't delete. Try again."); return; }
+        onDeleted();
+    };
+    const red = t.mode === "light" ? "#B42318" : "#E5534B";
+    return (
+        <BoardDialog t={t} title={item.draft ? "Delete this draft?" : "Delete this case?"} label="Delete case" onClose={onClose}>
+            <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+                <b dir="auto" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortMatterTitle(item.title, 70)}</b>
+                <span style={{ color: t.textMuted }}>It will be removed from My Cases for good. This can't be undone.</span>
+            </div>
+            {err && <div role="alert" data-delete-error style={{ marginTop: 10, fontSize: 13, color: t.warn }}>{err}</div>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
+                <button type="button" onClick={onClose} style={{ ...boardBtn, height: 38, ...NEUTRAL_FILL }}>Keep it</button>
+                <button type="button" data-delete-confirm disabled={busy} onClick={go} style={{ ...boardBtn, height: 38, background: red, color: "#fff", border: 0, opacity: busy ? .7 : 1 }}>{busy ? "Deleting…" : "Delete"}</button>
+            </div>
+        </BoardDialog>
+    );
+}
+
+function MattersBoard({ t, ordered, closedRows, drafts, casesState, otherActions, failed, checking, onOpen, onOpenTab, onOpenAppointment, onChanged = () => {} }) {
+    const [editing, setEditing] = useState(null);
+    const [deleting, setDeleting] = useState(null);
+    const [filter, setFilter] = useState("all");
+    const [stage, setStage] = useState(null);
+    const [query, setQuery] = useState("");
+    const [fType, setFType] = useState("all");
+    const [fLawyer, setFLawyer] = useState("all");
+    const [sort, setSort] = useState("needs");
+    const [perPage, setPerPage] = useState(10);
+    const [page, setPage] = useState(1);
+    const [cols, setColsState] = useState(readCols);
+    const setCols = (next) => { setColsState(next); try { window.localStorage.setItem(COLS_KEY, JSON.stringify(next)); } catch { /* private mode */ } };
+    const q = query.trim().toLowerCase();
+
+    const all = [...ordered, ...closedRows];
+    const types = [...new Set([...all.map(r => r.c.type), ...drafts.map(d => d.type)].filter(Boolean).map(String))].sort();
+    const lawyers = [...new Set(all.map(lawyerOfRow).filter(Boolean))].sort();
+    const matchRow = (r) => (!q || [r.c.title, r.c.caseNumber, lawyerOfRow(r), r.c.type].filter(Boolean).some(v => String(v).toLowerCase().includes(q)))
+        && (fType === "all" || String(r.c.type || "") === fType) && (fLawyer === "all" || lawyerOfRow(r) === fLawyer)
+        && (stage == null || (stage === "closed" ? MATTER_CLOSED.has(String(r.c.status || "")) : stage !== 1 && stageOfRow(r) === stage));
+    const matchDraft = (d) => (!q || String(d.title || "").toLowerCase().includes(q)) && (fType === "all" || String(d.type || "") === fType)
+        && fLawyer === "all" && (stage == null || stage === 1);
+
+    const needs = ordered.filter(r => r.todos.length);
+    const progress = ordered.filter(r => !r.todos.length);
+    const counts = { all: ordered.length + drafts.length, needs: needs.length + otherActions.length, progress: progress.length, drafts: drafts.length, closed: closedRows.length };
+    const tabRows = filter === "needs" ? needs : filter === "progress" ? progress : filter === "closed" ? closedRows : filter === "drafts" ? [] : ordered;
+    const sorter = sort === "title" ? (x, y) => String(x.title).localeCompare(String(y.title))
+        : sort === "stage" ? (x, y) => y.stage - x.stage : null;
+    const listed = [
+        ...tabRows.filter(matchRow).map(r => ({ kind: "case", key: r.c.id, r, title: r.c.title, stage: stageOfRow(r) })),
+        ...((filter === "all" || filter === "drafts") ? drafts.filter(matchDraft).map(d => ({ kind: "draft", key: `d-${d.id}`, d, title: d.title, stage: 1 })) : []),
+    ];
+    if (sorter) listed.sort(sorter);
+    const pages = Math.max(1, Math.ceil(listed.length / perPage));
+    const pg = Math.min(page, pages);
+    const shown = listed.slice((pg - 1) * perPage, pg * perPage);
+    const filtering = !!(q || fType !== "all" || fLawyer !== "all" || stage != null);
+    const clearFilters = () => { setQuery(""); setFType("all"); setFLawyer("all"); setStage(null); setPage(1); };
+    const pickTab = (id) => { setFilter(id); setStage(null); setPage(1); };
+    const pickStage = (s) => { setStage(cur => (cur === s ? null : s)); setFilter(s === "closed" ? "closed" : s === 1 ? "drafts" : "all"); setPage(1); };
+
+    const stageCounts = [drafts.length, ...[2, 3, 4, 5].map(s => ordered.filter(r => stageOfRow(r) === s).length)];
+    const PIPE = [["Describing", "Drafts in Legal Intake"], ["Choosing a lawyer", "Find one in Lawyers"], ["Case filed", "Lawyer working"], ["Hearings", "In court"], ["Decision", "Judgment given"]];
+    const inks = stageInk(t);
+    const PIPE_ICONS = ["pen", "search", "file", "scale", "flag"];
+    const card = { background: t.card, border: `1px solid ${t.border}`, borderRadius: 16 };
+    const goldCard = { ...card, border: `1px solid color-mix(in srgb, ${t.warn} 45%, transparent)`, boxShadow: `inset 4px 0 0 ${t.warn}` };
+    const flabel = { display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5, fontWeight: 700, color: t.textMuted };
+    const field = { height: 38, borderRadius: 10, fontFamily: "inherit", fontSize: 13, color: t.text, background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}`, outline: "none" };
+    const th = { textAlign: "left", padding: "10px 12px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: t.textMuted,
+        borderBottom: `1px solid ${t.border}`, background: "var(--surface-2, #0F2429)", whiteSpace: "nowrap" };
+    const strips = needs.slice(0, 3);
+    const tabs = [["all", "All"], ["needs", "Needs you"], ["progress", "In progress"], ["drafts", "Drafts"], ["closed", "Closed"]];
+
+    return (
+        <div data-cases-board style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <style>{BOARD_CSS}</style>
+            {(strips.length > 0 || otherActions.length > 0) && (
+                <section aria-label="Needs you" data-needs-you style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {strips.map(r => (
+                        <div key={r.c.id} data-needs-strip={r.c.id} style={{ ...goldCard, display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 16, alignItems: "center", padding: "13px 16px" }}>
+                            <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center",
+                                background: `color-mix(in srgb, ${t.warn} 14%, transparent)`, color: t.warn }}><Icon name="alert" /></span>
+                            <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".08em", color: t.warn }}>NEEDS YOU{r.todos.length > 1 ? ` · ${r.todos.length}` : ""}</div>
+                                <b style={{ display: "block", fontSize: 15, color: t.text, marginTop: 2 }}>{r.todos[0].title}</b>
+                                <span style={{ display: "block", fontSize: 12.5, color: t.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                    {[shortMatterTitle(r.c.title, 50), lawyerOfRow(r), r.todos[0].sub].filter(Boolean).join(" · ")}</span>
+                            </div>
+                            <button type="button" data-needs-open={r.c.id} onClick={() => openTodo(r, onOpen, onOpenTab)} style={{ ...boardBtn, height: 38, ...GOLD_BTN(t) }}>{stripLabel(r)} →</button>
+                        </div>
+                    ))}
+                    {otherActions.length > 0 && (
+                        <div aria-label="Other actions" data-other-actions style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                            {otherActions.map(action => (
+                                <article key={action.key} data-other-action={action.id} style={{ ...goldCard, padding: "13px 16px", display: "flex", alignItems: "center", gap: 14 }}>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontSize: 11, fontWeight: 800, color: t.warn, letterSpacing: ".08em" }}>APPOINTMENT · NEEDS YOU</div>
+                                        <b style={{ display: "block", marginTop: 2, fontSize: 14.5, color: t.text }}>{action.title}</b>
+                                        <span style={{ display: "block", fontSize: 12.5, color: t.textMuted }}>{action.sub}</span>
+                                    </div>
+                                    <button type="button" onClick={() => onOpenAppointment?.(action.id)} style={{ ...boardBtn, height: 38, ...GOLD_BTN(t) }}>{action.cta}</button>
+                                </article>
+                            ))}
+                        </div>
+                    )}
                 </section>
             )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {[...ordered, ...(showClosed ? closedRows : [])].map(({ c, engagement, hero, todos }, idx) => {
-                    const first = todos[0] || null;
-                    const lawyer = engagement?.status === "accepted" ? engagement.lawyer_name : null;
+            <div data-case-pipeline style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 12 }}>
+                {[...PIPE.map(([name, hint], i) => ({ key: i + 1, num: i + 1, name, hint, ink: inks[i], icon: PIPE_ICONS[i], count: stageCounts[i] })),
+                    { key: "closed", num: null, name: "Closed", hint: "Finished or withdrawn", ink: t.mode === "light" ? "#5B6B73" : "#A3B5BD", icon: "archive", count: closedRows.length },
+                ].map(p => {
+                    const on = stage === p.key;
                     return (
-                        <article key={c.id} data-matter={c.id} data-waiting={todos.length}
-                            style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 240px", borderRadius: 20, background: t.card, overflow: "hidden",
-                                border: `1px solid ${todos.length ? `${t.warn}55` : t.border}` }}>
-                            <div style={{ padding: "18px 22px", display: "flex", flexDirection: "column", gap: 9, minWidth: 0 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: INK.meta }}>
-                                    <b data-matter-title title={fullMatterTitle(c.title)} style={{ color: INK.title, fontSize: 14, minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortMatterTitle(c.title, 60)}</b>
-                                    {c.type && <><span aria-hidden="true">·</span><span>{c.type.charAt(0).toUpperCase() + c.type.slice(1)}</span></>}
-                                    {c.caseNumber && <><span aria-hidden="true">·</span><span data-matter-number style={{ color: TEAL_INK }}>{c.caseNumber}</span></>}
-                                </div>
-                                <h2 data-matter-headline style={{ margin: 0, font: "800 22px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: hero.tone === "muted" ? t.textMuted : t.text }}>{hero.headline}</h2>
-                                <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: INK.stage }}>
-                                    {(() => {
-                                        // Every card reads the same way: the case's five-stage
-                                        // journey from real facts (2026-11-25). A lawyer's
-                                        // milestones ("1 of 1 steps done") counted something
-                                        // else on some cards only; they stay on the Timeline.
-                                        const j = journeyStages({ caseInfo: c, engagement, nextHearing: c.nextHearingRaw ? { date: c.nextHearingRaw } : null, hadHearing: !!c.nextHearingRaw });
-                                        const now = j.findIndex(st => st.state === "now");
-                                        return (<>
-                                            <span aria-hidden="true" data-matter-journey style={{ display: "grid", gridTemplateColumns: `repeat(${j.length}, minmax(0, 1fr))`, gap: 4, width: 280 }}>
-                                                {j.map((st, i) => (
-                                                    <span key={i} data-seg={st.state} style={{ height: 6, borderRadius: 3, background: st.state === "now" ? TEAL_INK : st.state === "done" ? t.primary : t.border }} />
-                                                ))}
-                                            </span>
-                                            <span data-matter-stage>{now === -1 ? `All ${j.length} stages done` : `Stage ${now + 1} of ${j.length} · ${j[now].title}`}</span>
-                                        </>);
-                                    })()}
-                                    <span data-matter-lawyer style={{ marginLeft: "auto", color: lawyer || c.lawyerAssigned ? INK.title : INK.meta }}>{lawyer || (c.lawyerAssigned ? "Lawyer assigned" : "No lawyer yet")}</span>
-                                </div>
-                            </div>
-                            {/* The same theme tint as the case page's status panel
-                                (decided 2026-11-23: cardHi clashed across themes). */}
-                            <div data-matter-side style={{ padding: 18, borderLeft: `1px solid ${t.border}`, background: "var(--brand-soft, rgba(62,224,161,.13))", display: "flex", flexDirection: "column", justifyContent: "center", gap: 8 }}>
-                                <div data-matter-side-label style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: first ? t.warn : failed.length ? INK.meta : INK.label }}>
-                                    {first ? `Waiting on you${todos.length > 1 ? ` · ${todos.length}` : ""}`
-                                        : failed.length ? "Couldn't check" : checking ? "Checking…" : "Nothing waiting on you"}
-                                </div>
-                                {first && <b style={{ fontSize: 14.5, color: t.text, lineHeight: 1.3 }}>{first.title}</b>}
-                                {first && (first.sub || first.chip) && (
-                                    <span data-matter-next-sub style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.35, marginTop: -4 }}>
-                                        {[first.sub, first.chip && first.chip !== "Waiting on you" ? first.chip : null].filter(Boolean).join(" · ")}
-                                    </span>
-                                )}
-                                <button type="button" data-open-matter={c.id}
-                                    onClick={() => (first?.action === "engagement" ? onOpen(c.id, { engagement: first.id }) : onOpen(c.id))}
-                                    /* ONE solid button on the page (as the preview): the top
-                                       card, and only when something waits on it. The rest
-                                       are outlined, so the eye lands on the most urgent. */
-                                    style={first && idx === 0 ? solid : { ...outline, ...TEAL_SOLID }}>{first?.action === "engagement" ? first.cta : "Open case"}</button>
-                            </div>
-                        </article>
+                        <button key={p.key} type="button" data-pipe-stage={p.key} aria-pressed={on} onClick={() => pickStage(p.key)} className="mb-pp"
+                            style={{ ...card, "--c": p.ink, "--pp-bg": t.card, position: "relative", overflow: "hidden", textAlign: "left", padding: "14px 14px 16px", cursor: "pointer",
+                                fontFamily: "inherit", color: t.text, border: `1px ${p.num == null ? "dashed" : "solid"} color-mix(in srgb, ${p.ink} 38%, transparent)`,
+                                ...(on ? { border: `1.5px solid ${p.ink}`, background: `color-mix(in srgb, ${p.ink} 10%, ${t.card})` } : {}) }}>
+                            <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                <span aria-hidden="true" className="mb-pp-ic" style={{ width: 38, height: 38, borderRadius: 11, flex: "none", display: "grid", placeItems: "center",
+                                    color: p.ink, background: `color-mix(in srgb, ${p.ink} 17%, transparent)` }}><Icon name={p.icon} size={18} /></span>
+                                <b data-pipe-count style={{ marginLeft: "auto", fontSize: 26, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.count}</b>
+                            </span>
+                            <span className="mb-pp-name" style={{ display: "block", marginTop: 12, fontSize: 13.5, fontWeight: 700, lineHeight: 1.3, transition: "color .2s" }}>
+                                {p.num != null && <span style={{ color: p.ink, marginRight: 5 }}>{p.num}.</span>}{p.name}</span>
+                            <span style={{ display: "block", fontSize: 12, color: t.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.hint}</span>
+                        </button>
                     );
                 })}
             </div>
-            {casesState === "ready" && drafts.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 14 }}>
-                    {drafts.map(d => (
-                        <article key={d.id} data-draft-matter={d.id}
-                            style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 240px", borderRadius: 20, background: t.card, overflow: "hidden", border: `1px solid ${t.border}` }}>
-                            <div style={{ padding: "18px 22px", display: "flex", flexDirection: "column", gap: 9, minWidth: 0 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: t.textMuted }}>
-                                    <b title={fullMatterTitle(d.title)} style={{ color: t.text, fontSize: 14, minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortMatterTitle(d.title, 60)}</b>
-                                    <span aria-hidden="true">·</span><span>{[d.type && d.type.charAt(0).toUpperCase() + d.type.slice(1), "draft"].filter(Boolean).join(" · ")}</span>
-                                </div>
-                                <h2 style={{ margin: 0, font: "800 22px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: t.textMuted }}>Not submitted yet</h2>
-                                <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 12.5, color: t.textMuted }}>
-                                    <span aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 4, width: 280 }}>
-                                        {[0, 1, 2, 3, 4].map(i => <span key={i} style={{ height: 6, borderRadius: 3, background: t.border }} />)}
-                                    </span>
-                                    <span>Confirm it in Legal Intake to open it as a case</span>
-                                </div>
-                            </div>
-                            <div data-matter-side style={{ padding: 18, borderLeft: `1px solid ${t.border}`, background: "var(--brand-soft, rgba(62,224,161,.13))", display: "flex", flexDirection: "column", justifyContent: "center", gap: 8 }}>
-                                <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted }}>Next step</div>
-                                <b style={{ fontSize: 14.5, color: t.text, lineHeight: 1.3 }}>Finish describing your problem</b>
-                                <a href="/intake" data-continue-intake style={{ ...outline, ...ON_TINT }}>Continue intake</a>
-                            </div>
-                        </article>
-                    ))}
+
+            {/* FILTERS: their own card, each field labelled (2026-12-04, reference ref-02). */}
+            <section aria-label="Find a case" data-case-filters style={{ ...card, padding: "16px 18px 14px", marginBottom: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) repeat(3, minmax(150px, 200px))", gap: 12, alignItems: "end" }}>
+                    <label style={flabel}>Search
+                        <span style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                            <span style={{ position: "absolute", left: 12, color: INK.meta, display: "flex" }}><Icon name="search" size={15} /></span>
+                            <input data-case-search type="search" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} placeholder="Title, case no. or lawyer"
+                                style={{ ...field, width: "100%", boxSizing: "border-box", padding: "0 12px 0 34px" }} />
+                        </span></label>
+                    <label style={flabel}>Case type
+                        <select data-case-type value={fType} onChange={e => { setFType(e.target.value); setPage(1); }} style={{ ...field, padding: "0 10px" }}>
+                            <option value="all">All types</option>
+                            {types.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}
+                        </select></label>
+                    <label style={flabel}>Lawyer
+                        <select data-case-lawyer value={fLawyer} onChange={e => { setFLawyer(e.target.value); setPage(1); }} style={{ ...field, padding: "0 10px" }}>
+                            <option value="all">All lawyers</option>
+                            {lawyers.map(x => <option key={x} value={x}>{x}</option>)}
+                        </select></label>
+                    <label style={flabel}>Sort by
+                        <select data-case-sort value={sort} onChange={e => setSort(e.target.value)} style={{ ...field, padding: "0 10px" }}>
+                            <option value="needs">Needs you first</option>
+                            <option value="stage">Furthest stage</option>
+                            <option value="title">Title A–Z</option>
+                        </select></label>
                 </div>
-            )}
-            {casesState === "ready" && (cases.length > 0 || drafts.length > 0) && (
-                <button type="button" data-closed-matters aria-expanded={showClosed} disabled={!closedRows.length}
-                    onClick={() => setShowClosed(v => !v)}
-                    style={{ marginTop: 16, border: 0, background: "none", padding: 0, cursor: closedRows.length ? "pointer" : "default",
-                        fontSize: 13.5, fontWeight: 700, color: t.textMuted, fontFamily: "inherit", opacity: closedRows.length ? 1 : 0.7 }}>
-                    {showClosed ? "Hide closed matters" : `${closedRows.length ? "\u25B8 " : ""}Closed matters (${closedRows.length})`}
-                </button>
-            )}
+                <div style={{ ...flabel, marginTop: 14 }}>Show</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+                <div role="tablist" aria-label="Filter cases" style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: 1 }}>
+                    {tabs.map(([id, label]) => {
+                        const on = filter === id;
+                        return (
+                            <button key={id} type="button" role="tab" aria-selected={on} data-case-filter={id} onClick={() => pickTab(id)}
+                                style={{ height: 34, padding: "0 12px 0 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
+                                    display: "flex", alignItems: "center", gap: 7, ...(on ? { ...MINT_BTN, border: 0 } : { ...NEUTRAL_FILL, color: t.text }) }}>
+                                {label}<span style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 999, display: "grid", placeItems: "center", fontSize: 11.5,
+                                    ...(id === "needs" && counts.needs ? { background: t.warn, color: "#2A1D00" }
+                                        : on ? { background: "rgba(4,33,42,.18)" } : { background: "color-mix(in srgb, var(--ink, #F1F5F6) 11%, transparent)" }) }}>{counts[id]}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <ColumnsMenu t={t} cols={cols} setCols={setCols} />
+                </div>
+            </section>
+
+            <div data-cases-panel style={{ ...card, overflow: "hidden" }}>
+
+                {casesState === "ready" && !shown.length ? (
+                    <div data-cases-none style={{ padding: "30px 18px", fontSize: 13.5, color: t.textMuted, textAlign: "center" }}>
+                        {q ? `No case matches "${query.trim()}".` : filter === "needs" ? "Nothing needs you right now." : filter === "closed" ? "No closed cases."
+                            : filter === "drafts" ? "No drafts. Everything you started is a case now." : "No cases here."}
+                        {filtering && <div style={{ marginTop: 10 }}><button type="button" data-cases-clear onClick={clearFilters} style={{ ...boardBtn, ...TEAL_SOLID }}>Clear filters</button></div>}
+                    </div>
+                ) : (
+                    <div data-cases-scroll style={{ overflowX: "auto" }}>
+                        <table data-cases-table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, color: t.text, fontVariantNumeric: "tabular-nums" }}>
+                            <thead><tr>
+                                <th scope="col" style={th}>Case</th>
+                                {OPTIONAL_COLS.filter(([k]) => cols[k]).map(([k, label]) => <th key={k} scope="col" data-col-head={k} style={th}>{label}</th>)}
+                                <th scope="col" style={th}>Actions</th>
+                            </tr></thead>
+                            <tbody>{shown.map(x => x.kind === "case"
+                                ? <CaseTableRow key={x.key} t={t} r={x.r} cols={cols} failed={failed} checking={checking} onOpen={onOpen} onOpenTab={onOpenTab}
+                                    onEdit={setEditing} onDelete={setDeleting} />
+                                : <DraftTableRow key={x.key} t={t} d={x.d} cols={cols} onDelete={setDeleting} />)}</tbody>
+                        </table>
+                    </div>
+                )}
+
+            </div>
+                <div data-cases-footer style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 4px 0", fontSize: 12.5, color: t.textMuted }}>
+                    <span style={{ flex: 1 }}>Showing {shown.length} of {listed.length}</span>
+                    <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Icon name="eye" size={14} />Open <Icon name="msg" size={14} />Message <Icon name="cal" size={14} />Meeting <Icon name="file" size={14} />Documents <Icon name="pen" size={14} />Edit <Icon name="trash" size={14} />Delete</span>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Rows per page
+                        <select data-cases-per-page value={perPage} onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }} style={{ ...field, height: 32, padding: "0 6px" }}>
+                            {[10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                        </select></label>
+                    <span>Page {pg} of {pages}</span>
+                    <button type="button" aria-label="Previous page" disabled={pg <= 1} onClick={() => setPage(pg - 1)} style={{ ...boardBtn, width: 32, height: 32, padding: 0, ...NEUTRAL_FILL, opacity: pg <= 1 ? .45 : 1 }}>‹</button>
+                    <button type="button" aria-label="Next page" disabled={pg >= pages} onClick={() => setPage(pg + 1)} style={{ ...boardBtn, width: 32, height: 32, padding: 0, ...NEUTRAL_FILL, opacity: pg >= pages ? .45 : 1 }}>›</button>
+                </div>
+            {editing && <EditCaseDialog t={t} r={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
+            {deleting && <DeleteCaseDialog t={t} item={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); onChanged(); }} />}
         </div>
     );
 }
@@ -1134,19 +1632,18 @@ function PageOverview({ setPage, activeCase, hearings, steps = [], onHeroAction 
         );
     }
 
+    const onAct = (a, e) => (a === "retry-engagements" ? engagements.reload() : (onHeroAction || (() => {}))(a, e));
     return (
-        <div>
-            <CaseStatusHero t={t} activeCase={activeCase} hearings={hearings} steps={steps} engagements={engagements.data} engagementState={engagements.state}
-                onAction={(a, e) => (a === "retry-engagements" ? engagements.reload() : (onHeroAction || (() => {}))(a, e))} />
-            <CaseTodos t={t} caseId={activeCase.id} onAction={onHeroAction || (() => {})}
-                userId={myId}
-                sources={{ "hire requests": engagements, fees: data.payments, "meeting times": data.proposals,
-                    appointments: data.appointments, documents: data.v2Docs,
-                    // Whose signature is missing needs the client's id: checked only when it is known.
-                    ...(myId ? { agreements: data.agreements } : {}) }} />
-            {afterHero}
-
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 18, alignItems: "start" }}>
+        <div data-case-overview style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 330px", gap: 18, alignItems: "start" }}>
+            <style>{`
+[data-case-overview] .mb-pp{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s,border-color .2s,background .2s}
+[data-case-overview] .mb-pp:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c) 55%,transparent)!important;background:color-mix(in srgb,var(--c) 7%,var(--pp-bg))!important;box-shadow:0 18px 30px -16px color-mix(in srgb,var(--c) 70%,#000)}
+[data-case-overview] .mb-pp .mb-pp-ic{transition:transform .2s cubic-bezier(.22,1,.36,1)}
+`}</style>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+                <CaseStatusHero t={t} activeCase={activeCase} hearings={hearings} engagements={engagements.data} engagementState={engagements.state} onAction={onAct} />
+                {afterHero}
+                <CaseQuickCards t={t} data={data} engagement={overviewEngagement} onTab={setPage} onAction={onAct} />
                 <CaseUpdates t={t} caseId={activeCase.id} messagesState={data.messages.state}
                     missing={[data.messages.state === "error" && "messages", data.payments.state === "error" && "fees", data.docsState === "error" && "documents"].filter(Boolean)}
                     loadingAny={[data.payments.state, data.docsState].includes("loading")}
@@ -1155,6 +1652,15 @@ function PageOverview({ setPage, activeCase, hearings, steps = [], onHeroAction 
                     canReply={!["closed", "dismissed"].includes(activeCase.status) && (overviewEngagement?.status === "accepted" || activeCase.lawyerAssigned)}
                     lawyerName={overviewEngagement?.status === "accepted" ? overviewEngagement.lawyer_name : null}
                     onSent={() => data.messages.reload()} onOpenMessages={() => setPage("communication")} />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+                <CaseLawyerCard t={t} activeCase={activeCase} hearings={hearings} engagements={engagements.data} engagementState={engagements.state} onAction={onAct} />
+                <CaseTodos t={t} caseId={activeCase.id} onAction={onHeroAction || (() => {})} compact
+                    userId={myId}
+                    sources={{ "hire requests": engagements, fees: data.payments, "meeting times": data.proposals,
+                        appointments: data.appointments, documents: data.v2Docs,
+                        // Whose signature is missing needs the client's id: checked only when it is known.
+                        ...(myId ? { agreements: data.agreements } : {}) }} />
                 <CaseDetails t={t} onTab={setPage}
                     groups={caseDetails({ caseInfo: activeCase, engagement: overviewEngagement, feeText: overviewEngagement ? feeLabel(overviewEngagement) : "", payments: data.casePayments, docs: data.docRows })
                         .map(g => g.key === "money" ? { ...g, loading: data.payments.state === "loading", error: data.payments.state === "error" ? "Couldn't load the fees on this case." : null, onRetry: data.payments.reload }
@@ -1172,24 +1678,14 @@ function PageTimeline({ milestones: propMilestones, hearings = [], loadState = "
     const t = useT();
     const milestoneRows = propMilestones || [];
     const hearingRows = hearings.map(mapApiHearing);
-    const allMilestones = [...milestoneRows, ...hearingRows];
-    // Real counts, from the milestones the lawyer marks (no invented "/5").
-    const doneCount = milestoneRows.filter(m => m.status === "done").length;
-    const pendingCount = milestoneRows.length - doneCount;
+    const all = [...milestoneRows, ...hearingRows];
+    const doneCount = milestoneRows.filter(m => m.status === "done" && m.tag !== "appointment").length;
+    const plainMilestones = milestoneRows.filter(m => m.tag !== "appointment");
     const outcomes = hearings.filter(h => h.outcome).sort((x, y) => new Date(y.date) - new Date(x.date));
     const [tab, setTab] = useState("all");
+    const [order, setOrder] = useState("newest");
     // "Add Note / Tag Lawyer" was removed (2026-11-23): the note lived only in
     // this browser and the lawyer was never told. Questions go to Messages.
-    const activeRef = useRef(null);
-
-    useEffect(() => {
-        setTimeout(() => activeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
-    }, [tab]);
-
-    const list = tab === "hearings" ? allMilestones.filter(m => m.tag === "hearing" || m.tag === "appointment")
-        : tab === "done" ? allMilestones.filter(m => m.status === "done")
-            : allMilestones;
-    const tagStyle = { complete: { v: "success", l: "Complete" }, hearing: { v: "warn", l: "Hearing" }, pending: { v: "gray", l: "Pending" } };
 
     // A read still in flight, or one that failed, is not "no hearings".
     if (loadState === "loading") {
@@ -1207,93 +1703,135 @@ function PageTimeline({ milestones: propMilestones, hearings = [], loadState = "
         );
     }
 
+    const light = t.mode === "light";
+    const kindOf = m => (m.tag === "hearing" ? "hearing" : m.tag === "appointment" ? "meeting" : "milestone");
+    const look = m => {
+        const k = kindOf(m);
+        if (k === "hearing") return { ink: t.warn, icon: "scale", chip: m.status === "done" ? "Hearing held" : "Hearing" };
+        if (k === "meeting") return { ink: TEAL_INK, icon: "video", chip: "Meeting" };
+        return m.status === "done" ? { ink: t.primary, icon: "check", chip: "Milestone done" } : { ink: light ? "#6F55C0" : "#B488EE", icon: "flag", chip: "Milestone" };
+    };
+    const when = m => m.at || m.sortAt || 0;
+    const counts = { all: all.length, milestones: plainMilestones.length, hearings: hearingRows.length, meetings: all.filter(m => kindOf(m) === "meeting").length, done: all.filter(m => m.status === "done").length };
+    const list = all.filter(m => tab === "all" ? true : tab === "milestones" ? kindOf(m) === "milestone" : tab === "hearings" ? kindOf(m) === "hearing"
+        : tab === "meetings" ? kindOf(m) === "meeting" : m.status === "done")
+        .sort((a, b) => (order === "newest" ? when(b) - when(a) : when(a) - when(b)));
+    // Group by month when the date is known.
+    const groups = [];
+    for (const m of list) {
+        const key = when(m) ? formatPkt(new Date(when(m)).toISOString(), { month: "long", year: "numeric" }) : "Date not recorded";
+        if (!groups.length || groups[groups.length - 1].key !== key) groups.push({ key, items: [] });
+        groups[groups.length - 1].items.push(m);
+    }
+    const next = nextHearingOf(hearings);
+    const stages = activeCase ? journeyStages({ caseInfo: activeCase, nextHearing: next, hadHearing: hearings.length > 0 }) : [];
+    const at = stages.findIndex(st => st.state === "now");
+    const held = hearings.filter(h => h.outcome || (h.date && pktDayKey(h.date) < pktToday())).length;
+    const card = { background: t.card, border: `1px solid ${t.border}`, borderRadius: 18 };
+    const fact = (k, v, muted = false) => (
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderTop: `1px solid ${t.border}`, fontSize: 13.5 }}>
+            <span style={{ color: t.textMuted }}>{k}</span><b style={{ color: muted ? t.textMuted : t.text, textAlign: "right" }}>{v}</b></div>);
+    const chips = [["all", "All"], ["milestones", "Milestones"], ["hearings", "Hearings"], ["meetings", "Meetings"], ["done", "Completed"]];
+
     return (
-        <div>
+        <div data-case-timeline>
             {/* Share a hearing on WhatsApp (moved here from the Overview, 2026-11-23). */}
             <HearingUpdates hearings={hearings} caseTitle={activeCase?.title} court={activeCase?.court} />
-            <div className="rgrid" style={{ display: "grid", gridTemplateColumns: "1fr 288px", gap: 16 }}>
-                <Card t={t}>
-                    <SH icon="🕐" title="Case Timeline" desc="Milestones, hearings & court instructions"
-                        badge={<Badge variant="success" t={t}>{allMilestones.filter(m => m.status === "done").length}/{allMilestones.length} Done</Badge>} t={t} />
-                    <Tabs tabs={[
-                        { key: "all", label: "All", count: allMilestones.length },
-                        { key: "hearings", label: "Hearings" },
-                        { key: "done", label: "Completed" },
-                    ]} active={tab} onChange={setTab} t={t} />
-                    <div style={{ padding: "20px 24px" }}>
-                        {list.length === 0 && (
-                            <Empty t={t} icon="🗓"
-                                title="No timeline entries for this case yet"
-                                desc="Milestones appear here once your lawyer records a filing, hearing or court order against the case." />
-                        )}
-                        {list.map((m, i) => {
-                            const isDone = m.status === "done", isActive = m.status === "active";
-                            const tc = tagStyle[m.tag] || tagStyle.pending;
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 16, alignItems: "start" }}>
+                <section aria-label="Case timeline" style={card}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "16px 20px 0" }}>
+                        <b style={{ fontSize: 16 }}>Case timeline</b>
+                        <span style={{ fontSize: 13, color: t.textMuted }}>Everything that happened on this case</span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: "12px 20px 4px" }}>
+                        {chips.map(([k, label]) => {
+                            const on = tab === k;
                             return (
-                                <div key={m.id} ref={isActive ? activeRef : null}
-                                    style={{ display: "flex", gap: 16, paddingBottom: i < list.length - 1 ? 28 : 0, position: "relative" }}>
-                                    {i < list.length - 1 && <div style={{ position: "absolute", left: 15, top: 32, width: 2, bottom: 0, background: t.border }} />}
-                                    <div style={{
-                                        width: 32, height: 32, borderRadius: "50%",
-                                        border: `2px solid ${isActive ? t.primary : isDone ? t.success : t.border}`,
-                                        background: isActive ? t.primaryGlow2 : isDone ? `${t.success}22` : "transparent",
-                                        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13.5, flexShrink: 0, zIndex: 1,
-                                        color: isActive ? t.primary : isDone ? t.success : t.textFaint,
-                                        boxShadow: isActive ? `0 0 14px ${t.primaryGlow}` : "none"
-                                    }}>
-                                        {isDone ? "✓" : isActive ? "▶" : "○"}
-                                    </div>
-                                    <div style={{ flex: 1, paddingTop: 4 }}>
-                                        {isActive && <div style={{ fontSize: 12, fontWeight: 700, color: t.primary, letterSpacing: "0.08em", marginBottom: 4 }}>▶ YOU ARE HERE</div>}
-                                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                                            <div style={{ fontSize: 14, fontWeight: 700, color: isActive ? t.text : isDone ? t.textDim : t.textFaint }}>{m.event}</div>
-                                            <div style={{ fontSize: 13.5, color: t.textFaint, textAlign: "right", flexShrink: 0, marginLeft: 12 }}>{m.date}<br />{m.time}</div>
-                                        </div>
-                                        <div style={{ fontSize: 13.5, color: t.textMuted, marginBottom: 6 }}>{m.desc}</div>
-                                        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                                            <Badge variant={tc.v} t={t} sm>{tc.l}</Badge>
-                                        </div>
-                                    </div>
-                                </div>
+                                <button key={k} type="button" data-tl-filter={k} aria-pressed={on} onClick={() => setTab(k)}
+                                    style={{ height: 32, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6,
+                                        ...(on ? { ...MINT_BTN } : { ...NEUTRAL_FILL }) }}>
+                                    {label}<span style={{ fontSize: 11.5, opacity: .8 }}>{counts[k]}</span></button>
                             );
                         })}
+                        <span style={{ flex: 1 }} />
+                        <select data-tl-order aria-label="Order" value={order} onChange={e => setOrder(e.target.value)}
+                            style={{ height: 32, borderRadius: 9, padding: "0 8px", fontFamily: "inherit", fontSize: 13, color: t.text, background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}` }}>
+                            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+                        </select>
                     </div>
-                </Card>
+                    <div style={{ padding: "6px 20px 20px" }}>
+                        {list.length === 0 && (
+                            <div data-tl-empty style={{ padding: "28px 8px", textAlign: "center", color: t.textMuted, fontSize: 13.5 }}>
+                                <b style={{ display: "block", color: t.text, fontSize: 15, marginBottom: 4 }}>No timeline entries for this case yet</b>
+                                Milestones appear here once your lawyer records a filing, hearing or court order against the case.</div>
+                        )}
+                        {groups.map(g => (
+                            <div key={g.key}>
+                                <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted, margin: "14px 0 6px 92px" }}>{g.key}</div>
+                                {g.items.map((m, i) => {
+                                    const l = look(m);
+                                    const last = i === g.items.length - 1;
+                                    return (
+                                        <div key={m.id} data-tl-event={kindOf(m)} style={{ display: "grid", gridTemplateColumns: "64px 36px minmax(0, 1fr)", gap: 0, alignItems: "stretch" }}>
+                                            <div style={{ textAlign: "right", paddingRight: 12, paddingTop: 12, fontSize: 12.5, color: t.textMuted, lineHeight: 1.3 }}>
+                                                <b style={{ display: "block", color: t.text, fontSize: 13 }}>{m.date}</b>{m.time}</div>
+                                            <div style={{ position: "relative", display: "flex", justifyContent: "center" }}>
+                                                {!last && <span aria-hidden="true" style={{ position: "absolute", top: 40, bottom: -4, width: 2, background: t.border }} />}
+                                                <span aria-hidden="true" style={{ position: "relative", marginTop: 8, width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center",
+                                                    color: l.ink, background: `color-mix(in srgb, ${l.ink} 17%, ${t.card})`, border: `1px solid color-mix(in srgb, ${l.ink} 40%, transparent)` }}><Icon name={l.icon} size={15} /></span>
+                                            </div>
+                                            <div style={{ margin: "4px 0 10px 8px", padding: "11px 14px", borderRadius: 14, display: "flex", alignItems: "center", gap: 12, minWidth: 0,
+                                                background: m.status === "done" && kindOf(m) === "milestone" ? `color-mix(in srgb, ${t.primary} 8%, var(--surface-2, #0F2429))` : "var(--surface-2, #0F2429)",
+                                                border: `1px solid ${t.border}` }}>
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                    <b style={{ display: "block", fontSize: 14, color: t.text }}>{m.event}</b>
+                                                    {m.desc && <span style={{ display: "block", fontSize: 13, color: t.textMuted, marginTop: 2 }}>{m.desc}</span>}
+                                                </div>
+                                                <CaseBadge b={{ icon: "●", text: l.chip, color: l.ink }} />
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ))}
+                    </div>
+                </section>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <Card t={t}>
-                        <SH icon="📊" title="Progress" desc="Milestone completion" t={t} />
-                        <div style={{ padding: 16 }}>
-                            {milestoneRows.length === 0 && <div style={{ fontSize: 13.5, color: t.textMuted, marginBottom: 10 }}>Your lawyer has not added milestones yet.</div>}
-                            {milestoneRows.length > 0 && [{ l: "Completed", c: doneCount, col: t.success }, { l: "Pending", c: pendingCount, col: t.textFaint }].map(item => (
-                                <div key={item.l} style={{ marginBottom: 14 }}>
-                                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                                        <span style={{ fontSize: 13.5, color: t.textDim, fontWeight: 500 }}>{item.l}</span>
-                                        <span style={{ fontSize: 12.5, color: item.col, fontWeight: 700 }}>{item.c}/{milestoneRows.length}</span>
-                                    </div>
-                                    <div style={{ height: 5, background: t.accent, borderRadius: 3, overflow: "hidden" }}>
-                                        <div style={{ height: "100%", width: `${(item.c / milestoneRows.length) * 100}%`, background: item.col, borderRadius: 3 }} />
-                                    </div>
-                                </div>
-                            ))}
-                            <div style={{ fontSize: 12.5, color: t.textFaint, marginTop: 4, padding: "8px 10px", background: t.cardHi, borderRadius: 8 }}>
-                                % = milestones marked complete by your lawyer
+                    <section aria-label="Next hearing" data-tl-next-hearing style={{ ...card, padding: 18, borderColor: `color-mix(in srgb, ${t.warn} 45%, ${t.border})` }}>
+                        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                            <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 12, display: "grid", placeItems: "center", color: t.warn, background: `color-mix(in srgb, ${t.warn} 16%, transparent)` }}><Icon name="scale" size={20} /></span>
+                            <div>
+                                <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted }}>Next hearing</div>
+                                <b style={{ fontSize: 17 }}>{next ? formatPkt(next.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "Date not set"}</b>
                             </div>
                         </div>
-                    </Card>
-                    <Card t={t}>
-                        <SH icon="📋" title="What the court decided" t={t} />
-                        <div style={{ padding: 14 }}>
-                            {outcomes.length === 0 && <div style={{ fontSize: 13.5, color: t.textMuted }}>No hearing outcomes recorded yet.</div>}
-                            {outcomes.map((h, i) => (
-                                <div key={h._id || i} style={{ background: t.cardHi, border: `1px solid ${t.border}`, borderRadius: 10, padding: 12, marginBottom: i < outcomes.length - 1 ? 10 : 0 }}>
-                                    <div style={{ fontSize: 13.5, color: t.warn, fontWeight: 700, marginBottom: 4 }}>{formatPkt(h.date, { month: "short", day: "numeric", year: "numeric" })} · {h.outcome_label || h.outcome}</div>
-                                    {h.outcome_note && <div style={{ fontSize: 13.5, color: t.textDim, lineHeight: 1.5 }}>{h.outcome_note}</div>}
-                                    {h.outcome_meaning && <div style={{ fontSize: 14, color: t.textMuted, lineHeight: 1.5, marginTop: 4 }}>{h.outcome_meaning}</div>}
-                                </div>
-                            ))}
+                        <div style={{ fontSize: 13, color: t.textMuted, margin: "10px 0 6px", lineHeight: 1.45 }}>
+                            {next ? (next.purpose || "Your lawyer will tell you what to bring.") : "Your lawyer adds the date and court when the court sets it. You get a notification."}</div>
+                        {fact("Time", next?.time || "—", !next?.time)}
+                        {fact("Court", next?.court || activeCase?.court || "Not set yet", !(next?.court || activeCase?.court))}
+                    </section>
+                    <section aria-label="Progress" data-tl-progress style={{ ...card, padding: 18 }}>
+                        <b style={{ fontSize: 15 }}>Progress</b>
+                        <div style={{ fontSize: 13, color: t.textMuted }}>{at === -1 ? "All stages done" : stages.length ? `Stage ${at + 1} of ${stages.length} · ${stages[at].title}` : ""}</div>
+                        <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: `repeat(${stages.length || 5}, 1fr)`, gap: 4, margin: "12px 0 10px" }}>
+                            {stages.map((st, i) => <span key={i} style={{ height: 6, borderRadius: 3, background: st.state === "done" ? t.primary : st.state === "now" ? TEAL_INK : "color-mix(in srgb, var(--ink, #F1F5F6) 14%, transparent)" }} />)}
                         </div>
-                    </Card>
+                        {fact("Milestones done", plainMilestones.length ? `${doneCount} of ${plainMilestones.length}` : "None added yet", !plainMilestones.length)}
+                        {fact("Hearings held", String(held))}
+                        {fact("Meetings", String(counts.meetings))}
+                    </section>
+                    <section aria-label="What the court decided" style={{ ...card, padding: 18 }}>
+                        <b style={{ fontSize: 15 }}>What the court decided</b>
+                        {outcomes.length === 0 && <div style={{ fontSize: 13, color: t.textMuted, marginTop: 6, lineHeight: 1.45 }}>No hearing outcomes yet. After each hearing, your lawyer records what the court said here.</div>}
+                        {outcomes.map((h, i) => (
+                            <div key={h._id || i} style={{ marginTop: 10, padding: 12, borderRadius: 12, background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}` }}>
+                                <div style={{ fontSize: 13.5, color: t.warn, fontWeight: 700, marginBottom: 4 }}>{formatPkt(h.date, { month: "short", day: "numeric", year: "numeric" })} · {h.outcome_label || h.outcome}</div>
+                                {h.outcome_note && <div style={{ fontSize: 13.5, color: t.text, lineHeight: 1.5 }}>{h.outcome_note}</div>}
+                                {h.outcome_meaning && <div style={{ fontSize: 13.5, color: t.textMuted, lineHeight: 1.5, marginTop: 4 }}>{h.outcome_meaning}</div>}
+                            </div>
+                        ))}
+                    </section>
                 </div>
             </div>
         </div>
@@ -1430,11 +1968,11 @@ function MatterAgreements({ caseId, focusAgreementId = null }) {
     const hasNote = (src.state === "loading" && !rows.length) || src.state === "error"
         || (src.state === "ready" && !rows.length) || (src.state === "ready" && focusAgreementId && !focusFound);
     return (
-        <section aria-label="Agreements on this matter" data-matter-agreements={src.state} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <section aria-label="Agreements on this case" data-matter-agreements={src.state} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 38 }}>
                 <h2 style={{ margin: 0, fontSize: 12.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted }}>
                     Agreements{src.state === "ready" ? ` \u00b7 ${rows.length}` : ""}</h2>
-                {hired?.lawyer_name && <span style={{ marginLeft: "auto", fontSize: 13, color: t.textMuted }}>With {hired.lawyer_name}, your lawyer on this matter</span>}
+                {hired?.lawyer_name && <span style={{ marginLeft: "auto", fontSize: 13, color: t.textMuted }}>With {hired.lawyer_name}, your lawyer on this case</span>}
                 {AGREEMENT_FROM_MATTER && builderOn === true && hired && (
                     <button type="button" data-new-matter-agreement onClick={() => router.push(`/agreements?case=${encodeURIComponent(caseId)}`)}
                         style={{ ...pill, ...MINT_TONAL, width: "auto", padding: "0 16px", marginLeft: hired?.lawyer_name ? 0 : "auto" }}>
@@ -1447,7 +1985,7 @@ function MatterAgreements({ caseId, focusAgreementId = null }) {
             )}
             {src.state === "error" && (
                 <div role="alert" data-matter-agreements-error style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", fontSize: 13.5, color: t.text }}>
-                    <span style={{ flex: 1 }}>Couldn&rsquo;t check this matter&rsquo;s agreements{rows.length ? " — this list may be out of date" : ""}.</span>
+                    <span style={{ flex: 1 }}>Couldn&rsquo;t check this case&rsquo;s agreements{rows.length ? " — this list may be out of date" : ""}.</span>
                     <button type="button" onClick={reload} style={pill}>Try again</button>
                 </div>
             )}
@@ -1459,14 +1997,14 @@ function MatterAgreements({ caseId, focusAgreementId = null }) {
                     </span>
                     <span>
                     {noLawyer
-                        ? <>Agreements on a matter need a lawyer on it. <button type="button" onClick={() => router.push("/lawyers")}
+                        ? <>Agreements on a case need a lawyer on it. <button type="button" onClick={() => router.push("/lawyers")}
                             style={{ border: 0, background: "none", padding: 0, cursor: "pointer", color: t.primary, fontWeight: 700, fontSize: 13.5, fontFamily: "inherit" }}>Find a lawyer →</button></>
-                        : `No agreements on this matter yet.${hired?.lawyer_name ? ` An agreement you send ${hired.lawyer_name} to sign shows here.` : ""}`}</span>
+                        : `No agreements on this case yet.${hired?.lawyer_name ? ` An agreement you send ${hired.lawyer_name} to sign shows here.` : ""}`}</span>
                 </div>
             )}
             {src.state === "ready" && focusAgreementId && !focusFound && (
                 <div role="status" data-matter-agreement-missing style={{ padding: "12px 20px", fontSize: 13.5, color: t.text, background: `${t.warn}14` }}>
-                    The agreement this link points to is not on this matter.
+                    The agreement this link points to is not on this case.
                 </div>
             )}
             {rows.map((a, i) => {
@@ -1627,7 +2165,7 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
     );
     if (!docSource.length) return (<>
         {focusDocumentMissing && <div role="status" data-document-missing style={{ marginBottom: 14, borderRadius: 14, background: t.card, border: `1px solid ${t.warn}66`, padding: "12px 16px", color: t.text, fontSize: 13.5 }}>
-            The document this link points to is no longer available on this matter.
+            The document this link points to is no longer available on this case.
         </div>}
         <div style={{ marginBottom: 20 }}><MatterAgreements caseId={activeCaseId} focusAgreementId={focusAgreementId} /></div>
         <section aria-label="Documents on this case" data-docs-empty
@@ -1659,9 +2197,21 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                 {loadWarning} <button type="button" onClick={load} style={{ border: 0, background: "none", padding: 0, color: t.primary, fontWeight: 700, cursor: "pointer" }}>Try again</button>
             </div>}
             {focusDocumentMissing && <div role="status" data-document-missing style={{ borderRadius: 14, background: t.card, border: `1px solid ${t.warn}66`, padding: "12px 16px", color: t.text, fontSize: 13.5 }}>
-                The document this link points to is no longer available on this matter.
+                The document this link points to is no longer available on this case.
             </div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
+                {/* Add a file (2026-12-04, cases flow v2): the two ways in, above the list. */}
+                <section aria-label="Add a file to this case" data-docs-add style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 20px", borderRadius: 18,
+                    background: t.card, border: `1.5px dashed color-mix(in srgb, ${TEAL_INK} 45%, ${t.border})` }}>
+                    <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 12, flex: "none", display: "grid", placeItems: "center", color: TEAL_INK,
+                        background: `color-mix(in srgb, ${TEAL_INK} 15%, transparent)` }}><Icon name="up" size={20} /></span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <b style={{ display: "block", fontSize: 15, color: t.text }}>Add a file to this case</b>
+                        <span style={{ fontSize: 13, color: t.textMuted }}>Upload a PDF or photo in your Vault and link it here, or draft a new document. Your lawyer sees it on this case.</span>
+                    </div>
+                    <button type="button" data-open-vault onClick={openVault} style={{ ...pill("brand", false), ...TEAL_SOLID, minWidth: 0, height: 38 }}>Open Vault</button>
+                    <button type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, height: 38, fontSize: 13.5 }}>+ Draft a document</button>
+                </section>
                 {needsYou.length > 0 && (
                     <section aria-label="Needs you" data-docs-needs-you style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                         <h2 style={{ ...label, color: t.warn }}>Needs you · {needsYou.length}</h2>
@@ -1711,8 +2261,6 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                                 ))}
                             </select>
                         )}
-                        <button type="button" data-open-vault onClick={openVault} style={{ ...pill("brand", false), ...TEAL_SOLID, minWidth: 0, height: 38 }}>Open Vault</button>
-                        <button type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, height: 38, fontSize: 13.5 }}>+ Draft a document</button>
                     </div>
                     {rest.length > 0 && (
                         <div style={{ borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, overflow: "hidden" }}>
@@ -1723,7 +2271,8 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                                 return (
                                     <article key={doc.id} data-doc={doc.id} style={{ padding: "15px 20px", borderTop: i ? `1px solid ${t.border}` : 0 }}>
                                         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                                            {fileIcon(t.textMuted, t.cardHi)}
+                                            <span aria-hidden="true" data-doc-type style={{ width: 40, height: 40, flex: "none", borderRadius: 10, display: "grid", placeItems: "center", fontSize: 10.5, fontWeight: 800,
+                                                letterSpacing: ".04em", color: "#fff", background: /pdf/i.test(doc.type || "") ? "#C2453A" : /doc/i.test(doc.type || "") ? "#2F6FBF" : "#6B7B82" }}>{String(doc.type || "FILE").slice(0, 4).toUpperCase()}</span>
                                             <div style={{ flex: 1, minWidth: 0 }}>
                                                 <b style={{ display: "block", fontSize: 15, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{doc.name}</b>
                                                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: t.textMuted }}>
@@ -1911,6 +2460,37 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                 </div>
             )}
 
+            {/* THE AGREED FEE (2026-12-04, cases flow v2): a ring with Agreed / Paid / Left */}
+            {!loading && engagement && engagement.fee_amount ? (
+                fixedFee ? (() => {
+                    const agreed = Number(engagement.fee_amount);
+                    const pct = Math.min(100, Math.round((proPaid / agreed) * 100));
+                    const cell = (label, value, ink, sub, attr) => (
+                        <div {...attr}>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted }}>{label}</div>
+                            <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: ink }}>{value}</div>
+                            <div style={{ fontSize: 12.5, color: t.textMuted }}>{sub}</div>
+                        </div>);
+                    return (
+                        <section aria-label="Agreed fee" data-agreed-fee style={{ display: "grid", gridTemplateColumns: "auto repeat(3, minmax(0, 1fr))", gap: 24, alignItems: "center",
+                            padding: "20px 24px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}` }}>
+                            <div aria-hidden="true" style={{ width: 92, height: 92, borderRadius: "50%", display: "grid", placeItems: "center",
+                                background: `conic-gradient(${t.primary} ${pct * 3.6}deg, color-mix(in srgb, var(--ink, #F1F5F6) 12%, transparent) 0)` }}>
+                                <div style={{ width: 72, height: 72, borderRadius: "50%", background: t.card, display: "grid", placeItems: "center", textAlign: "center", lineHeight: 1.1 }}>
+                                    <b style={{ fontSize: 18 }}>{pct}%<span style={{ display: "block", fontSize: 11, fontWeight: 600, color: t.textMuted }}>{T("paid", "ادا")}</span></b></div>
+                            </div>
+                            {cell(T("Agreed fee", "طے شدہ فیس"), money(agreed), t.text, feeLabel(engagement), { "data-fee-agreed": "" })}
+                            {cell(T("Paid", "ادا شدہ"), money(proPaid), t.primary, proPaid ? T("Professional fee paid so far", "اب تک ادا شدہ") : T("No payments yet", "ابھی کوئی ادائیگی نہیں"), { "data-fee-paid": "" })}
+                            {cell(T("Left to pay", "باقی"), money(Math.max(0, agreed - proPaid)), t.warn, T("Paid in parts, as your lawyer asks", "حصوں میں، جیسے وکیل مانگے"), { "data-fee-left": "" })}
+                        </section>
+                    );
+                })() : (
+                    <div data-agreed-fee style={{ fontSize: 14, color: t.textMuted, padding: "14px 18px", borderRadius: 14, background: t.card, border: `1px solid ${t.border}` }}>
+                        {T("Agreed rate:", "طے شدہ ریٹ:")} <b style={{ color: t.text }}>{feeLabel(engagement)}</b>
+                    </div>
+                )
+            ) : null}
+
             {/* 1. THE AMOUNT DUE: the one thing to act on */}
             {!loading && due.length === 1 && (() => {
                 const p = due[0];
@@ -1959,25 +2539,6 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                     {caseId ? T("Nothing due on this case right now.", "اس کیس پر ابھی کچھ واجب نہیں۔") : T("Nothing due right now.", "ابھی کچھ واجب نہیں۔")}
                 </div>
             )}
-
-            {/* 2. THE AGREED FEE: one quiet line */}
-            {!loading && engagement && engagement.fee_amount ? (
-                fixedFee ? (
-                    <section aria-label="Agreed fee" data-agreed-fee style={{ display: "flex", alignItems: "center", gap: 18, padding: "0 4px", flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 14, color: t.textMuted, whiteSpace: "nowrap" }}>
-                            {T("Professional fee:", "پروفیشنل فیس:")} <b style={{ color: t.text }}>{money(proPaid)}</b> {T("paid of", "ادا از")} <b style={{ color: t.text }}>{money(engagement.fee_amount)}</b> {T("agreed", "طے شدہ")}
-                        </span>
-                        <span aria-hidden="true" style={{ flex: "1 1 160px", height: 8, borderRadius: 4, background: t.cardHi, overflow: "hidden" }}>
-                            <span style={{ display: "block", height: "100%", width: `${Math.min(100, (proPaid / Number(engagement.fee_amount)) * 100)}%`, background: t.primary }} />
-                        </span>
-                        <span style={{ fontSize: 14, color: t.textMuted, whiteSpace: "nowrap" }}>{money(Math.max(0, Number(engagement.fee_amount) - proPaid))} {T("left", "باقی")}</span>
-                    </section>
-                ) : (
-                    <div data-agreed-fee style={{ fontSize: 14, color: t.textMuted, padding: "0 4px" }}>
-                        {T("Agreed rate:", "طے شدہ ریٹ:")} <b style={{ color: t.text }}>{feeLabel(engagement)}</b>
-                    </div>
-                )
-            ) : null}
 
             {/* 3. HISTORY: what has finished */}
             {!loading && (finished.length > 0 || (caseId && onAllPayments && shown.length > 0)) && (
@@ -2033,6 +2594,19 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                     )}
                 </section>
             )}
+            {caseId && !loading && (
+                <section aria-label="How paying works" data-how-paying style={{ padding: "16px 20px", borderRadius: 18, background: t.card, border: `1px solid ${t.border}` }}>
+                    <b style={{ fontSize: 15 }}>{T("How paying works", "ادائیگی کیسے ہوتی ہے")}</b>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, marginTop: 12 }}>
+                        {[[T("1 · Request", "۱ · درخواست"), T("Your lawyer asks for an amount and says what it is for.", "وکیل رقم اور اس کی وجہ بتاتا ہے۔")],
+                          [T("2 · Pay", "۲ · ادائیگی"), T("You pay it here; it shows in Your to-do until then.", "آپ یہاں ادا کرتے ہیں؛ تب تک یہ آپ کے کاموں میں رہتی ہے۔")],
+                          [T("3 · Receipt", "۳ · رسید"), T("A receipt is kept under All my payments.", "رسید تمام ادائیگیوں میں محفوظ رہتی ہے۔")]].map(([h, d]) => (
+                            <div key={h} style={{ padding: "12px 14px", borderRadius: 12, background: "var(--surface-2, #0F2429)", fontSize: 13, color: t.textMuted, lineHeight: 1.45 }}>
+                                <b style={{ display: "block", color: t.text, marginBottom: 2 }}>{h}</b>{d}</div>
+                        ))}
+                    </div>
+                </section>
+            )}
         </div>
     );
 }
@@ -2065,6 +2639,8 @@ function PageCommunication({ caseId, activeCase }) {
         from: m.sender_role === "lawyer" ? "lawyer" : "client",
         name: m.sender_name || "",
         text: m.text,
+        at: m.created_at || null,
+        time: m.created_at ? formatPkt(m.created_at, { hour: "numeric", minute: "2-digit" }) : "",
         date: m.created_at ? new Date(m.created_at).toLocaleString("en-US", { timeZone: "Asia/Karachi", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—",
     });
 
@@ -2115,79 +2691,79 @@ function PageCommunication({ caseId, activeCase }) {
     // Client messages after the lawyer's last reply: what is still waiting.
     const lastLawyer = msgs.map(m => m.from).lastIndexOf("lawyer");
     const waiting = msgs.slice(lastLawyer + 1).filter(m => m.from === "client");
+    const QUICK = ["Thank you", "When is the next hearing?", "I have uploaded the file"];
+    // Date separators: one per PKT day.
+    let lastDay = null;
+    const rows = msgs.map(m => {
+        const day = m.at ? formatPkt(m.at, { day: "numeric", month: "short", year: "numeric" }) : null;
+        const sep = day && day !== lastDay ? day : null;
+        if (day) lastDay = day;
+        return { m, sep };
+    });
+    const mine = { background: "color-mix(in srgb, var(--brand-text, #5EE6B0) 18%, var(--surface-2, #0F2429))", border: "1px solid color-mix(in srgb, var(--brand-text, #5EE6B0) 35%, transparent)" };
+    const theirs = { background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}` };
 
     return (
-        <div>
-            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-                <Badge variant={hasLawyer ? "success" : "warn"} t={t}>
-                    {hasLawyer ? `● ${lawyerName || "Your lawyer"}` : "No lawyer assigned yet"}
-                </Badge>
-            </div>
-            <div className="rgrid" style={{ display: "grid", gridTemplateColumns: "1fr 290px", gap: 16 }}>
-                <Card t={t} style={{ display: "flex", flexDirection: "column" }}>
-                    <SH icon="💬" title="Messages with your lawyer" desc="Every message stays inside this case"
-                        badge={waiting.length ? <Badge variant="warn" t={t}>{waiting.length} awaiting reply</Badge> : null} t={t} />
-                    <div style={{ flex: 1, padding: "16px 20px", overflowY: "auto", maxHeight: 380 }}>
-                        {loading && <div style={{ fontSize: 13, color: t.textMuted }}>Loading messages…</div>}
-                        {!loading && loadError && (
-                            <div role="alert" style={{ fontSize: 13, color: t.danger || "#e8526a" }}>
-                                {loadError} <button type="button" onClick={load} style={{ marginLeft: 8, background: "none", border: "none", color: t.primary, cursor: "pointer", fontWeight: 700 }}>Retry</button>
-                            </div>
-                        )}
-                        {!loading && !loadError && msgs.length === 0 && (
-                            <div style={{ fontSize: 13, color: t.textMuted }}>No messages yet.{hasLawyer ? " Ask your lawyer anything about this case." : ""}</div>
-                        )}
-                        {msgs.map(m => (
-                            <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: m.from === "client" ? "flex-end" : "flex-start", marginBottom: 16 }}>
-                                <div style={{ fontSize: 10, color: t.textFaint, marginBottom: 4, fontWeight: 600 }}>
-                                    {m.from === "lawyer" ? (m.name || "Your lawyer") : "You"} · {m.date}
-                                </div>
-                                <div style={{
-                                    maxWidth: "82%", padding: "10px 14px", borderRadius: 12,
-                                    background: m.from === "client" ? t.primaryGlow2 : t.cardHi,
-                                    border: `1px solid ${m.from === "client" ? t.primary + "44" : t.border}`,
-                                    color: t.text, fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-                                }}>{m.text}</div>
-                            </div>
-                        ))}
-                        <div ref={endRef} />
-                    </div>
-                    <div style={{ padding: "12px 20px", borderTop: `1px solid ${t.border}` }}>
-                        {closed ? (
-                            <div style={{ fontSize: 12.5, color: t.textMuted }}>This case is closed, so no new messages can be sent.</div>
-                        ) : !hasLawyer ? (
-                            <div style={{ fontSize: 12.5, color: t.textMuted }}>You can message once a lawyer has taken your case.</div>
-                        ) : (<>
-                            <div style={{ display: "flex", gap: 8 }}>
-                                <div style={{ flex: 1 }}>
-                                    <Inp placeholder="Ask your lawyer a question…" value={input} onChange={v => { setInput(v); setSendError(null); }} t={t} />
-                                </div>
-                                {/* The theme's brand button (2026-11-25), as on the Overview's reply box: the flat mint one stood apart. */}
-                                <Btn t={t} variant="primary" onClick={send} disabled={!input.trim() || sending}
-                                    style={!input.trim() || sending ? { minWidth: 110 } : { minWidth: 110, border: 0, background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" }}>
-                                    <span data-send-message>{sending ? "Sending…" : "Send ↗"}</span></Btn>
-                            </div>
-                            {sendError && <div role="alert" style={{ fontSize: 12, color: t.danger || "#e8526a", marginTop: 6 }}>{sendError}</div>}
-                        </>)}
-                    </div>
-                </Card>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <Card t={t}>
-                        <SH icon="❓" title="Waiting for a reply" t={t} />
-                        <div style={{ padding: "0 16px 16px" }}>
-                            {waiting.length === 0 && <div style={{ fontSize: 12.5, color: t.textMuted }}>Nothing is waiting. Your lawyer has replied to everything.</div>}
-                            {waiting.map((m, i) => (
-                                <div key={m.id} style={{ padding: "10px 0", borderBottom: i < waiting.length - 1 ? `1px solid ${t.border}` : "none" }}>
-                                    <div style={{ fontSize: 12, fontWeight: 600, color: t.text, marginBottom: 4, overflowWrap: "anywhere" }}>{m.text.length > 120 ? m.text.slice(0, 119) + "…" : m.text}</div>
-                                    <div style={{ fontSize: 10.5, color: t.textFaint }}>Sent {m.date}</div>
-                                </div>
-                            ))}
-                        </div>
-                    </Card>
+        <section aria-label="Messages with your lawyer" data-case-chat style={{ display: "flex", flexDirection: "column", borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, overflow: "hidden" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", borderBottom: `1px solid ${t.border}` }}>
+                <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 14,
+                    ...(hasLawyer ? { background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)" } : { ...NEUTRAL_FILL }) }}>
+                    {hasLawyer ? initialsOf(lawyerName || "Lawyer") : "?"}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                    <b style={{ display: "block", fontSize: 15 }}>{hasLawyer ? (lawyerName || "Your lawyer") : "No lawyer assigned yet"}</b>
+                    <span style={{ fontSize: 12.5, color: t.textMuted }}>Only you and your lawyer see these messages. Every message stays inside this case.</span>
                 </div>
+                {waiting.length > 0 && <CaseBadge b={{ icon: "●", text: `${waiting.length} awaiting reply`, color: t.warn }} />}
             </div>
-        </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "18px 22px", minHeight: 320, maxHeight: 520, overflowY: "auto" }}>
+                {loading && <div style={{ fontSize: 13, color: t.textMuted }}>Loading messages…</div>}
+                {!loading && loadError && (
+                    <div role="alert" style={{ fontSize: 13, color: t.danger || "#e8526a" }}>
+                        {loadError} <button type="button" onClick={load} style={{ marginLeft: 8, height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontWeight: 700, ...TEAL_TONAL }}>Retry</button>
+                    </div>
+                )}
+                {!loading && !loadError && msgs.length === 0 && (
+                    <div data-chat-empty style={{ margin: "auto", textAlign: "center", color: t.textMuted, fontSize: 13.5, maxWidth: 360 }}>
+                        <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 14, margin: "0 auto 10px", display: "grid", placeItems: "center", color: TEAL_INK,
+                            background: `color-mix(in srgb, ${TEAL_INK} 15%, transparent)` }}><Icon name="msg" size={22} /></span>
+                        <b style={{ display: "block", color: t.text, fontSize: 15 }}>No messages yet</b>
+                        {hasLawyer ? "Ask your lawyer anything about this case." : "You can message once a lawyer has taken your case."}
+                    </div>
+                )}
+                {rows.map(({ m, sep }) => (
+                    <div key={m.id} style={{ display: "contents" }}>
+                        {sep && <span style={{ alignSelf: "center", margin: "6px 0", padding: "3px 12px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, color: t.textMuted, ...NEUTRAL_FILL }}>{sep}</span>}
+                        <div data-chat-msg={m.from} style={{ alignSelf: m.from === "client" ? "flex-end" : "flex-start", maxWidth: "72%" }}>
+                            <div style={{ padding: "10px 14px", borderRadius: 16, borderBottomRightRadius: m.from === "client" ? 4 : 16, borderBottomLeftRadius: m.from === "client" ? 16 : 4,
+                                ...(m.from === "client" ? mine : theirs), color: t.text, fontSize: 14, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.text}</div>
+                            <div style={{ fontSize: 11.5, color: t.textMuted, marginTop: 4, textAlign: m.from === "client" ? "right" : "left" }}>
+                                {m.from === "lawyer" ? (m.name || "Your lawyer") : "You"} · {m.time || m.date}</div>
+                        </div>
+                    </div>
+                ))}
+                <div ref={endRef} />
+            </div>
+            <div style={{ padding: "12px 20px 14px", borderTop: `1px solid ${t.border}` }}>
+                {closed ? (
+                    <div style={{ fontSize: 13, color: t.textMuted }}>This case is closed, so no new messages can be sent.</div>
+                ) : !hasLawyer ? (
+                    <div style={{ fontSize: 13, color: t.textMuted }}>You can message once a lawyer has taken your case.</div>
+                ) : (<>
+                    <div data-quick-replies style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                        {QUICK.map(q => <button key={q} type="button" data-quick-reply onClick={() => { setInput(q); setSendError(null); }}
+                            style={{ height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 600, ...NEUTRAL_FILL }}>{q}</button>)}
+                    </div>
+                    <form onSubmit={e => { e.preventDefault(); send(); }} style={{ display: "flex", gap: 8 }}>
+                        <input value={input} onChange={e => { setInput(e.target.value); setSendError(null); }} placeholder={`Ask your lawyer a question…`} aria-label="Write a message"
+                            style={{ flex: 1, height: 44, boxSizing: "border-box", padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg || "var(--surface-2, #0F2429)", color: t.text, fontSize: 14, outline: "none" }} />
+                        <button type="submit" disabled={!input.trim() || sending}
+                            style={{ ...boardBtn, height: 44, padding: "0 20px", ...MINT_BTN, opacity: !input.trim() || sending ? .6 : 1, cursor: !input.trim() || sending ? "default" : "pointer" }}>
+                            <Icon name="send" size={16} /><span data-send-message>{sending ? "Sending…" : "Send"}</span></button>
+                    </form>
+                    {sendError && <div role="alert" style={{ fontSize: 12.5, color: t.danger || "#e8526a", marginTop: 6 }}>{sendError}</div>}
+                </>)}
+            </div>
+        </section>
     );
 }
 
@@ -2792,7 +3368,7 @@ function ApptSummaryShare({ appt, t, first }) {
                 </div>
             ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-                    <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.5 }}>Help {first} prepare: share a short summary of your matter. Nothing is shared until you press Share, and you can stop sharing any time.</div>
+                    <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.5 }}>Help {first} prepare: share a short summary of your case. Nothing is shared until you press Share, and you can stop sharing any time.</div>
                     <button type="button" data-summary-prepare onClick={prepare} disabled={busy} style={{ ...hubBtn("ghost", t), alignSelf: "flex-start" }}>{busy ? "Preparing…" : "Prepare a summary"}</button>
                 </div>
             )}
@@ -3658,62 +4234,6 @@ async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
-/* A small month calendar: days with appointments are ringed (green when
- * confirmed, gold while waiting); picking one narrows the list to that day. */
-function MiniCalendar({ t, appointments, picked, onPick, bare = false }) {
-    const [month, setMonth] = useState(() => pktToday().slice(0, 7));
-    const [y, m] = month.split("-").map(Number);
-    const first = new Date(Date.UTC(y, m - 1, 1));
-    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const lead = (first.getUTCDay() + 6) % 7;
-    const byDay = {};
-    for (const a of appointments) {
-        const k = pktDayKey(a.scheduled_at);
-        if (a.status === "confirmed") byDay[k] = "confirmed";
-        else if (a.status === "pending" && byDay[k] !== "confirmed") byDay[k] = "pending";
-        else if (!byDay[k]) byDay[k] = "other";
-    }
-    const today = pktToday();
-    const step = d => { const n = new Date(Date.UTC(y, m - 1 + d, 1)); setMonth(n.toISOString().slice(0, 7)); };
-    const label = first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-    const navBtn = { width: 28, height: 28, borderRadius: 8, border: `1px solid ${t.border}`, background: "transparent", color: t.text, cursor: "pointer", fontFamily: "inherit" };
-    return (
-        <div data-mini-calendar style={bare ? {} : { padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
-                <b style={{ flex: 1, color: t.text }}>{label}</b>
-                <button type="button" aria-label="Previous month" onClick={() => step(-1)} style={navBtn}>‹</button>
-                <button type="button" aria-label="Next month" onClick={() => step(1)} style={navBtn}>›</button>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: 4, textAlign: "center", fontSize: 11, fontWeight: 800, color: t.textMuted }}>
-                {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: 4, marginTop: 4 }}>
-                {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
-                {Array.from({ length: days }, (_, i) => {
-                    const key = `${month}-${String(i + 1).padStart(2, "0")}`;
-                    const kind = byDay[key];
-                    const isToday = key === today, on = picked === key;
-                    const ring = kind === "confirmed" ? t.primary : kind === "pending" ? t.warn : kind ? t.textMuted : null;
-                    return (
-                        <button key={key} type="button" data-cal-day={key} disabled={!kind}
-                            aria-pressed={on} aria-label={`${key}${kind ? " — has appointments" : ""}`}
-                            onClick={() => onPick(on ? null : key)}
-                            style={{ height: 30, borderRadius: "50%", border: "none", fontFamily: "inherit", fontSize: 12.5, fontWeight: isToday || on ? 800 : 600,
-                                cursor: kind ? "pointer" : "default",
-                                background: on ? t.primary : isToday ? `${t.primary}26` : "transparent",
-                                color: on ? "#06211a" : kind ? t.text : t.textMuted,
-                                boxShadow: ring && !on ? `inset 0 0 0 1.5px ${ring}` : "none" }}>{i + 1}</button>
-                    );
-                })}
-            </div>
-            <div style={{ display: "flex", gap: 12, fontSize: 11.5, color: t.textMuted, marginTop: 10 }}>
-                <span><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: t.primary, marginRight: 5 }} />Confirmed</span>
-                <span><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: t.warn, marginRight: 5 }} />Waiting</span>
-            </div>
-        </div>
-    );
-}
-
 /* MEETINGS YOUR LAWYER PROPOSED (2026-10-12). After hiring, the lawyer can
  * ask to meet: they propose up to three times on the case, and choosing one
  * here makes it a confirmed appointment. Nothing is booked before that. */
@@ -3857,7 +4377,15 @@ function AppointmentsHub(props) {
     // A new ?appointment= (another booking, a notification) opens that one.
     useEffect(() => { if (focusId) setOpenId(focusId); }, [focusId]);
     const [tab, setTab] = useState("upcoming");
-    const [day, setDay] = useState(null);
+    const [q, setQ] = useState("");
+    const [fStatus, setFStatus] = useState("all");
+    const [fType, setFType] = useState("all");
+    const [fDate, setFDate] = useState("any");
+    const [sort, setSort] = useState(null);
+    const [perPage, setPerPage] = useState(10);
+    const [page, setPage] = useState(1);
+    // The row message icon opens the appointment with its thread open.
+    const [threadFor, setThreadFor] = useState(null);
     // "Review" opens the review dialog on this page (2026-10-20); it used to
     // send the client to the Lawyers page to find the form.
     const [reviewFor, setReviewFor] = useState(null);
@@ -3892,18 +4420,51 @@ function AppointmentsHub(props) {
     const opened = openId ? appointments.find(a => a.id === openId) : null;
     if (opened) return (<>
         <AppointmentDetail {...props} appt={opened} engagement={engByAppt[opened.id] || null}
-            openThread={props.openThreadId === opened.id} onBack={() => setOpenId(null)} onHire={a => setHireFor(a)} />
+            openThread={props.openThreadId === opened.id || threadFor === opened.id} onBack={() => { setOpenId(null); setThreadFor(null); }} onHire={a => setHireFor(a)} />
         {hireDialog}
     </>);
 
     const at = a => new Date(a.scheduled_at).getTime();
     const upcoming = appointments.filter(isUpcomingAppt).sort((a, b) => at(a) - at(b));
+    const waiting = upcoming.filter(a => a.status === "pending");
     const cancelled = appointments.filter(a => a.status === "cancelled").sort((a, b) => at(b) - at(a));
     const past = appointments.filter(a => !isUpcomingAppt(a) && a.status !== "cancelled").sort((a, b) => at(b) - at(a));
-    const lists = { upcoming, past, cancelled };
-    const shown = (lists[tab] || upcoming).filter(a => !day || pktDayKey(a.scheduled_at) === day);
-    const next = upcoming[0] || null;
-    const pendingCount = upcoming.filter(a => a.status === "pending").length;
+    // Upcoming keeps the requests still waiting on a lawyer (everything that is
+    // coming up); "Waiting" is that part on its own (2026-12-04 table layout).
+    const lists = { upcoming, waiting, past, cancelled };
+    const tabList = lists[tab] || upcoming;
+    // Filters inside the one panel: search, status, type, date (2026-12-04).
+    const statusLabel = a => a.status === "pending" ? (apptEnded(a) ? "Not confirmed" : "Waiting for lawyer")
+        : a.status === "confirmed" ? (apptEnded(a) ? "Ended" : "Confirmed")
+        : a.status === "cancelled" ? (isDeclinedRequest(a) ? "Declined" : "Cancelled")
+        : hubChip(a, t).text;
+    const statusOptions = [...new Set(tabList.map(statusLabel))];
+    const todayKey = pktDayKey(new Date().toISOString());
+    const inDate = a => {
+        if (fDate === "any") return true;
+        const d = at(a) - Date.now();
+        if (fDate === "today") return pktDayKey(a.scheduled_at) === todayKey;
+        if (fDate === "next7") return d >= -3600000 && d <= 7 * 86400000;
+        if (fDate === "last30") return d <= 0 && d >= -30 * 86400000;
+        if (fDate === "month") return String(pktDayKey(a.scheduled_at)).slice(0, 7) === String(todayKey).slice(0, 7);
+        return true;
+    };
+    const needle = q.trim().toLowerCase();
+    const filtered = tabList.filter(a => (!needle || `${a.lawyer_name || ""} ${aboutOf(a, caseTitles)} ${a.case_number || ""}`.toLowerCase().includes(needle))
+        && (fStatus === "all" || statusLabel(a) === fStatus)
+        && (fType === "all" || a.mode === fType)
+        && inDate(a));
+    const sortKeys = { lawyer: a => String(a.lawyer_name || "").toLowerCase(), about: a => aboutOf(a, caseTitles).toLowerCase(), date: at };
+    const rowsSorted = sort ? [...filtered].sort((a, b) => {
+        const x = sortKeys[sort.key](a), y = sortKeys[sort.key](b);
+        return (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === "asc" ? 1 : -1);
+    }) : filtered;
+    const pages = Math.max(1, Math.ceil(rowsSorted.length / perPage));
+    const pageNo = Math.min(page, pages);
+    const shown = rowsSorted.slice((pageNo - 1) * perPage, pageNo * perPage);
+    const filtering = Boolean(needle) || fStatus !== "all" || fType !== "all" || fDate !== "any";
+    const pickTab = k => { setTab(k); setSort(null); setPage(1); setFStatus("all"); };
+    const sortBy = key => { setPage(1); setSort(s => s && s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }); };
     // A finished consultation's next step, on the page's FRONT (2026-10-20):
     // it lived only under "Past", so a client never saw "Hire" or "Review"
     // after the meeting. Shown while the hire is not settled either way.
@@ -3912,16 +4473,45 @@ function AppointmentsHub(props) {
     // Past (its row button opens the request), not here.
     const nextSteps = past.filter(a => isRecentCompleted(a)
         && NEXT_STEP_STATES.has(engByAppt[a.id]?.status || "none")).slice(0, 2);
-    const tabBtn = on => ({ height: 36, padding: "0 14px", borderRadius: 999, fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer",
-        display: "inline-flex", alignItems: "center", gap: 8,
-        border: `1px solid ${on ? t.primary : t.border}`, background: on ? t.primary : "transparent", color: on ? "#06211a" : t.text });
+
+    const PAST_BLUE = CASE_MEETING_BLUE;
+    const ico = d => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
+    const ICONS = {
+        total: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></>,
+        upcoming: <><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>,
+        waiting: <><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9" /></>,
+        past: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+        cancelled: <><circle cx="12" cy="12" r="8.5" /><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" /></>,
+    };
+    const stats = [
+        ["total", "Total", t.textMuted, appointments.length, null],
+        ["upcoming", "Upcoming", t.primary, upcoming.length, "upcoming"],
+        ["waiting", "Waiting for lawyer", t.warn, waiting.length, "waiting"],
+        ["past", "Past", PAST_BLUE, past.length, "past"],
+        ["cancelled", "Cancelled", t.danger, cancelled.length, "cancelled"],
+    ];
+    const ctl = { height: 40, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 13.5, fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
+    const sm = { height: 32, padding: "0 12px", borderRadius: 10, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", display: "inline-flex", alignItems: "center", justifyContent: "center",
+        gap: 6, whiteSpace: "nowrap", cursor: "pointer", textDecoration: "none", boxSizing: "border-box", border: 0 };
+    const BTN = { prim: { ...sm, background: GRAD, color: "#fff" }, teal: { ...sm, ...TEAL_SOLID }, gold: { ...sm, ...GOLD_BTN(t) }, neutral: { ...sm, ...NEUTRAL_FILL } };
+    const iconBtn = { ...sm, ...NEUTRAL_FILL, width: 32, padding: 0 };
+    const th = { textAlign: "left", padding: "12px 14px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: t.textFaint, whiteSpace: "nowrap", borderBottom: `1px solid ${t.border}` };
+    const td = { padding: "12px 14px", fontSize: 13.5, color: t.text, borderBottom: `1px solid ${t.border}`, verticalAlign: "middle" };
+    const sortHead = (key, label) => (
+        <button type="button" data-sort={key} onClick={() => sortBy(key)} aria-label={`Sort by ${label}`}
+            style={{ border: 0, background: "none", padding: 0, font: "inherit", color: sort?.key === key ? t.text : "inherit", letterSpacing: "inherit", textTransform: "inherit", cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}>
+            {label}<span aria-hidden="true" style={{ fontSize: 11, opacity: sort?.key === key ? 1 : .6 }}>{sort?.key === key ? (sort.dir === "asc" ? "↑" : "↓") : "⇅"}</span>
+        </button>
+    );
+    const emptyText = filtering ? "No appointments match these filters"
+        : tab === "upcoming" ? "Nothing coming up" : tab === "waiting" ? "No requests waiting for a lawyer" : tab === "past" ? "No past appointments yet" : "Nothing cancelled";
 
     return (
-        <div data-appointments-hub style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div data-appointments-hub style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <header style={{ display: "flex", alignItems: "flex-end", gap: 14, flexWrap: "wrap" }}>
                 <div style={{ flex: "1 1 260px" }}>
-                    <h1 style={{ margin: 0, font: `600 34px/1.15 ${HUB_TITLE}`, color: t.text }}>Appointments</h1>
-                    <div style={{ fontSize: 14, color: t.textMuted, marginTop: 4 }}>Manage your consultations, view details and join your meetings.</div>
+                    <h1 style={{ margin: 0, font: `600 34px/1.15 ${HUB_TITLE}`, color: t.text }}>My Appointments</h1>
+                    <div style={{ fontSize: 14, color: t.textMuted, marginTop: 4 }}>Your consultations with lawyers.</div>
                 </div>
                 <a href="/lawyers" style={hubBtn("prim", t)}>+ Book a consultation</a>
             </header>
@@ -3932,7 +4522,7 @@ function AppointmentsHub(props) {
                         {!appointments.length && <b style={{ display: "block" }}>Could not load your appointments</b>}
                         {refreshError} {appointments.length ? "These may be out of date." : ""}
                     </span>
-                    <button type="button" onClick={() => onReload && onReload()} style={hubBtn("ghost", t)}>Try again</button>
+                    <button type="button" onClick={() => onReload && onReload()} style={{ ...BTN.neutral, height: 36 }}>Try again</button>
                 </div>
             )}
 
@@ -3964,7 +4554,7 @@ function AppointmentsHub(props) {
                                     {HIRE_HERE.has(e?.status || "none")
                                         ? <button type="button" data-next-hire onClick={() => setHireFor(appt)} style={{ ...hubBtn(kind, t), fontFamily: "inherit" }}>{cta}</button>
                                         : <a href={href} data-next-hire style={hubBtn(kind, t)}>{cta}</a>}
-                                    {!reviewed[appt.lawyer_id] && <button type="button" data-next-review onClick={() => setReviewFor(appt)} style={{ ...hubBtn("ghost", t), fontFamily: "inherit" }}>Review {first}</button>}
+                                    {!reviewed[appt.lawyer_id] && <button type="button" data-next-review onClick={() => setReviewFor(appt)} style={{ ...hubBtn("ghost", t), ...NEUTRAL_FILL, fontFamily: "inherit" }}>Review {first}</button>}
                                 </div>
                             </article>
                         );
@@ -3972,148 +4562,189 @@ function AppointmentsHub(props) {
                 </section>
             )}
 
-            <nav aria-label="Filter appointments" data-hub-stats style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 14, margin: "14px 0 10px" }}>
-                {[["upcoming", "Upcoming", t.primary, <><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>],
-                  ["past", "Past", "#6ADDEB", <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>],
-                  ["cancelled", "Cancelled", t.danger, <><circle cx="12" cy="12" r="8.5" /><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" /></>]].map(([k, label, tone, icon]) => {
-                    const on = tab === k;
-                    return (
-                        <button key={k} type="button" aria-pressed={on} data-hub-tab={k} onClick={() => setTab(k)} className="hub-stat"
-                            style={{ display: "flex", alignItems: "center", gap: 14, padding: "16px 18px", borderRadius: 16, textAlign: "left", cursor: "pointer", fontFamily: "inherit",
-                                border: `1px solid ${on ? `color-mix(in srgb, ${tone} 65%, transparent)` : t.border}`, background: on ? `color-mix(in srgb, ${tone} 11%, ${t.card})` : t.card, color: t.text,
-                                boxShadow: on ? `0 0 0 3px color-mix(in srgb, ${tone} 9%, transparent)` : "none", transition: "border-color .15s, background .15s, transform .15s" }}>
-                            <span aria-hidden="true" style={{ width: 42, height: 42, flexShrink: 0, borderRadius: 12, display: "grid", placeItems: "center", color: tone, background: `color-mix(in srgb, ${tone} ${on ? 30 : 16}%, transparent)` }}>
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
-                            </span>
-                            <span style={{ flex: 1 }}>
-                                <span style={{ display: "block", fontSize: 13, color: t.textMuted, fontWeight: 700 }}>{label}</span>
-                                <span style={{ display: "block", fontSize: 26, fontWeight: 800, lineHeight: 1.1 }}>{lists[k].length}</span>
-                            </span>
-                            <span aria-hidden="true" style={{ color: on ? tone : t.textMuted, fontSize: 18 }}>→</span>
-                        </button>
-                    );
-                })}
-            </nav>
-            {day && <button type="button" onClick={() => setDay(null)} style={{ ...hubBtn("ghost", t), height: 32, alignSelf: "flex-end" }}>Showing {formatPkt(`${day}T12:00:00+05:00`, { weekday: "short", day: "numeric", month: "short" })} · Show all</button>}
-
-            <div style={{ display: "grid", gridTemplateColumns: "290px minmax(0,1fr)", gap: 18, alignItems: "start" }}>
-                <aside data-hub-panel style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, borderRadius: 22,
-                    border: `1px solid ${t.primary}55`, background: `linear-gradient(180deg, color-mix(in srgb, ${t.primary} 18%, ${t.card}) 0%, ${t.card} 70%)` }}>
-                    <div style={{ padding: 14, borderRadius: 16, background: t.inputBg }}>
-                        <MiniCalendar bare t={t} appointments={appointments} picked={day} onPick={setDay} />
-                    </div>
-                    {[next ? {
-                        key: "next", dot: t.primary, title: "Next appointment",
-                        sub: `${dayTag(next.scheduled_at) === "TODAY" ? "Today" : dayTag(next.scheduled_at) === "TOMORROW" ? "Tomorrow" : formatPkt(next.scheduled_at, { weekday: "short", day: "numeric", month: "short" })} · ${hhmm(next.scheduled_at)} PKT`,
-                        sub2: `${next.lawyer_name || "Your lawyer"} · ${MODE_WORDS[next.mode] || next.mode}`, open: () => setOpenId(next.id), attr: { "data-next-appointment": "" },
-                    } : null,
-                    pendingCount ? {
-                        key: "waiting", dot: t.warn, title: "Waiting for a lawyer",
-                        sub: `${pendingCount} request${pendingCount === 1 ? "" : "s"} not confirmed yet`,
-                        open: () => setOpenId(upcoming.find(a => a.status === "pending").id), attr: {},
-                    } : null].filter(Boolean).map(item => (
-                        <button key={item.key} type="button" onClick={item.open} {...item.attr}
-                            style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 14, border: `1px solid ${t.border}`, background: t.card, color: t.text, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
-                            <span aria-hidden="true" style={{ width: 10, height: 10, flexShrink: 0, borderRadius: "50%", background: item.dot }} />
-                            <span style={{ flex: 1, minWidth: 0 }}>
-                                <b style={{ display: "block", fontSize: 14 }}>{item.title}</b>
-                                <span style={{ display: "block", fontSize: 12.5, color: t.textMuted }}>{item.sub}</span>
-                                {item.sub2 && <span style={{ display: "block", fontSize: 12.5, color: t.textMuted }}>{item.sub2}</span>}
-                            </span>
-                            <span aria-hidden="true" style={{ color: t.textMuted }}>›</span>
-                        </button>
-                    ))}
-                    {!next && <div style={{ padding: "12px 14px", borderRadius: 14, background: t.card, fontSize: 13, color: t.textMuted }}>Nothing booked yet. <a href="/lawyers" style={{ color: t.primary, fontWeight: 700 }}>Find a lawyer</a></div>}
-                    <div data-prepare-ai style={{ marginTop: 6, padding: "16px 14px 14px", borderRadius: 16, background: `color-mix(in srgb, ${t.primary} 12%, transparent)` }}>
-                        <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: "grid", placeItems: "center", background: GRAD, color: "#fff" }}>
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z" /><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg>
+            <div data-hub-stats style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 14 }}>
+                {stats.map(([k, label, tone, n, goTab]) => {
+                    const on = goTab && tab === goTab;
+                    const inner = (<>
+                        <span aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 11, display: "grid", placeItems: "center", color: tone, background: `color-mix(in srgb, ${tone} 16%, transparent)` }}>{ico(ICONS[k])}</span>
+                        <span style={{ minWidth: 0 }}>
+                            <span style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: ".03em", textTransform: "uppercase", color: t.textMuted, lineHeight: 1.25 }} data-hub-stat-label>{label}</span>
+                            <span style={{ display: "block", fontSize: 26, fontWeight: 800, lineHeight: 1.15, color: goTab ? tone : t.text }}>{n}</span>
                         </span>
-                        <div style={{ fontSize: 17, fontWeight: 800, color: t.text, marginTop: 10, lineHeight: 1.3 }}>Not sure what to ask?</div>
-                        <div style={{ fontSize: 13, color: t.textMuted, marginTop: 4, lineHeight: 1.5 }}>Prepare with AI Chat before you meet: the questions to ask and the documents to bring.</div>
-                        <a href="/chat" style={{ ...hubBtn("prim", t), marginTop: 12, height: 38 }}>Prepare with AI</a>
-                    </div>
-                </aside>
+                    </>);
+                    const box = { display: "flex", alignItems: "center", gap: 12, padding: "16px 14px", borderRadius: 16, textAlign: "left", fontFamily: "inherit", color: t.text,
+                        border: `1px solid ${on ? `color-mix(in srgb, ${tone} 70%, transparent)` : goTab ? `color-mix(in srgb, ${tone} 35%, ${t.border})` : t.border}`,
+                        background: on ? `color-mix(in srgb, ${tone} 9%, ${t.card})` : t.card, transition: "border-color .15s, background .15s, transform .15s" };
+                    return goTab
+                        ? <button key={k} type="button" data-hub-stat={k} aria-pressed={on} onClick={() => pickTab(goTab)} className="hub-stat" style={{ ...box, cursor: "pointer" }}>{inner}</button>
+                        : <div key={k} data-hub-stat={k} style={box}>{inner}</div>;
+                })}
+            </div>
 
-                <section aria-label={tab} data-hub-list style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0, padding: 14, borderRadius: 22,
-                    border: `1px solid ${t.border}`, background: `color-mix(in srgb, ${t.card} 55%, ${t.bg})` }}>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "4px 6px 2px" }}>
-                        <b style={{ fontSize: 16, color: t.text }}>{{ upcoming: "Upcoming appointments", past: "Past appointments", cancelled: "Cancelled appointments" }[tab]}</b>
-                        <span style={{ fontSize: 12.5, color: t.textMuted }}>{shown.length} · {tab === "upcoming" ? "soonest first" : "most recent first"}</span>
-                    </div>
-                    {loading && !appointments.length && <div style={{ fontSize: 13, color: t.textMuted }}>Loading your appointments…</div>}
-                    {!loading && !shown.length && !refreshError && (
-                        <div style={{ padding: "40px 20px", textAlign: "center", borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-                            <div style={{ fontSize: 16, fontWeight: 800, color: t.text }}>
-                                {day ? "Nothing on this day in this list" : tab === "upcoming" ? "Nothing coming up" : tab === "past" ? "No past appointments yet" : "Nothing cancelled"}
-                            </div>
-                            {tab === "upcoming" && !day && <a href="/lawyers" style={{ ...hubBtn("prim", t), marginTop: 14 }}>Find a lawyer</a>}
-                        </div>
-                    )}
-                    {shown.map(appt => {
-                        const chip = hubChip(appt, t);
-                        const isToday = dayTag(appt.scheduled_at) === "TODAY";
-                        const joinable = appt.status === "confirmed" && !apptEnded(appt) && appt.meeting_link;
-                        // No pasted link, but in-app video is on: Join opens the appointment, where the call starts.
-                        const videoJoinable = !joinable && video && appt.status === "confirmed" && appt.mode === "video" && !apptEnded(appt);
-                        const end = appt.end_at || new Date(at(appt) + (appt.duration_minutes || 60) * 60000).toISOString();
-                        const line = lawyerLine(appt);
+            <section aria-label={tab} data-hub-list style={{ borderRadius: 18, border: `1px solid ${t.border}`, background: t.card, minWidth: 0 }}>
+                <style>{`[data-hub-list] .hub-tr:hover>td{background:color-mix(in srgb, ${t.primary} 7%, transparent)}`}</style>
+                <div data-hub-filters style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "16px 18px 0" }}>
+                    <label style={{ position: "relative", flex: "1 1 260px" }}>
+                        <span style={SR_ONLY}>Search lawyer or case</span>
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={t.textMuted} strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 12, top: 12 }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                        <input data-hub-search value={q} onChange={e => { setQ(e.target.value); setPage(1); }} placeholder="Search lawyer or case"
+                            style={{ ...ctl, width: "100%", padding: "0 12px 0 36px" }} />
+                    </label>
+                    <select aria-label="Status" data-hub-filter="status" value={fStatus} onChange={e => { setFStatus(e.target.value); setPage(1); }} style={{ ...ctl, padding: "0 10px", minWidth: 150 }}>
+                        <option value="all">All statuses</option>
+                        {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select aria-label="Type" data-hub-filter="type" value={fType} onChange={e => { setFType(e.target.value); setPage(1); }} style={{ ...ctl, padding: "0 10px", minWidth: 130 }}>
+                        <option value="all">All types</option>
+                        <option value="video">Video call</option>
+                        <option value="in_person">In person</option>
+                        <option value="phone">Phone</option>
+                    </select>
+                    <select aria-label="Date" data-hub-filter="date" value={fDate} onChange={e => { setFDate(e.target.value); setPage(1); }} style={{ ...ctl, padding: "0 10px", minWidth: 140 }}>
+                        <option value="any">Any date</option>
+                        <option value="today">Today</option>
+                        <option value="next7">Next 7 days</option>
+                        <option value="month">This month</option>
+                        <option value="last30">Last 30 days</option>
+                    </select>
+                </div>
+
+                <nav aria-label="Filter appointments" style={{ display: "flex", gap: 22, padding: "0 18px", marginTop: 14, borderBottom: `1px solid ${t.border}` }}>
+                    {[["upcoming", "Upcoming"], ["waiting", "Waiting"], ["past", "Past"], ["cancelled", "Cancelled"]].map(([k, label]) => {
+                        const on = tab === k;
                         return (
-                            <article key={appt.id} data-hub-row={appt.id} data-case-meeting={appt.case_meeting || undefined}
-                                style={{ display: "grid", gridTemplateColumns: "104px 52px minmax(0,1fr) auto", gap: 16, alignItems: "center", padding: "16px 18px", borderRadius: 16,
-                                    background: t.card, border: `1px solid ${isToday && appt.status === "confirmed" ? `${t.primary}80` : t.border}`,
-                                    // A meeting on a case your lawyer is handling (2026-10-20), marked apart from a consultation.
-                                    ...(appt.case_meeting ? { borderLeft: `4px solid ${CASE_MEETING_BLUE}`, paddingLeft: 15 } : {}) }}>
-                                <div>
-                                    {isToday && <span style={{ display: "inline-flex", height: 22, alignItems: "center", padding: "0 8px", borderRadius: 999, background: `${t.primary}24`, color: t.primary, fontSize: 11, fontWeight: 800, marginBottom: 6 }}>Today</span>}
-                                    <div style={{ fontSize: 11, fontWeight: 800, color: t.textMuted }}>{String(formatPkt(appt.scheduled_at, { weekday: "short" })).toUpperCase()}</div>
-                                    <b style={{ fontSize: 19, color: t.text }}>{formatPkt(appt.scheduled_at, { day: "numeric", month: "short" })}</b>
-                                    <div style={{ fontSize: 12.5, color: t.textMuted }}>{hhmm(appt.scheduled_at)} – {hhmm(end)}</div>
-                                </div>
-                                <span aria-hidden="true" style={{ width: 52, height: 52, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, color: "#fff", background: GRAD }}>{initialsOf(appt.lawyer_name)}</span>
-                                <div style={{ minWidth: 0 }}>
-                                    <b style={{ fontSize: 16, color: t.text }}>{appt.lawyer_name || "Your lawyer"}</b>
-                                    {appt.case_meeting && <span data-case-meeting-chip style={{ display: "inline-flex", alignItems: "center", height: 22, padding: "0 9px", marginLeft: 8, borderRadius: 999, fontSize: 11.5, fontWeight: 800, color: CASE_MEETING_BLUE, background: `${CASE_MEETING_BLUE}1f`, border: `1px solid ${CASE_MEETING_BLUE}66`, verticalAlign: "middle" }}>Case meeting{appt.case_number ? ` · ${appt.case_number}` : ""}</span>}
-                                    <div style={{ fontSize: 12.5, color: t.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line || "Lawyer"} · {aboutOf(appt, caseTitles)}</div>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: t.textMuted, marginTop: 6 }}><span style={{ color: t.primary }}>{MODE_GLYPH[appt.mode]}</span>{MODE_LONG[appt.mode] || appt.mode}</div>
-                                </div>
-                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-                                    <span style={{ display: "inline-flex", alignItems: "center", height: 26, padding: "0 10px", borderRadius: 999, fontSize: 12, fontWeight: 800, background: chip.bg, color: chip.color, whiteSpace: "nowrap" }}>{chip.text}</span>
-                                    <div style={{ display: "flex", gap: 6 }}>
-                                        <button type="button" data-open-appt onClick={() => setOpenId(appt.id)} style={hubBtn(joinable || videoJoinable ? "ghost" : appt.status === "completed" ? "ghost" : "prim", t)}>View details</button>
-                                        {joinable && <a href={appt.meeting_link} target="_blank" rel="noreferrer" style={hubBtn("prim", t)}>Join meeting</a>}
-                                        {videoJoinable && <button type="button" data-join-video-card onClick={() => setOpenId(appt.id)} style={hubBtn("prim", t)}>Join video</button>}
-                                        {appt.status === "completed" && !engByAppt[appt.id] && <button type="button" data-row-hire onClick={() => setHireFor(appt)} style={{ ...hubBtn("prim", t), fontFamily: "inherit" }}>Hire</button>}
-                                        {appt.status === "completed" && <button type="button" data-row-review onClick={() => setReviewFor(appt)} style={{ ...hubBtn("ghost", t), fontFamily: "inherit" }}>Review</button>}
-                                        {appt.status === "completed" && engByAppt[appt.id] && (() => {
-                                            const eng = engByAppt[appt.id];
-                                            const st = eng.status;
-                                            // "Open case" opens THAT case (2026-11-23), not whichever Tracking picks first.
-                                            const [label, href, kind] = st === "terms_proposed" ? ["Review terms", "/lawyers", "prim"]
-                                                : st === "requested" ? ["Hire requested", "/lawyers", "ghost"]
-                                                : (st === "accepted" || st === "completed") ? ["Open case", matterHref(eng.case_id, { engagement: eng.id }), "ghost"] : [null];
-                                            if (!label) return null;
-                                            return HIRE_HERE.has(st)
-                                                ? <button type="button" data-hire-state={st} onClick={() => setHireFor(appt)} style={{ ...hubBtn(kind, t), fontFamily: "inherit" }}>{label}</button>
-                                                : <a href={href} data-hire-state={st} style={hubBtn(kind, t)}>{label}</a>;
-                                        })()}
-                                    </div>
-                                </div>
-                            </article>
+                            <button key={k} type="button" aria-pressed={on} data-hub-tab={k} onClick={() => pickTab(k)}
+                                style={{ height: 44, padding: "0 2px", border: 0, borderBottom: `2px solid ${on ? t.primary : "transparent"}`, marginBottom: -1, background: "none",
+                                    color: on ? t.text : t.textMuted, fontFamily: "inherit", fontSize: 14, fontWeight: on ? 800 : 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8 }}>
+                                {label}
+                                <span style={{ minWidth: 22, height: 22, padding: "0 7px", borderRadius: 999, display: "inline-grid", placeItems: "center", fontSize: 12, fontWeight: 800, boxSizing: "border-box",
+                                    background: on ? `color-mix(in srgb, ${t.primary} 20%, transparent)` : t.inputBg, color: on ? t.primary : t.textMuted }}>{lists[k].length}</span>
+                            </button>
                         );
                     })}
-                    {moreError && <div role="alert" style={{ fontSize: 12.5, color: t.danger }}>{moreError} The appointments already shown are unaffected.</div>}
-                    <div style={{ textAlign: "center" }}>
-                        {!complete && appointments.length > 0 && (
-                            <button type="button" onClick={onLoadMore} disabled={loadingMore} style={hubBtn("ghost", t)}>{loadingMore ? "Loading…" : "Load more appointments"}</button>
-                        )}
-                        {appointments.length > 0 && (
-                            <div style={{ fontSize: 11.5, color: t.textFaint, marginTop: 8 }}>
-                                {Number.isInteger(total) ? `Showing ${appointments.length} of ${total}` : `Showing ${appointments.length}`}{complete ? " — that is all of them." : ""}
-                            </div>
-                        )}
+                </nav>
+
+                {loading && !appointments.length && <div style={{ padding: "18px", fontSize: 13, color: t.textMuted }}>Loading your appointments…</div>}
+                {!loading && !shown.length && !refreshError && (
+                    <div style={{ padding: "44px 20px", textAlign: "center" }}>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: t.text }}>{emptyText}</div>
+                        {filtering
+                            ? <button type="button" onClick={() => { setQ(""); setFStatus("all"); setFType("all"); setFDate("any"); setPage(1); }} style={{ ...BTN.teal, height: 38, marginTop: 14 }}>Clear filters</button>
+                            : tab === "upcoming" && <a href="/lawyers" style={{ ...hubBtn("prim", t), marginTop: 14 }}>Find a lawyer</a>}
                     </div>
-                </section>
-            </div>
+                )}
+                {shown.length > 0 && (
+                    <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
+                            <thead>
+                                <tr>
+                                    <th style={th}>{sortHead("lawyer", "Lawyer")}</th>
+                                    <th style={th}>{sortHead("about", "Case")}</th>
+                                    <th style={th}>{sortHead("date", "Date & time")}</th>
+                                    <th style={th}>Type</th>
+                                    <th style={th}>Status</th>
+                                    <th style={{ ...th, textAlign: "right" }}><span style={SR_ONLY}>Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {shown.map(appt => {
+                                    const chip = appt.status === "pending" && apptEnded(appt) ? { text: "Not confirmed", bg: t.inputBg, color: t.textMuted } : hubChip(appt, t); // a request whose time passed unconfirmed is not still waiting
+                                    const isToday = dayTag(appt.scheduled_at) === "TODAY";
+                                    const joinable = appt.status === "confirmed" && !apptEnded(appt) && appt.meeting_link;
+                                    // No pasted link, but in-app video is on: Join opens the appointment, where the call starts.
+                                    const videoJoinable = !joinable && video && appt.status === "confirmed" && appt.mode === "video" && !apptEnded(appt);
+                                    const end = appt.end_at || new Date(at(appt) + (appt.duration_minutes || 60) * 60000).toISOString();
+                                    const line = lawyerLine(appt);
+                                    const eng = engByAppt[appt.id] || null;
+                                    const rebook = appt.status === "cancelled" || appt.status === "expired" || (appt.status === "pending" && apptEnded(appt));
+                                    return (
+                                        <tr key={appt.id} data-hub-row={appt.id} data-case-meeting={appt.case_meeting || undefined} className="hub-tr" title="Open appointment"
+                                            // The whole row opens the appointment page (as the old cards did); its own buttons and links keep their job.
+                                            onClick={e => { if (!e.target.closest("a,button,input,select")) setOpenId(appt.id); }}
+                                            style={{ cursor: "pointer", background: isToday && appt.status === "confirmed" ? `color-mix(in srgb, ${t.primary} 7%, transparent)` : "transparent" }}>
+                                            <td style={{ ...td, ...(appt.case_meeting ? { boxShadow: `inset 4px 0 0 ${CASE_MEETING_BLUE}` } : {}) }}>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                                                    <span aria-hidden="true" style={{ width: 38, height: 38, flex: "none", borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 13, fontWeight: 800, color: "#fff", background: GRAD }}>{initialsOf(appt.lawyer_name)}</span>
+                                                    <div style={{ minWidth: 0 }}>
+                                                        <b style={{ fontSize: 14, color: t.text }}>{appt.lawyer_name || "Your lawyer"}</b>
+                                                        {appt.case_meeting && <span data-case-meeting-chip style={{ display: "inline-flex", alignItems: "center", height: 20, padding: "0 8px", marginLeft: 8, borderRadius: 999, fontSize: 11, fontWeight: 800, color: CASE_MEETING_BLUE, background: `${CASE_MEETING_BLUE}1f`, border: `1px solid ${CASE_MEETING_BLUE}66`, verticalAlign: "middle" }}>Case meeting{appt.case_number ? ` · ${appt.case_number}` : ""}</span>}
+                                                        {line && <div style={{ fontSize: 12, color: t.textMuted, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</div>}
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td style={{ ...td, maxWidth: 220 }} title={aboutOf(appt, caseTitles)}><div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{aboutOf(appt, caseTitles)}</div></td>
+                                            <td style={{ ...td, whiteSpace: "nowrap" }}>
+                                                <div style={{ fontWeight: 700 }}>{formatPkt(appt.scheduled_at, { day: "numeric", month: "short", year: "numeric" })} · {hhmm(appt.scheduled_at)}</div>
+                                                <div style={{ fontSize: 12, color: isToday ? t.primary : t.textMuted, fontWeight: isToday ? 800 : 500 }}>{isToday ? "Today" : formatPkt(appt.scheduled_at, { weekday: "long" })} · until {hhmm(end)}</div>
+                                            </td>
+                                            <td style={td}>
+                                                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 26, padding: "0 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap",
+                                                    background: t.inputBg, border: `1px solid ${t.border}`, color: t.text }}>
+                                                    <span aria-hidden="true" style={{ color: TEAL_INK }}>{MODE_GLYPH[appt.mode]}</span>{MODE_WORDS[appt.mode] || appt.mode}
+                                                </span>
+                                            </td>
+                                            <td style={td}>
+                                                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 26, padding: "0 10px", borderRadius: 999, fontSize: 12, fontWeight: 800, background: chip.bg, color: chip.color, whiteSpace: "nowrap" }}>
+                                                    <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "currentColor" }} />{chip.text.replace(/^✓ /, "")}
+                                                </span>
+                                            </td>
+                                            <td style={{ ...td, textAlign: "right" }}>
+                                                <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                                                    {joinable && <a href={appt.meeting_link} target="_blank" rel="noreferrer" style={BTN.prim}>Join meeting</a>}
+                                                    {videoJoinable && <button type="button" data-join-video-card onClick={() => setOpenId(appt.id)} style={BTN.prim}>Join video</button>}
+                                                    {appt.status === "completed" && !eng && <button type="button" data-row-hire onClick={() => setHireFor(appt)} style={BTN.prim}>Hire</button>}
+                                                    {appt.status === "completed" && eng && (() => {
+                                                        const st = eng.status;
+                                                        // "Open case" opens THAT case (2026-11-23), not whichever Tracking picks first.
+                                                        const [label, href, kind] = st === "terms_proposed" ? ["Review terms", "/lawyers", "gold"]
+                                                            : st === "requested" ? ["Hire requested", "/lawyers", "neutral"]
+                                                            : (st === "accepted" || st === "completed") ? ["Open case", matterHref(eng.case_id, { engagement: eng.id }), "teal"] : [null];
+                                                        if (!label) return null;
+                                                        return HIRE_HERE.has(st)
+                                                            ? <button type="button" data-hire-state={st} onClick={() => setHireFor(appt)} style={BTN[kind]}>{label}</button>
+                                                            : <a href={href} data-hire-state={st} style={BTN[kind]}>{label}</a>;
+                                                    })()}
+                                                    {appt.status === "completed" && <button type="button" data-row-review onClick={() => setReviewFor(appt)} style={BTN.neutral}>Review</button>}
+                                                    {rebook && appt.lawyer_id && <a href={lawyerHref(appt, "book")} data-row-rebook style={BTN.teal}>Book again</a>}
+                                                    <button type="button" data-open-appt onClick={() => setOpenId(appt.id)} aria-label="View details" title="View details" style={iconBtn}>
+                                                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                                                    </button>
+                                                    <button type="button" data-row-message onClick={() => { setThreadFor(appt.id); setOpenId(appt.id); }} aria-label="Messages" title="Messages" style={iconBtn}>
+                                                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M20.5 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 20.5 12z" /></svg>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+
+                {moreError && <div role="alert" style={{ padding: "10px 18px 0", fontSize: 12.5, color: t.danger }}>{moreError} The appointments already shown are unaffected.</div>}
+                {appointments.length > 0 && (
+                    <footer data-hub-footer style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "12px 18px", fontSize: 13, color: t.textMuted }}>
+                        <span style={{ flex: 1 }}>Showing {shown.length} of {rowsSorted.length}</span>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>Rows per page
+                            <select aria-label="Rows per page" value={perPage} onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }} style={{ ...ctl, height: 32, padding: "0 6px" }}>
+                                {[10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                            </select>
+                        </label>
+                        <span>Page {pageNo} of {pages}</span>
+                        <span style={{ display: "inline-flex", gap: 6 }}>
+                            <button type="button" aria-label="Previous page" disabled={pageNo <= 1} onClick={() => setPage(pageNo - 1)} style={{ ...iconBtn, fontSize: 18, opacity: pageNo <= 1 ? .45 : 1, cursor: pageNo <= 1 ? "default" : "pointer" }}>‹</button>
+                            <button type="button" aria-label="Next page" disabled={pageNo >= pages} onClick={() => setPage(pageNo + 1)} style={{ ...iconBtn, fontSize: 18, opacity: pageNo >= pages ? .45 : 1, cursor: pageNo >= pages ? "default" : "pointer" }}>›</button>
+                        </span>
+                    </footer>
+                )}
+                {appointments.length > 0 && (!complete || Number.isInteger(total)) && (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: "0 18px 14px", fontSize: 11.5, color: t.textFaint }}>
+                        {!complete && <button type="button" onClick={onLoadMore} disabled={loadingMore} style={{ ...BTN.neutral, height: 34 }}>{loadingMore ? "Loading…" : "Load more appointments"}</button>}
+                        <span>{Number.isInteger(total) ? `Loaded ${appointments.length} of ${total}` : `Loaded ${appointments.length}`}{complete ? " — that is all of them." : ""}</span>
+                    </div>
+                )}
+            </section>
         </div>
     );
 }
@@ -4880,6 +5511,12 @@ export default function Module7({ isDark, standalone = null }) {
         setShowMatters(false); setShowAllPayments(false);
         pushHref(matterHref(id, { tab: "summary", engagement }));
     };
+    const goCaseTab = (id, tab) => {
+        setFocusEngagement(null); setFocusPayment(null);
+        setCaseLinkError(null); setActiveCaseId(id); setPage(TAB_TO_PAGE[tab] || "overview");
+        setShowMatters(false); setShowAllPayments(false);
+        pushHref(matterHref(id, { tab }));
+    };
     const goMatters = () => { setFocusEngagement(null); setFocusPayment(null); setShowAllPayments(false); setShowMatters(true); pushHref("/tracking"); };
     const goAllPayments = () => { setFocusEngagement(null); setFocusPayment(null); setShowMatters(false); setShowAllPayments(true); pushHref("/tracking?view=payments"); };
     useEffect(() => {
@@ -4926,6 +5563,7 @@ export default function Module7({ isDark, standalone = null }) {
         else if (action === "agreements") clientRouter.push(`/agreements${eng?.action === "agreements" && eng.id ? `?agreement=${encodeURIComponent(eng.id)}` : ""}`);
         else if (action === "appointment" && eng?.id) clientRouter.push(`/appointments?appointment=${encodeURIComponent(eng.id)}`);
         else if (action === "find-lawyer") clientRouter.push("/lawyers");
+        else if (action === "appointments") clientRouter.push("/appointments");
         else if (action === "book" && eng) clientRouter.push(lawyerHref({ lawyer_id: eng.lawyer_id, lawyer_name: eng.lawyer_name }, "book"));
     };
 
@@ -4975,14 +5613,14 @@ export default function Module7({ isDark, standalone = null }) {
         <div role="alert" data-case-link-error={caseLinkError} style={{ maxWidth: 640, margin: "40px auto", padding: "22px 24px", borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, color: t.text }}>
             <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>
                 {caseLinkError === "draft" ? "This case is still a draft"
-                    : caseLinkError === "load" ? "This matter could not be loaded"
+                    : caseLinkError === "load" ? "This case could not be loaded"
                     : "This case could not be opened"}
             </div>
             <div style={{ fontSize: 13.5, color: t.textMuted, marginBottom: 14 }}>
                 {caseLinkError === "draft"
                     ? "Confirm it at the end of your Legal Intake first; it opens here after that."
                     : caseLinkError === "load"
-                        ? "The connection failed, so the matter may still exist. Try again before assuming it is unavailable."
+                        ? "The connection failed, so the case may still exist. Try again before assuming it is unavailable."
                     : "It may have been removed, or it is not on your account. Nothing from another case is shown instead."}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
@@ -4990,7 +5628,7 @@ export default function Module7({ isDark, standalone = null }) {
                 {caseLinkError === "load" && <button type="button" data-retry-case-link onClick={() => {
                     setCaseLinkError(null); setCaseLinkLoading(true); setCaseLinkTry(v => v + 1); loadCases();
                 }} style={hubBtn("prim", t)}>Try again</button>}
-                <a href="/tracking" style={{ ...hubBtn("ghost", t), textDecoration: "none" }}>Show all my matters</a>
+                <a href="/tracking" style={{ ...hubBtn("ghost", t), textDecoration: "none" }}>Show all my cases</a>
             </div>
         </div>
     ) : pageFn(props);
@@ -5030,11 +5668,11 @@ export default function Module7({ isDark, standalone = null }) {
                         <PagePayments t={t} caseId={null} focusPaymentId={globalPayments ? paymentParam : null} />
                     </>) : showMatters ? (
                         <MyMatters t={t} cases={displayCases} drafts={draftMatters} casesState={casesState} onRetry={loadCases}
-                            onAllPayments={goAllPayments} onOpen={goCase}
+                            onAllPayments={goAllPayments} onOpen={goCase} onOpenTab={goCaseTab}
                             onOpenAppointment={id => clientRouter.push(`/appointments?appointment=${encodeURIComponent(id)}`)} />
                     ) : (<>
                         <CaseBar t={t} page={page} onNavigate={goPage} activeCase={caseLinkError || caseIsOpening ? null : activeCase}
-                            cases={displayCases} onCaseSwitch={goCase} onMatters={goMatters} />
+                            cases={displayCases} onCaseSwitch={goCase} onMatters={goMatters} hearings={apiHearings} steps={displayMilestones} />
                         {renderPage({ setPage: goPage, t })}
                     </>)}
                 </div>

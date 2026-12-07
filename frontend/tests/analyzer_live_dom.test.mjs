@@ -106,7 +106,10 @@ test("the file picker is disabled until the synthetic confirmation is ticked", a
     const pick = () => [...p.container.querySelectorAll("button")].find(b => b.textContent === "Select file");
     assert.equal(pick().disabled, true);
     assert.ok(p.container.querySelector("[data-upload-card]"));
-    assert.notEqual(p.container.querySelector('select[aria-label="Your side"]').style.color, "", "the side select must be themed (readable)");
+    // The side is a radio group of filled chips (2026-12-03 redesign), Tenant first.
+    const sides = [...p.container.querySelectorAll('[role="radiogroup"][aria-label="Your side"] [role="radio"]')];
+    assert.deepEqual(sides.map(b => b.dataset.side), ["tenant", "landlord", "neutral"]);
+    assert.deepEqual(sides.map(b => b.getAttribute("aria-checked")), ["true", "false", "false"]);
     await tick(p.container.querySelector("[data-attest]"));
     assert.equal(p.container.querySelector('input[type="file"]').disabled, false);
     assert.equal(pick().disabled, false);
@@ -126,6 +129,22 @@ test("files the server would refuse are refused here with the same reason", asyn
 });
 
 // ── upload ──────────────────────────────────────────────────────────────────
+
+test("the side chips choose the side the upload is read from", async () => {
+    const p = await liveScreen();
+    await tick(p.container.querySelector("[data-attest]"));
+    await chooseFile(p.container, pdf());
+    await click(p.container.querySelector('[role="radio"][data-side="landlord"]'));
+    assert.equal(p.container.querySelector('[data-side="landlord"]').getAttribute("aria-checked"), "true");
+    assert.equal(p.container.querySelector('[data-side="tenant"]').getAttribute("aria-checked"), "false");
+    api.__respond("createAnalysis", { data: { source_id: "s1", run_id: "r9", status: "queued_extract" } });
+    api.__respond("getAnalysisRun", { data: { id: "r9", status: "queued_extract", state_version: 1 } });
+    await click(buttons(p.container, "Read this document")[0]);
+    const calls = api.__calls("createAnalysis");
+    assert.deepEqual(calls[calls.length - 1].args[1], { side: "landlord" });
+    await p.unmount();
+});
+
 
 test("an upload sends the attestation version and reuses its key on retry", async () => {
     const p = await liveScreen();
@@ -334,7 +353,7 @@ test("history deletes only after confirming", async () => {
 
 test("the fictional sample stays one click away", async () => {
     const p = await liveScreen();
-    await click(buttons(p.container, "View the fictional sample instead")[0]);
+    await click(buttons(p.container, "View the fictional sample")[0]);
     assert.ok(p.container.querySelector("[data-fictional-banner]"));
     await p.unmount();
 });

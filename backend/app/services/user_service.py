@@ -105,7 +105,8 @@ async def require_reverification(user_id: str, profile: dict, why: str) -> bool:
     """
     from app.core.config import settings
 
-    if settings.lawyer_auto_approve or not profile.get("kyc_verified"):
+    from app.services import platform_settings
+    if await platform_settings.auto_approve() or not profile.get("kyc_verified"):
         return False
     await user_repo.update_one(
         {"_id": user_id},
@@ -355,7 +356,9 @@ async def _close_account_record(user: dict, *, reason: str) -> dict:
     # account ever closed collided with the first on
     # "E11000 duplicate key ... cnic_encrypted: null" and the whole write failed.
     # Unsetting is also the better erasure: the value is gone rather than blanked.
-    unsets = {"cnic_encrypted": ""}
+    # Date of birth, gender and notification choices are personal details too
+    # (2026-12-06); the closure message promises they are erased.
+    unsets = {"cnic_encrypted": "", "date_of_birth": "", "gender": "", "notification_prefs": ""}
     kyc_tombstone = {}
     # Only lawyers have this sub-document. On a client it is null, and Mongo
     # refuses to create a field inside null with
@@ -386,6 +389,18 @@ async def _close_account_record(user: dict, *, reason: str) -> dict:
     await user_repo.update_one({"_id": user_id}, {"$set": updates, "$unset": unsets})
     await auth_sessions.revoke_all_best_effort(
         user_id, reason="account_closed")
+    # Their reminders stop, and every document link they shared stops working.
+    # Best effort after the committed closure: share links also refuse a
+    # closed owner on open, so a failure here cannot leave one working.
+    try:
+        from app.db.mongodb import get_database
+        db = get_database()
+        await db["reminders"].update_many({"user_id": user_id, "status": "pending"},
+                                          {"$set": {"status": "cancelled", "cancelled_at": now}})
+        await db["document_share_links"].update_many({"owner_id": user_id, "revoked_at": None},
+                                                     {"$set": {"revoked_at": now}})
+    except Exception:  # noqa: BLE001
+        logger.exception("closure: reminders/share links not cleared for %s", user_id)
 
     # A closed lawyer must leave the candidate pool. The erasure above blanks
     # the profile in Mongo but says nothing about the vector store, and until

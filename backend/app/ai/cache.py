@@ -91,8 +91,23 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # answered from unrelated sections. Entries also carry `reported_confidence`
 # (finalizer_node); one without it would replay the model's self-report.
 # v9 (2026-12-03): a lawyer-research bail question carries the text of 497 /
-# 498 CrPC (issue_lookup.fetch_bail); a v8 entry was answered without it.
-DECISION_POLICY_VERSION = "v9"
+# 498 CrPC (issue_lookup.fetch_bail); a v8 entry was answered without it. Same
+# day: research Urdu / Roman-Urdu questions search with the deterministic
+# English query (retrieval_query.for_state), and "عمد"/"amd" add qatl-i-amd.
+# The legacy IRAC prompt's format example no longer names PPC 302.
+# v10 (2026-12-03): research punishment answers quote a cited provision's
+# omitted lettered clause (ai/punishment_clauses.py -- PPC 302(c), 25 years);
+# the IRAC prompts ask for every (a)/(b)/(c) alternative. A v9 PPC 302 answer
+# stated only death / imprisonment for life, and stated PPC 304's proof (its
+# heading: "liable to qisas") as needed for every punishment -- such a sentence
+# is now replaced by 304's own heading (punishment_clauses.scope_qisas_proof).
+# v11 (same day): the v10 demo cache already held that 304 sentence.
+# v12 (same day): "Conviction-PPC 847-19" in an LHC case title is no longer
+# read as PPC s.847 (answer_citations._FAMILY_FIRST); v11 withheld it.
+# v13 (same day): the omitted clause is quoted at the end of the Conclusion too.
+# v14 (same day): an Urdu qatl/qisas period the cited section states is kept
+# (period_support._URDU_SUBJECTS); v13 removed a correct "25 سال".
+DECISION_POLICY_VERSION = "v14"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min

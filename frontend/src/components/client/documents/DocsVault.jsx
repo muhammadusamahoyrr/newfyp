@@ -326,7 +326,7 @@ function AddDocumentsDialog({ folder, folderName, fresh = false, onDone, onClose
             <form onSubmit={submit}>
                 <h2 id="cva-title" style={{ marginBottom: 6 }}>{fresh ? `“${folder.name}” is ready. Add documents?` : `Add documents to “${folder.name}”`}</h2>
                 <p className="cv-sub" style={{ margin: "0 0 14px", fontSize: 13.5, lineHeight: 1.55 }}>
-                    Pick the papers that belong to this matter. Each one moves here from where it is now — nothing is copied or deleted.
+                    Pick the papers that belong to this case. Each one moves here from where it is now — nothing is copied or deleted.
                 </p>
                 {list === null ? (
                     <div aria-busy="true" className="cv-empty" style={{ padding: 28 }}>Loading your documents…</div>
@@ -545,7 +545,7 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
 
     const stats = [
         ["Total Documents", String(docs.items.length) + (docs.hasMore ? "+" : ""), !docs.loaded ? "Loading…" : folder ? `in “${folder.name}”` : `+${week} this week`, G.stack, "var(--brand-text)"],
-        ["Folders Created", String(folders.length), "to organize by matter or client", G.folder, "var(--gold)"],
+        ["Folders Created", String(folders.length), "to organize by case or client", G.folder, "var(--gold)"],
         ["Storage Used", "—", "tracked once uploads are connected", G.cloud, "var(--teal-ink)"],
     ];
     const tabs = [["all", "All documents", folder ? null : docs.items.length + (docs.hasMore ? "+" : "")], ["folders", "Folders", folders.length],
@@ -568,7 +568,7 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
                 <div className="cv-head">
                     <div>
                         <h1>Document <span className="cv-accent">vault</span></h1>
-                        <p>Keep the documents you draft in one place, and organize them into folders by matter, court or client.</p>
+                        <p>Keep the documents you draft in one place, and organize them into folders by case, court or client.</p>
                     </div>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                         {/* No upload backend yet: shown disabled and labelled, never as a working action. */}
@@ -663,7 +663,7 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
                                     <span>{svg(G.plus, 18)}</span> New folder
                                 </button>
                                 {folders.length === 0 && (
-                                    <div style={{ gridColumn: "1 / -1", color: "var(--muted)", fontSize: 13.5 }}>No folders yet. Make one for each matter — a case, a property, a court — and add its documents in one go.</div>
+                                    <div style={{ gridColumn: "1 / -1", color: "var(--muted)", fontSize: 13.5 }}>No folders yet. Make one for each case — a case, a property, a court — and add its documents in one go.</div>
                                 )}
                             </div>
                         )
@@ -675,7 +675,7 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
                         <div className="cv-empty">
                             <span className="cv-ic" style={{ "--c": "var(--brand-text)", width: 56, height: 56, margin: "0 auto", borderRadius: 16 }}>{svg(G.folder, 26)}</span>
                             <b>{folder ? `“${folder.name}” is empty` : "Your vault is empty"}</b>
-                            {folder ? "Add the documents that belong to this matter. They move here; nothing is copied." : "Documents you generate appear here. Uploading your own papers is coming soon."}
+                            {folder ? "Add the documents that belong to this case. They move here; nothing is copied." : "Documents you generate appear here. Uploading your own papers is coming soon."}
                             {folder && (
                                 <div style={{ marginTop: 14, display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                                     <button type="button" className="cv-cta" style={{ height: 42 }} data-add-documents-empty onClick={() => setAdding({ folder, fresh: false })}>{svg(G.plus, 17)} Add documents</button>

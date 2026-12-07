@@ -1175,6 +1175,102 @@ export async function downloadReceipt(id, filename = 'receipt.pdf') {
   return _saveBlob(res, filename);
 }
 
+// The structured case summary as a PDF (Module 2, 2026-12-05): the case's
+// client and its lawyer may download it.
+export async function downloadCaseSummaryPdf(caseId, filename = 'case-summary.pdf') {
+  const { data: res, error } = await apiFetch(`/cases/${encodeURIComponent(caseId)}/summary.pdf`, { returnResponse: true });
+  if (error) return { error: error.message || 'Download failed' };
+  return _saveBlob(res, filename);
+}
+
+// Notification preferences and personal reminders (Module 7, 2026-12-05).
+export async function getNotificationPrefs() {
+  return apiFetch('/users/me/notification-preferences');
+}
+
+export async function setNotificationPrefs(muted) {
+  return apiFetch('/users/me/notification-preferences', { method: 'PUT', body: JSON.stringify({ muted }) });
+}
+
+export async function listReminders() {
+  return apiFetch('/users/me/reminders');
+}
+
+export async function createReminder(body) {
+  return apiFetch('/users/me/reminders', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function cancelReminder(id) {
+  return apiFetch(`/users/me/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// Platform settings (Module 9, 2026-12-05).
+export async function adminGetSettings() {
+  return apiFetch('/admin/settings');
+}
+
+export async function adminUpdateSettings(changes) {
+  return apiFetch('/admin/settings', { method: 'PUT', body: JSON.stringify(changes) });
+}
+
+// The announcement and whether sign-ups are open; no sign-in needed.
+export async function getPublicSettings() {
+  return apiFetch('/settings/public');
+}
+
+// Free / Paid templates and document share links (Module 6, 2026-12-05).
+export async function adminListTemplates() {
+  return apiFetch('/admin/templates');
+}
+
+// plan: "free" | "professional" | "firm" (the website's plan names, 2026-12-06)
+export async function adminSetTemplatePlan(templateType, plan) {
+  return apiFetch(`/admin/templates/${encodeURIComponent(templateType)}`, { method: 'PUT', body: JSON.stringify({ plan }) });
+}
+
+export async function adminSetTemplatePaid(templateType, paid) {
+  return apiFetch(`/admin/templates/${encodeURIComponent(templateType)}`, { method: 'PUT', body: JSON.stringify({ paid }) });
+}
+
+export async function createShareLink(docId, revisionId = null) {
+  return apiFetch(`/documents/v2/${encodeURIComponent(docId)}/share-links`, { method: 'POST', body: JSON.stringify({ revision_id: revisionId }) });
+}
+
+export async function listShareLinks(docId) {
+  return apiFetch(`/documents/v2/${encodeURIComponent(docId)}/share-links`);
+}
+
+export async function revokeShareLink(docId, linkId) {
+  return apiFetch(`/documents/v2/${encodeURIComponent(docId)}/share-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+}
+
+// Today's AI questions against the admin's free daily limit (2026-12-06).
+export async function getChatUsage() {
+  return apiFetch('/users/me/chat-usage');
+}
+
+// Sidebar modules on/off (2026-12-06).
+export async function getMyModules() {
+  return apiFetch('/users/me/modules');
+}
+
+export async function adminGetModuleDefaults() {
+  return apiFetch('/admin/modules');
+}
+
+export async function adminSetModuleDefault(role, key, on) {
+  return apiFetch('/admin/modules', { method: 'PUT', body: JSON.stringify({ role, key, on }) });
+}
+
+export async function adminGetUserModules(userId) {
+  return apiFetch(`/admin/users/${encodeURIComponent(userId)}/modules`);
+}
+
+// value: true | false | null (null = follow the role default)
+export async function adminSetUserModule(userId, key, value) {
+  return apiFetch(`/admin/users/${encodeURIComponent(userId)}/modules`, { method: 'PUT', body: JSON.stringify({ key, value }) });
+}
+
 // ─── Billing / subscription ──────────────────────────────────────────────────
 
 export async function billingPlans() {
@@ -1207,6 +1303,14 @@ export async function createCauselistWatch({ case_no, title_hint, case_id } = {}
 
 export async function listCauselistWatches() {
   return apiFetch('/causelist/watches');
+}
+
+// Link a watch to one of my cases (case_id), or unlink it (null).
+export async function linkCauselistWatch(id, case_id) {
+  return apiFetch(`/causelist/watches/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ case_id: case_id || null }),
+  });
 }
 
 export async function deleteCauselistWatch(id) {
@@ -1246,6 +1350,12 @@ export async function saveDocDraft({ draft_id, title, content, template_name, te
 
 export async function listDocDrafts() {
   return apiFetch('/documents/drafts');
+}
+
+/** The client deletes their own case that never went anywhere (no lawyer,
+ *  nothing linked). The server refuses anything with a history (409). */
+export async function deleteCase(caseId) {
+  return apiFetch(`/cases/${caseId}`, { method: 'DELETE' });
 }
 
 export async function deleteDocDraft(id) {
@@ -1771,7 +1881,14 @@ export async function listAgreements({ page = 1, page_size = 20, status = null,
   if (case_id) p.set('case_id', case_id);
   else if (unlinked) p.set('unlinked', 'true');   // on no matter
   if (archived) p.set('archived', 'true');
-  return apiFetch(`/agreements?${p}`);
+  const r = await apiFetch(`/agreements?${p}`);
+  // Agreements turned off for this user by the admin (2026-12-06): every screen
+  // that lists them (Overview, My Cases, a case, the lawyer dashboard) reads
+  // "none" instead of "could not load". The Agreements page itself is locked.
+  if (r?.status === 403 && (r.error?.code === 'module_off' || r.error?.error?.code === 'module_off')) {
+    return { data: { items: [], total: 0, page: 1, pages: 1 }, error: null, status: 200, moduleOff: true };
+  }
+  return r;
 }
 
 /* Download the executed agreement with its signature record.
@@ -2421,10 +2538,14 @@ export async function adminListUsers({ page = 1, pageSize = 20, role, search } =
 
 // No password: the new user is emailed a link to set their own, so no admin
 // ever knows another person's password. The response carries setup_link_sent.
-export async function adminCreateUser({ full_name, email, role }) {
+// The body is the Add-a-user form: name, email, role, plus that role's own
+// fields (phone/province; a lawyer's bar number, practice areas, office and
+// fee; a client's source and note; an admin's reason and acknowledgement).
+// The server checks the same rules (AdminUserCreate).
+export async function adminCreateUser(body) {
   return apiFetch('/admin/users', {
     method: 'POST',
-    body: JSON.stringify({ full_name, email, role }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -2445,10 +2566,12 @@ export async function adminDeleteUser(userId) {
   return apiFetch(`/admin/users/${userId}`, { method: 'DELETE' });
 }
 
-export async function adminListCases({ page = 1, pageSize = 20, status, search } = {}) {
+export async function adminListCases({ page = 1, pageSize = 20, status, search, stale = false } = {}) {
   const q = new URLSearchParams({ page, page_size: pageSize });
   if (status && status !== 'all') q.set('status', status);
   if (search) q.set('search', search);
+  // Live cases with no update for 30+ days, counted by the server (2026-12-05).
+  if (stale) q.set('stale', 'true');
   return apiFetch(`/admin/cases?${q}`);
 }
 
@@ -2459,6 +2582,24 @@ export async function adminEndCase(caseId, status, reason) {
     method: 'POST',
     body: JSON.stringify({ status, reason }),
   });
+}
+
+// Payments, admin view (2026-12-05): every fee and lawyer plan asked or paid in
+// the last `days` days (0 = all time). Read only.
+export async function adminListPayments({ days = 365 } = {}) {
+  return apiFetch(`/admin/payments?days=${encodeURIComponent(days)}`);
+}
+
+// The same receipt the client gets, for a paid payment. The server records each download.
+export async function adminDownloadPaymentReceipt(id, filename = 'receipt.pdf') {
+  const { data: res, error } = await apiFetch(`/admin/payments/${encodeURIComponent(id)}/receipt`, { returnResponse: true });
+  if (error) return { error: error.message || 'Download failed' };
+  return _saveBlob(res, filename);
+}
+
+// Dashboard calendar: appointments per day of one month ("YYYY-MM"). Counts only.
+export async function adminAppointmentsPerDay(month) {
+  return apiFetch(`/admin/appointments/per-day?month=${encodeURIComponent(month)}`);
 }
 
 export async function adminListLawyers() {

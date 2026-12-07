@@ -66,9 +66,9 @@ const TOOLS_CSS = `[data-tools-ws]{flex:none;min-height:100%;color:var(--ink);fo
 /* CALCULATORS, STYLE A (2026-11-27): tabs under the title, heirs in two
    columns, the result side laid out before the first calculation. */
 [data-tools-ws] .lt-tabs{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
-[data-tools-ws] .lt-tabs button{height:34px;padding:0 16px;border-radius:999px;border:0;background:none;color:var(--ink);font-size:13.5px;font-weight:700;cursor:pointer}
-[data-tools-ws] .lt-tabs button[aria-pressed="true"]{background:#F3F2F4;color:#2A282C;box-shadow:none}
-[data-tools-ws][data-mode="light"] .lt-tabs button[aria-pressed="true"]{background:var(--chip-on-bg,#1A2E35);color:var(--chip-on-ink,#EAF2F4)}
+[data-tools-ws] .lt-tabs button{height:34px;padding:0 16px;border-radius:999px;border:0;background:var(--chip-n);color:var(--ink);font-size:13.5px;font-weight:700;cursor:pointer;transition:background .15s}
+[data-tools-ws] .lt-tabs button:hover{background:var(--hover-tint)}
+[data-tools-ws] .lt-tabs button[aria-pressed="true"]{background:var(--brand-solid);color:var(--on-brand);box-shadow:none}
 [data-tools-ws] .lt-grid{grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:16px}
 [data-tools-ws] .lt-card{border-radius:16px;padding:18px}
 [data-tools-ws] .lt-card h2{font-size:15px}

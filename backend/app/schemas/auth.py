@@ -61,6 +61,7 @@ class AuthSessionItem(BaseModel):
 
 class AuthSessionList(BaseModel):
     items: list[AuthSessionItem]
+    total: int = 0
 
 
 class SessionsRevoked(BaseModel):

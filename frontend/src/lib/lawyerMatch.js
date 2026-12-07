@@ -80,7 +80,7 @@ export function matchHeading(kind, { count = 0, suggestLawyer = false } = {}) {
             show: true, ranked: false,
             // Not "matched": these lawyers handle this kind of matter; nobody
             // has compared them with the client's facts.
-            title: "Lawyers who handle this kind of matter",
+            title: "Lawyers who handle this kind of case",
         };
     }
     if (kind === KIND_MATCHED && count > 0) {

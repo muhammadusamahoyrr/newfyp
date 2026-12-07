@@ -81,11 +81,6 @@ test("Cases shows each backend status by name, and closed cases under History", 
     await view.unmount();
 });
 
-test("Dashboard rows use the same labels", async () => {
-    const view = await mount(DashboardPage);
-    const text = view.container.textContent;
-    assert.match(text, /In Progress/);
-    assert.match(text, /Awaiting Lawyer/);
-    assert.doesNotMatch(text, /Filed/);
-    await view.unmount();
-});
+// "Dashboard rows use the same labels" was retired 2026-12-04: the v4 dashboard
+// has no case rows (counters and charts only). Its case counters are covered
+// in lawyer_dashboard_numbers.test.mjs.

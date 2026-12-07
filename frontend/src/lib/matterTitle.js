@@ -11,13 +11,13 @@
  * `aria-label`, via `fullMatterTitle`. */
 
 /** Whitespace collapsed; never empty. */
-export function fullMatterTitle(title, fallback = "Untitled matter") {
+export function fullMatterTitle(title, fallback = "Untitled case") {
     const t = String(title ?? "").replace(/\s+/g, " ").trim();
     return t || fallback;
 }
 
 /** At most `max` characters, cut at a word where possible, ending in "…". */
-export function shortMatterTitle(title, max = 60, fallback = "Untitled matter") {
+export function shortMatterTitle(title, max = 60, fallback = "Untitled case") {
     const t = fullMatterTitle(title, fallback);
     if (t.length <= max) return t;
     const cut = t.slice(0, max - 1);

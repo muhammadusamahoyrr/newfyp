@@ -161,3 +161,19 @@ test("the pages' versions match what the server records", () => {
         assert.equal(fe, be, `${name} differs between the page and the server`);
     }
 });
+
+/* Sign-ups the admin paused (Module 9, 2026-12-05). */
+test("a paused role says so and sends nothing; the other role still signs up", async () => {
+    replies["/settings/public"] = [200, { announcement: "", client_signups_open: false, lawyer_signups_open: true }];
+    const view = await mount(RegisterPage);
+    await settle(40);
+    assert.match(view.container.querySelector("[data-signups-paused]").textContent, /New client sign-ups are paused/);
+    await fillSignUp(view);
+    await click(view.container.querySelector(".aa-check input"));
+    await click(button(view.container, "Create account"));
+    assert.equal(calls.filter(c => c.path === "/auth/register").length, 0, "a paused sign-up was sent");
+
+    await click(button(view.container, "a lawyer"));
+    assert.equal(view.container.querySelector("[data-signups-paused]"), null, "lawyer sign-ups are open");
+    await view.unmount();
+});

@@ -192,13 +192,7 @@ async def create_watch(
                 "Upgrade to Professional for unlimited watches."
             )
 
-    # A linked case must be one this lawyer is on. The id flows into hearing
-    # entries and reminders, so an unchecked one would attach this lawyer's
-    # listing to somebody else's case.
-    if case_id:
-        from app.db.collections import get_cases_col
-        if not await get_cases_col().find_one({"_id": case_id, "lawyer_id": lawyer_id}, {"_id": 1}):
-            raise AppValidationError("That case is not one of yours to link this watch to")
+    await _check_own_case(lawyer_id, case_id)
 
     watch = {
         "_id": secrets.token_urlsafe(16),
@@ -227,6 +221,30 @@ async def create_watch(
             ) from None
         raise AppValidationError(f"You are already watching {norm}") from None
     return watch
+
+
+async def _check_own_case(lawyer_id: str, case_id: str | None) -> None:
+    """A linked case must be one this lawyer is on. The id flows into hearing
+    entries and reminders, so an unchecked one would attach this lawyer's
+    listing to somebody else's case."""
+    if case_id:
+        from app.db.collections import get_cases_col
+        if not await get_cases_col().find_one({"_id": case_id, "lawyer_id": lawyer_id}, {"_id": 1}):
+            raise AppValidationError("That case is not one of yours to link this watch to")
+
+
+async def link_watch(watch_id: str, lawyer_id: str, case_id: str | None) -> dict:
+    """Link a watch to one of this lawyer's cases (or unlink it with None).
+    The listings already found for the watch follow it, so "Open case" works
+    for them too."""
+    watch = await watch_repo.find_by_id(watch_id)
+    if not watch or watch["lawyer_id"] != lawyer_id:
+        raise NotFoundError("Watch")
+    case_id = case_id or None
+    await _check_own_case(lawyer_id, case_id)
+    await watch_repo.update_one({"_id": watch_id}, {"$set": {"case_id": case_id}})
+    await entry_repo.col.update_many({"watch_id": watch_id, "lawyer_id": lawyer_id}, {"$set": {"case_id": case_id}})
+    return {**watch, "case_id": case_id}
 
 
 async def list_watches(lawyer_id: str) -> list[dict]:

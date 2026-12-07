@@ -567,7 +567,13 @@ export default function DocumentsHome({
                                 <Card key={spec.template_type} data-template={spec.template_type} title={spec.description} className={onTokens ? "ch-tcard" : undefined}
                                     style={{ display: "flex", flexDirection: "column", gap: 10, padding: 18, minHeight: 0, boxSizing: "border-box" }}>
                                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 20 }}>
-                                        <span data-template-category style={{ fontSize: 12, fontWeight: 600, color: t.textMuted }}>{spec.category}</span>
+                                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                                            <span data-template-category style={{ fontSize: 12, fontWeight: 600, color: t.textMuted }}>{spec.category}</span>
+                                            {/* Free unless the admin marked it Paid (Module 6, 2026-12-05). */}
+                                            <span data-template-price={spec.paid ? "paid" : "free"} style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999,
+                                                background: spec.paid ? "color-mix(in srgb, #F2C35E 22%, transparent)" : "color-mix(in srgb, #3EE0A1 18%, transparent)",
+                                                color: spec.paid ? "#E0A13B" : t.primary }}>{spec.plan_name || (spec.paid ? "Professional" : "Free")}</span>
+                                        </span>
                                         {(ai || dedicated) && (
                                             <span data-template-mode={spec.drafting_mode} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: markInk }}>
                                                 <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: ai ? 999 : 2, background: ai ? markInk : "transparent", border: ai ? "none" : `1.5px solid ${markInk}` }} />
@@ -587,7 +593,11 @@ export default function DocumentsHome({
                                         {dedicated ? (
                                             <Btn href={dedicatedToolHref(spec)} style={{ flex: 1, minHeight: 38, color: t.primary }}>Open dedicated calculator</Btn>
                                         ) : (
-                                            <Btn kind="primary" className={onTokens ? "ch-card-use" : undefined} onClick={() => use(spec)} style={{ flex: 1, minHeight: 38 }}>Use template</Btn>
+                                            spec.locked ? (
+                                                <Btn kind="primary" disabled data-template-locked title={`Templates on the ${spec.plan_name || "Professional"} plan are for lawyers on that plan.`} style={{ flex: 1, minHeight: 38 }}>{`Available on the ${spec.plan_name || "Professional"} plan`}</Btn>
+                                            ) : (
+                                                <Btn kind="primary" className={onTokens ? "ch-card-use" : undefined} onClick={() => use(spec)} style={{ flex: 1, minHeight: 38 }}>Use template</Btn>
+                                            )
                                         )}
                                     </div>
                                 </Card>

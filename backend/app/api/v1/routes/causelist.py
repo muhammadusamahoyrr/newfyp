@@ -11,7 +11,11 @@ from app.schemas.causelist import (
 )
 from app.services import causelist_service
 
-router = APIRouter(prefix="/causelist", tags=["causelist"])
+from app.services.modules import module_guard
+
+# Off for this user when the admin turned the module off (2026-12-06);
+# signed-out callers pass through to the route's own auth.
+router = APIRouter(prefix="/causelist", tags=["causelist"], dependencies=[Depends(module_guard("causelist"))])
 
 
 class WatchCreate(BaseModel):
@@ -19,6 +23,10 @@ class WatchCreate(BaseModel):
     title_hint: str | None = Field(default=None, max_length=200)
     case_id: str | None = None
     court: str = "lhc"
+
+
+class WatchLink(BaseModel):
+    case_id: str | None = Field(default=None, max_length=80)
 
 
 class PasteMatch(BaseModel):
@@ -48,6 +56,14 @@ async def list_watches(current_user: dict = Depends(require_lawyer)):
         w["id"] = w.pop("_id")
         out.append(w)
     return out
+
+
+@router.patch("/watches/{watch_id}", response_model=WatchOut)
+async def link_watch(watch_id: str, body: WatchLink, current_user: dict = Depends(require_lawyer)):
+    """Link a watch to one of my cases (case_id), or unlink it (null)."""
+    watch = dict(await causelist_service.link_watch(watch_id, current_user["_id"], body.case_id))
+    watch["id"] = watch.pop("_id")
+    return watch
 
 
 @router.delete("/watches/{watch_id}", response_model=DeleteResult)

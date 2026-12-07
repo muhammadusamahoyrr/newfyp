@@ -1,5 +1,8 @@
 'use client';
 // Paste your Dashboard.jsx code here
+import AnnouncementBanner from "@/components/shared/AnnouncementBanner.jsx";
+import useMyModules, { OFF_TIP } from "@/components/shared/useMyModules.js";
+import ModuleOff from "@/components/shared/ModuleOff.jsx";
 import React, { useState, useRef, useEffect, useMemo, startTransition, lazy, Suspense } from "react";
 import { tabForPath, TAB_PATH } from "./clientRoutes.js";
 import { ClientNavCtx, instantTabFor } from "./clientNav.js";
@@ -88,11 +91,11 @@ const getLiveDate = (lang = "en") =>
 
 const SIDE_ITEMS = [
     // Profile is not here: it lives in the account menu at the bottom.
-    { id: "overview", icon: "home", label: "Overview", ur: "جائزہ", group: "matters" },
-    { id: "intake", icon: "brief", label: "Legal Intake", ur: "قانونی درخواست", group: "matters" },
-    { id: "appointments", icon: "cal", label: "Appointments", ur: "ملاقاتیں", group: "matters" },
-    { id: "tracking", icon: "clock", label: "My Matters", ur: "میرے مقدمات", group: "matters" },
-    { id: "chatbot", icon: "bot", label: "AI Chat", ur: "اے آئی چیٹ", group: "help" },
+    // Order and names from the supervisor's review (2026-12-03, option B):
+    // "Your cases" = Overview, Legal Intake, Lawyers, My Appointments, My Cases;
+    // "Tools" = AI Chat, Documents, Agreements. "Matter" reads as "case".
+    { id: "overview", icon: "home", label: "Overview", ur: "جائزہ", group: "cases" },
+    { id: "intake", icon: "brief", label: "Legal Intake", ur: "قانونی درخواست", group: "cases" },
     // OUT OF SCOPE, 2026-09-23. "Legal Tools" (`tools`) and "Property Dispute"
     // (`disputes`) are hidden from navigation at the owner's decision: neither
     // is in the current scope, so neither should be reachable from a screen.
@@ -102,18 +105,26 @@ const SIDE_ITEMS = [
     // lines back. The lawyer-side counterpart ("Overseas Disputes", which is
     // where a client's property dispute arrives) is hidden in
     // `components/lawyer/layout.jsx` for the same reason.
-    { id: "lawyers", icon: "search", label: "Lawyers", ur: "وکلاء", group: "help" },
-    { id: "documents", icon: "file", label: "Documents", ur: "دستاویزات", group: "paper" },
-    { id: "agreements", icon: "pen", label: "Agreements", ur: "معاہدے", group: "paper" },
+    { id: "lawyers", icon: "search", label: "Lawyers", ur: "وکلاء", group: "cases" },
+    { id: "appointments", icon: "cal", label: "My Appointments", ur: "میری ملاقاتیں", group: "cases" },
+    { id: "tracking", icon: "clock", label: "My Cases", ur: "میرے مقدمات", group: "cases" },
+    { id: "chatbot", icon: "bot", label: "AI Chat", ur: "اے آئی چیٹ", group: "tools" },
+    { id: "documents", icon: "file", label: "Documents", ur: "دستاویزات", group: "tools" },
+    { id: "agreements", icon: "pen", label: "Agreements", ur: "معاہدے", group: "tools" },
 ];
 
 /* The nav's sections, in order. Plain labels: always open, so the only
  * menu that opens and closes is Documents' own. */
 const SIDE_GROUPS = [
-    { id: "matters", label: "Your matters", ur: "آپ کے معاملات" },
-    { id: "help", label: "Get help", ur: "مدد لیں" },
-    { id: "paper", label: "Paperwork", ur: "کاغذات" },
+    { id: "cases", label: "Your cases", ur: "آپ کے مقدمات" },
+    { id: "tools", label: "Tools", ur: "ٹولز" },
 ];
+
+/* Each item's number in the menu (1, 2, 3…), in the order it is drawn:
+ * group by group, then item by item. */
+const NAV_NUM = Object.fromEntries(
+    SIDE_GROUPS.flatMap(g => SIDE_ITEMS.filter(i => i.group === g.id)).map((item, i) => [item.id, i + 1]),
+);
 
 /* Sections under a nav item, shown while that item is open. Only views that
  * exist: each one is a request the module itself carries out (see
@@ -307,8 +318,12 @@ const CLIENT_SIDE_CSS = `
 [data-client-side] .cs-ic{position:relative;width:24px;height:24px;flex:none;display:grid;place-items:center;color:var(--cs-muted);transition:color .15s}
 [data-client-side] .cs-item:hover .cs-ic{color:var(--cs-ink)}
 [data-client-side] .cs-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-client-side] .cs-num{flex:none;width:16px;margin-right:-4px;text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--cs-muted)}
+[data-client-side] .cs-item:hover .cs-num,[data-client-side] .cs-item.on .cs-num{color:inherit}
 [data-client-side] .cs-item.on{background:linear-gradient(90deg,#1F7A4D,#147C74);color:#fff;font-weight:650;box-shadow:0 8px 18px -12px rgba(20,124,116,.9)}
 [data-client-side] .cs-item.on .cs-ic{color:#fff}
+[data-client-side] .cs-item.off,[data-client-side] .cs-item.off:hover{opacity:.45;cursor:not-allowed;background:transparent;color:var(--cs-dim)}
+[data-client-side] .cs-lock{margin-left:auto;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,currentColor 14%,transparent)}
 [data-client-side] .cs-chev{display:grid;place-items:center;color:inherit;transition:transform .2s}
 [data-client-side] .cs-rail{position:relative;margin:2px 0 6px 14px;padding-left:12px;animation:csIn .18s ease-out}
 [data-client-side] .cs-rail::after{content:"";position:absolute;left:0;top:-4px;bottom:0;width:1px;background:var(--cs-line);pointer-events:none}
@@ -337,6 +352,9 @@ const CLIENT_SIDE_CSS = `
 [data-client-side] .cs-logo img{width:38px;height:38px;object-fit:contain;display:block}
 [data-client-side] .cs-word{flex:1;min-width:0;font-size:18px;font-weight:800;letter-spacing:-.01em;color:var(--cs-ink);white-space:nowrap}
 [data-client-side] .cs-word span{color:var(--cs-accent)}
+[data-client-side] .cs-edge{position:fixed;top:20px;z-index:45;width:32px;height:32px;padding:0;border-radius:50%;border:1px solid var(--cs-line);background:var(--cs-bg);color:var(--cs-ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.22);transition:left .25s ease,background .15s,color .15s}
+[data-client-side] .cs-edge:hover{background:var(--cs-accent);border-color:var(--cs-accent);color:#fff}
+[data-client-side] .cs-edge:focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}
 [data-client-side] .cs-fold{width:36px;height:36px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:var(--cs-muted);cursor:pointer;transition:background .15s}
 [data-client-side] .cs-fold:hover{background:var(--cs-hover)}
 [data-client-side] .cs-fold .fl,[data-client-side] .cs-fold .fa{transform-box:fill-box;transform-origin:left center}
@@ -378,6 +396,8 @@ const CLIENT_SIDE_CSS = `
 `;
 
 const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refined = CLIENT_THEME_REFINED, initialTab = "overview" }) => {
+    // Modules the admin turned off stay in the menu, disabled (2026-12-06).
+    const moduleOn = useMyModules();
     // The server's builder switch, for the Agreements > Templates entry.
     const builderOn = useAgreementBuilderOn();
     // The lawyer documents' palette, as the client's own copy (clientTheme.js):
@@ -430,7 +450,6 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [acctOpen, setAcctOpen] = useState(false);   // the account menu
-    const [folding, setFolding] = useState(false);     // the fold button's click motion
     const [tip, setTip] = useState(null);              // the collapsed sidebar's hover label
     const [termsCount, setTermsCount] = useState(0);   // proposed terms awaiting the client (shown on Tracking)
     useEffect(() => {
@@ -584,7 +603,9 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                         borderRight: `1px solid ${t.border}`,
                         display: "flex", flexDirection: "column",
                         transition: "width .25s ease, min-width .25s ease",
-                        zIndex: isMobile ? 41 : 10,
+                        // Above the sticky top bar (20): the collapse button sits in
+                        // this stacking context and was half hidden under it on Tools.
+                        zIndex: isMobile ? 41 : 25,
                         overflowX: "hidden",
                         ...(isMobile ? {
                             position: "fixed", top: 0, bottom: 0, left: 0,
@@ -595,31 +616,42 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
 
                         {/* ══ BRAND ══ */}
                         <div style={{
-                            padding: isCollapsed ? "0" : "0 10px 0 14px", minHeight: 64,
+                            padding: isCollapsed ? "0" : "0 10px 0 14px", minHeight: 60,
                             display: "flex", alignItems: "center", gap: 10,
                             borderBottom: `1px solid ${t.border}`, flexShrink: 0,
                             justifyContent: isCollapsed ? "center" : "flex-start",
                         }}>
                             <button type="button" className="cs-logo" title={isCollapsed ? T("Expand sidebar", "سائیڈبار کھولیں") : "Attorney.AI"}
                                 onClick={() => (isCollapsed ? setIsCollapsed(false) : goTo("/dashboard"))}>
-                                <img src="./logo.png" alt="Attorney.AI" />
+                                <img src="/logo.png" alt="Attorney.AI" />
                             </button>
-                            {!isCollapsed && (<>
-                                <div className="cs-word">Attorney<span>AI</span></div>
-                                <button type="button" className={`cs-fold${folding ? " go" : ""}`}
-                                    onClick={() => { if (folding) return; setFolding(true); setTimeout(() => { setFolding(false); setIsCollapsed(true); }, 220); }}
-                                    aria-label={T("Collapse sidebar", "سائیڈبار بند کریں")} title={T("Collapse sidebar", "سائیڈبار بند کریں")}>
-                                    <svg width={30} height={30} viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="4.5" fill="var(--cs-accent)" opacity=".16" /><path d="M6.5 3H10v18H6.5A4.5 4.5 0 0 1 2 16.5v-9A4.5 4.5 0 0 1 6.5 3z" fill="var(--cs-accent)" /><g stroke="#04212A" strokeWidth="2" strokeLinecap="round"><path className="fl" d="M4.3 7.2h3.9" /><path className="fl" d="M4.3 10.4h3.9" /><path className="fl" d="M4.3 13.6h3.9" /></g><path className="fa" d="M21.2 12.5h-8.4M16.6 8.7l-3.8 3.8 3.8 3.8" stroke="var(--cs-ink)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                                </button>
-                            </>)}
+                            {!isCollapsed && <div className="cs-word">Attorney<span>AI</span></div>}
                         </div>
 
+                        {/* ══ EDGE TOGGLE (2026-12-03, supervisor's reference panels) ══
+                            A round button sitting on the sidebar's right edge, level with
+                            the brand row: "‹" folds the bar, "›" opens it. `fixed` so the
+                            bar's overflow cannot clip the half that hangs outside; the
+                            sidebar is at the screen's left edge on desktop. The mobile
+                            drawer keeps its own menu button instead. */}
+                        {!isMobile && (
+                            <button type="button" className="cs-edge" data-sidebar-toggle=""
+                                style={{ left: (isCollapsed ? 64 : 216) - 16 }}
+                                onClick={() => { setIsCollapsed(c => !c); setTip(null); }}
+                                aria-label={isCollapsed ? T("Expand sidebar", "سائیڈبار کھولیں") : T("Collapse sidebar", "سائیڈبار بند کریں")}
+                                title={isCollapsed ? T("Expand sidebar", "سائیڈبار کھولیں") : T("Collapse sidebar", "سائیڈبار بند کریں")}>
+                                <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d={isCollapsed ? "M9 6l6 6-6 6" : "M15 6l-6 6 6 6"} />
+                                </svg>
+                            </button>
+                        )}
+
                         {/* ══ NEW MATTER: the one primary action ══ */}
-                        <button type="button" className="cs-new" aria-label={T("New matter", "نیا معاملہ")}
-                            title={isCollapsed ? T("New matter", "نیا معاملہ") : undefined}
+                        <button type="button" className="cs-new" aria-label={T("New case", "نیا مقدمہ")}
+                            title={isCollapsed ? T("New case", "نیا مقدمہ") : undefined}
                             onClick={() => { setDocMenuOpen(false); requestNewMatter(); goTo("/intake"); setMobileNavOpen(false); }}>
                             <Ic n="plus" s={isCollapsed ? 18 : 16} c="currentColor" />
-                            {!isCollapsed && T("New matter", "نیا معاملہ")}
+                            {!isCollapsed && T("New case", "نیا مقدمہ")}
                         </button>
 
                         {/* ══ NAV ITEMS ══ */}
@@ -656,14 +688,18 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                                 const isAg = item.id === "agreements";
                                 const menuOpen = isAg ? agMenuOpen : docMenuOpen;
                                 const section = isAg ? agSection : docSection;
-                                const subItems = !isCollapsed && hasMenu && menuOpen
+                                const off = moduleOn?.[item.id] === false;
+                                const subItems = !off && !isCollapsed && hasMenu && menuOpen
                                     ? SUB_ITEMS[item.id].filter(s => !s.builder || builderOn === true) : [];
                                 return (
                                     <React.Fragment key={item.id}>
                                     <button
                                         type="button"
-                                        className={`cs-item${active ? " on" : ""}`}
+                                        className={`cs-item${active ? " on" : ""}${off ? " off" : ""}`}
                                         aria-current={active ? "page" : undefined}
+                                        aria-disabled={off || undefined}
+                                        data-module-off={off ? item.id : undefined}
+                                        title={off ? OFF_TIP : undefined}
                                         aria-label={isCollapsed ? tipText : undefined}
                                         onMouseEnter={e => {
                                             prefetchScreen(item.id);
@@ -673,6 +709,7 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                                         onMouseLeave={isCollapsed ? (() => setTip(null)) : undefined}
                                         aria-expanded={hasMenu ? menuOpen : undefined}
                                         onClick={() => {
+                                            if (off) return;          // turned off by the admin
                                             const path = TAB_PATH[item.id];
                                             if (item.id === "documents") {
                                                 // Already here: the item only opens or closes its menu.
@@ -708,9 +745,18 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                                             <Ic n={item.icon} s={19} c="currentColor" />
                                             {isCollapsed && showDot && <i className="cs-dot" aria-hidden="true" style={tone ? { background: tone === " gold" ? "#f2c35e" : "#3fbfd0" } : undefined} />}
                                         </span>
+                                        {/* Menu numbering (2026-12-03, supervisor's reference
+                                            panels): icon · number · name, counted down the whole
+                                            menu across both groups. Decoration only. */}
+                                        {!isCollapsed && <span className="cs-num" aria-hidden="true" data-nav-num={NAV_NUM[item.id]}>{NAV_NUM[item.id]}.</span>}
                                         {!isCollapsed && <span className="cs-label">{T(item.label, item.ur)}</span>}
-                                        {!isCollapsed && showDot && <span className={`cs-badge${tone}`}>{count > 99 ? "99+" : count}</span>}
-                                        {!isCollapsed && hasMenu && (
+                                        {!isCollapsed && showDot && !off && <span className={`cs-badge${tone}`}>{count > 99 ? "99+" : count}</span>}
+                                        {!isCollapsed && off && (
+                                            <span className="cs-lock" aria-hidden="true">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                                            </span>
+                                        )}
+                                        {!isCollapsed && hasMenu && !off && (
                                             <span className="cs-chev" aria-hidden="true">
                                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"
                                                     style={{ transform: menuOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}>
@@ -830,6 +876,7 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
 
                     {/* ══ MAIN CONTENT ══ */}
                     <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+                        <AnnouncementBanner />
 
                         {!noTopbar && (
                             <div style={{
@@ -958,7 +1005,9 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                             className="aFadeUp"
                             key={tab}
                         >
-                            <Suspense fallback={<ScreenLoading />}>{modules[tab]}</Suspense>
+                            <Suspense fallback={<ScreenLoading />}>{moduleOn?.[tab] === false
+                                ? <ModuleOff label={(SIDE_ITEMS.find(n => n.id === tab) || {}).label || "This feature"} />
+                                : modules[tab]}</Suspense>
                         </div>
                     </div>
 

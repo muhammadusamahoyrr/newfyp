@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ONBOARDED_KEY } from '@/components/lawyer/OnboardingPage.jsx';
-import { authRegister, authLogin } from '@/lib/api.js';
+import { authRegister, authLogin, getPublicSettings } from '@/lib/api.js';
 import { useAuth } from '@/context/AuthContext';
 import { toPkPhone } from '@/lib/phone.js';
 import { ResendForm } from '@/components/auth/ResendForm.jsx';
@@ -30,6 +30,15 @@ export default function RegisterPage() {
   // 'form' | 'confirm' (account made, email must be confirmed) | 'resend' | 'resent'
   const [stage, setStage] = useState('form');
   const [sentTo, setSentTo] = useState('');
+  // The admin can pause sign-ups per role (Module 9). Unknown = open; the server decides anyway.
+  const [signups, setSignups] = useState({ client: true, lawyer: true });
+  useEffect(() => {
+    Promise.resolve(getPublicSettings()).then(r => {
+      if (r?.data) setSignups({ client: r.data.client_signups_open !== false, lawyer: r.data.lawyer_signups_open !== false });
+    }).catch(() => {});
+  }, []);
+  const paused = !signups[role];
+  const pausedText = `New ${role} sign-ups are paused right now. Please try again later.`;
 
   // Redirect already-authenticated users (only after auth hydration finishes)
   useEffect(() => {
@@ -38,6 +47,7 @@ export default function RegisterPage() {
 
   async function handleCreate(e) {
     e?.preventDefault();
+    if (paused) { setApiError(pausedText); return; }
     if (!name.trim() || !email || !password) { setApiError('Your name, email and password are required.'); return; }
     const weak = passwordProblem(password);
     if (weak) { setApiError(weak); return; }
@@ -127,6 +137,7 @@ export default function RegisterPage() {
           <button type="button" aria-pressed={!isLawyer} onClick={() => setRole('client')}>I need legal help</button>
           <button type="button" aria-pressed={isLawyer} onClick={() => setRole('lawyer')}>I&apos;m a lawyer</button>
         </div>
+        {paused && <div data-signups-paused><Notice>{pausedText}</Notice></div>}
         <Notice>{apiError}</Notice>
         <PillInput icon={Icon.user()} label="Full name" placeholder={isLawyer ? 'Adv. Ayesha Khan' : 'Ayesha Khan'}
           autoComplete="name" value={name} onChange={e => setName(e.target.value)} />

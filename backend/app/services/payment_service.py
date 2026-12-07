@@ -695,3 +695,62 @@ async def payment_summary(user_id: str, role: str) -> dict:
             pending += d["amount"]
     key = "spent" if role == "client" else "earned"
     return {key: round(paid, 2), "net": round(net, 2), "pending": round(pending, 2)}
+
+
+# ── Admin: read-only view of every payment (2026-12-05) ───────────────────────
+
+# What the admin list may carry. Settlement plumbing (provider_ref,
+# checkout_url, event_id, created_by, provider) never leaves the server.
+_ADMIN_FIELDS = ("kind", "purpose", "amount", "currency", "platform_fee", "net_to_payee",
+                 "case_id", "created_at", "paid_at", "expires_at")
+ADMIN_LIST_CAP = 2000
+
+
+def admin_status(payment: dict, now: datetime | None = None) -> str:
+    """The status the admin sees. A request still payable past its expiry is
+    shown as expired (the stored row flips lazily when its payer next opens
+    it); created/pending are both "waiting" for the admin."""
+    status = payment.get("status")
+    now = now or _now()
+    if status in _PAYABLE_STATUSES and payment.get("expires_at") and now > _aware(payment["expires_at"]):
+        return PaymentStatus.EXPIRED.value
+    if status in (PaymentStatus.CREATED.value, PaymentStatus.PENDING.value):
+        return "waiting"
+    return status
+
+
+def _admin_row(doc: dict, now: datetime) -> dict:
+    row = {k: doc.get(k) for k in _ADMIN_FIELDS}
+    row["id"] = doc["_id"]
+    row["status"] = admin_status(doc, now)
+    row["payer_name"] = (doc.get("payer_snapshot") or {}).get("name")
+    row["payee_name"] = (doc.get("payee_snapshot") or {}).get("name")
+    case = doc.get("case_snapshot") or {}
+    row["case_title"] = case.get("title")
+    row["case_number"] = case.get("case_number")
+    return row
+
+
+async def admin_list_payments(days: int | None = None) -> dict:
+    """Every payment asked or paid in the last `days` days (all when None),
+    newest first. View only: nothing here changes a payment."""
+    now = _now()
+    query: dict = {}
+    if days:
+        since = now - timedelta(days=days)
+        query = {"$or": [{"created_at": {"$gte": since}}, {"paid_at": {"$gte": since}}]}
+    cursor = get_payments_col().find(query).sort("created_at", -1).limit(ADMIN_LIST_CAP + 1)
+    docs = await cursor.to_list(length=ADMIN_LIST_CAP + 1)
+    return {"items": [_admin_row(d, now) for d in docs[:ADMIN_LIST_CAP]],
+            "truncated": len(docs) > ADMIN_LIST_CAP, "as_of": now}
+
+
+async def admin_get_payment(payment_id: str) -> dict:
+    """One payment for an admin, in the same shape its payer gets."""
+    doc = await get_payments_col().find_one({"_id": payment_id})
+    if not doc:
+        raise NotFoundError("Payment")
+    out = _public(doc)
+    for key in ("provider", "provider_ref", "checkout_url", "event_id", "created_by"):
+        out.pop(key, None)
+    return out

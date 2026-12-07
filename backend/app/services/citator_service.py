@@ -443,6 +443,12 @@ def _precedent_weight(meta: dict, province: str | None) -> float:
     return _AUTHORITY_BOOST_OTHER
 
 
+# Above this many judgments the id filter is skipped (a huge $in costs more
+# than the over-fetch it saves); the store and the database are then expected
+# to match, as they do where the corpus was ingested.
+_MAX_FILTER_IDS = 5000
+
+
 async def search(query: str, n: int = 8, province: str | None = None) -> list[dict]:
     """Semantic search over judgment text; one result per judgment.
 
@@ -452,6 +458,16 @@ async def search(query: str, n: int = 8, province: str | None = None) -> list[di
     """
     from app.ai.pipelines.retriever import _embeddings
 
+    # Only judgments THIS database holds (2026-12-03). The vector store is a
+    # local folder shared by every database the backend is pointed at; it held
+    # 15,119 chunks of 1,006 judgments ingested against another database, and
+    # the local demo database held 50. Every top hit was a judgment with no
+    # record here, each was dropped below, and every search returned nothing.
+    known = [d["_id"] for d in await _judgments_col().find({}, {"_id": 1}).to_list(length=_MAX_FILTER_IDS + 1)]
+    if not known:
+        return []
+    where = {"judgment_id": {"$in": known}} if len(known) <= _MAX_FILTER_IDS else None
+
     # Embedding (CPU model) and the Chroma query are both synchronous. Run on
     # a worker thread: called directly they froze the event loop, and with it
     # every other request and websocket on this worker, for the whole search.
@@ -459,7 +475,7 @@ async def search(query: str, n: int = 8, province: str | None = None) -> list[di
         emb = _embeddings()
         qvec = emb.embed_query(query)
         chroma = get_collection("judgments_collection")
-        return chroma.query(query_embeddings=[qvec], n_results=min(n * 4, 60),
+        return chroma.query(query_embeddings=[qvec], n_results=min(n * 4, 60), where=where,
                             include=["metadatas", "documents", "distances"])
 
     res = await asyncio.to_thread(_run)

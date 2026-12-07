@@ -20,8 +20,8 @@ test("a long intake title is cut at a word and ends in an ellipsis", () => {
 
 test("the full title survives for tooltips, and nothing is ever empty", () => {
     assert.equal(fullMatterTitle(INTAKE), INTAKE.replace(/\s+/g, " ").trim());
-    assert.equal(shortMatterTitle(""), "Untitled matter");
-    assert.equal(fullMatterTitle(null), "Untitled matter");
+    assert.equal(shortMatterTitle(""), "Untitled case");
+    assert.equal(fullMatterTitle(null), "Untitled case");
 });
 
 test("the case number is never cut", () => {

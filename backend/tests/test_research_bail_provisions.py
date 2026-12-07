@@ -123,7 +123,7 @@ def test_a_bail_provision_missing_from_the_corpus_adds_nothing(monkeypatch):
 
 def test_the_cache_rejects_answers_written_before_the_bail_lookup():
     from app.ai import cache
-    assert cache.DECISION_POLICY_VERSION == "v9"
+    assert cache.DECISION_POLICY_VERSION not in {f"v{i}" for i in range(1, 9)}
 
 
 # Live, after the lookup: three bail claims fell to "issue relevance not
@@ -150,3 +150,12 @@ def test_a_bail_provision_gets_no_pass_on_a_question_that_is_not_about_bail():
     claims = [{"text": "Section 498 CrPC.", "support": "supported", "source_ids": [1]}]
     out = issue_relevance.downgrade(claims, _evidence(), "What is the punishment for a dishonoured cheque?")
     assert out[0]["support"] == "unassessed"
+
+
+# Live, pre-emption question: "Applicable Law: PPC Section 302 is not applicable
+# here, ..." -- the model copied the prompt's own format example.
+def test_the_answer_format_example_names_no_real_section():
+    from app.ai.nodes import generation_node as g
+    for prompt in (g._SYSTEM_EN, g._SYSTEM_UR):
+        assert "302" not in prompt
+    assert '"[Act] Section [number] — [short title]"' in g._SYSTEM_EN

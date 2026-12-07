@@ -336,15 +336,25 @@ def _failover_exceptions() -> tuple:
         # a Roman Urdu question and the turn died as "temporarily unavailable"
         # although three other providers were configured. A content-filter stop
         # is NOT included: that must surface, not be shopped around.
+        #
+        # APIStatusError (2026-12-03): every HTTP error status. OpenRouter's 402
+        # "would exceed your available credits" has no class of its own, so it
+        # was not in this list and a lawyer's research turn ended in a 500 while
+        # five Groq keys, Cerebras and Gemini were configured. A LangChain
+        # fallback matches by class (an `except` clause), not by status code,
+        # so 402 cannot be picked out alone; the base class also covers 401/403
+        # (a dead or unauthorised key). For this app that is the right
+        # direction too: the next provider has its own key. Cost: a genuinely
+        # invalid request tries the other providers before surfacing.
         excs += [openai.APIConnectionError, openai.InternalServerError,
                  openai.RateLimitError, openai.BadRequestError,
-                 openai.LengthFinishReasonError]
+                 openai.LengthFinishReasonError, openai.APIStatusError]
     except Exception:
         pass
     try:
         import groq
         excs += [groq.APIConnectionError, groq.InternalServerError,
-                 groq.RateLimitError, groq.BadRequestError]
+                 groq.RateLimitError, groq.BadRequestError, groq.APIStatusError]
     except Exception:
         pass
     try:

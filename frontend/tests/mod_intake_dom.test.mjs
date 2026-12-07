@@ -410,7 +410,7 @@ test("the case name starts as a suggestion from the category, and is sent on con
     await click(findButton(container, "Continue to category"));
     const input = container.querySelector("[data-case-name]");
     assert.ok(input, "no Case name field");
-    assert.match(input.value, /^Civil matter/, "the suggestion does not follow the category");
+    assert.match(input.value, /^Civil case/, "the suggestion does not follow the category");
     await click(findButton(container, "Confirm & open case"));
     assert.equal(api.__calls("confirmCase")[0].args[2], input.value.trim(), "the name was not sent");
     await unmount();

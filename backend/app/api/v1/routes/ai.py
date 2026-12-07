@@ -32,6 +32,8 @@ from app.ai import progress
 from app.services import provenance_outbox, provenance_service
 from app.services.document_service import _verification_record
 
+from app.services.modules import module_guard  # noqa: E402
+
 router = APIRouter(prefix="/ai", tags=["ai"])
 
 logger = logging.getLogger(__name__)
@@ -456,7 +458,8 @@ async def _record_research_message(
         return False
 
 
-@router.post("/research", response_model=AiResearchResult)
+@router.post("/research", response_model=AiResearchResult,
+             dependencies=[Depends(module_guard("ai-legal"))])
 async def ai_research(
     body: ResearchRequest,
     current_user: dict = Depends(require_lawyer),

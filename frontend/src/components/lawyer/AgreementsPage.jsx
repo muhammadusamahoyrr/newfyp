@@ -67,9 +67,10 @@ export const LAWYER_AGREEMENTS_CSS = `[data-lawyer-agreements].la-page{flex:1;mi
 [data-lawyer-agreements] .al-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:13.5px}
 [data-lawyer-agreements] .al-search input::placeholder{color:var(--faint)}
 [data-lawyer-agreements] .al-seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--surface);border:1px solid var(--line);width:max-content}
-[data-lawyer-agreements] .al-seg button{height:34px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s;display:inline-flex;align-items:center;gap:7px}
-[data-lawyer-agreements] .al-seg button:hover{color:var(--ink);background:var(--hover)}
-[data-lawyer-agreements] .al-seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+[data-lawyer-agreements] .al-seg button{height:34px;padding:0 16px;border:0;border-radius:999px;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s;display:inline-flex;align-items:center;gap:7px}
+[data-lawyer-agreements] .al-seg button:hover{color:var(--ink);background:var(--hover-tint)}
+[data-lawyer-agreements] .al-seg button[aria-pressed="true"]{background:var(--brand-solid);color:var(--on-brand);font-weight:700}
+[data-lawyer-agreements] .al-seg button[aria-pressed="true"] .n{background:rgba(4,33,42,.2);color:inherit}
 [data-lawyer-agreements] .al-seg .n{min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-grid;place-items:center;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--gold) 22%,transparent);color:var(--gold)}
 [data-lawyer-agreements] .al-table{border-radius:18px;border:1px solid color-mix(in srgb,var(--brand-text) 14%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,#fff 12%),var(--surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 14px 28px -16px rgba(0,0,0,.7);overflow:hidden}
 [data-lawyer-agreements] .al-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1.5fr) 170px 150px 170px;gap:16px;align-items:center}

@@ -162,7 +162,19 @@ export function normaliseCitation(raw) {
         province: c.province || "",
         chunkId: c.chunk_id || "",
         source: c.source || "",
+        // Why an `unresolved` citation is unresolved, when the server knows:
+        // "section_not_checkable" = the Act files several provisions under this
+        // number, so the retrieved one may be another provision.
+        reason: typeof c.reason === "string" ? c.reason : "",
     };
+}
+
+/* Unresolved because the NUMBER is shared, not because nothing was retrieved
+ * (2026-12-03): "Transfer of Property Act 1882 §113" sat under "NOT in
+ * retrieved sources" and, the same answer, under "Retrieved but not cited". */
+export const NOT_CHECKABLE = "section_not_checkable";
+export function isNotCheckable(c) {
+    return (c?.status || RETRIEVED) === UNRESOLVED && c?.reason === NOT_CHECKABLE;
 }
 
 export function normaliseCitations(list) {

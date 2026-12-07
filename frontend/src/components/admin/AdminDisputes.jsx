@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { listOpenDisputes, resolveDispute } from '@/lib/api.js';
+import { PageHeader, NumberRow } from './adminKit.jsx';
+import { IC } from './icons.js';
 
 /** The support queue for appointment reports.
  *
@@ -97,12 +99,12 @@ export function AppointmentDisputes({ T }) {
     };
 
     if (state === 'loading') {
-        return <div style={{ padding: 20, fontSize: 13, color: t.textMuted }}>Loading reports…</div>;
+        return <div className="ak-card ak-empty">Loading reports…</div>;
     }
     if (state === 'error') {
         return (
-            <div style={{ padding: 20, color: t.text }}>
-                <div role="alert" style={{ fontSize: 13, marginBottom: 10, color: t.danger }}>
+            <div className="ak-card ak-empty">
+                <div role="alert" style={{ fontSize: 13, marginBottom: 10, color: 'var(--ak-red)', fontWeight: 700 }}>
                     The report queue could not be loaded. That is not the same
                     as having none — the request failed.
                 </div>
@@ -114,11 +116,16 @@ export function AppointmentDisputes({ T }) {
     }
 
     return (
-        <div style={{ padding: 20, color: t.text }}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4, color: t.text }}>
-                Appointment reports
-            </h2>
-            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 14 }}>
+        <div data-admin-reports>
+            <PageHeader title="Appointment reports"
+                sub="When a client disputes how an appointment was recorded, you decide what stands." />
+            <NumberRow items={[
+                { label: 'Waiting for a decision', value: total, color: 'var(--ak-gold)', icon: IC.flag },
+                { label: 'No-show disputes (this page)', value: items.filter(d => d.category === 'incorrect_no_show').length, color: 'var(--ak-red)', icon: IC.users },
+                { label: 'No outcome recorded (this page)', value: items.filter(d => d.category !== 'incorrect_no_show').length, color: 'var(--ak-blue)', icon: IC.clock },
+                { label: 'Oldest waiting', value: oldest(items), color: 'var(--ak-violet)', icon: IC.calendar },
+            ]} />
+            <div className="ak-faint" style={{ marginBottom: 12 }}>
                 {total} open {total === 1 ? 'report' : 'reports'} · page {page} of {pages}
             </div>
 
@@ -130,8 +137,8 @@ export function AppointmentDisputes({ T }) {
             )}
 
             {items.length === 0 && (
-                <div style={{ fontSize: 13, opacity: 0.8 }}>
-                    No reports are waiting for a decision.
+                <div className="ak-card ak-empty">
+                    <b>No reports are waiting for a decision.</b>
                 </div>
             )}
 
@@ -142,10 +149,10 @@ export function AppointmentDisputes({ T }) {
 
             {pages > 1 && (
                 <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-                    <button type="button" disabled={page <= 1}
-                        onClick={() => load(page - 1)} style={btn(t)}>Previous</button>
-                    <button type="button" disabled={page >= pages}
-                        onClick={() => load(page + 1)} style={btn(t)}>Next</button>
+                    <button type="button" disabled={page <= 1} className="ak-btn fill sm"
+                        onClick={() => load(page - 1)}>Previous</button>
+                    <button type="button" disabled={page >= pages} className="ak-btn fill sm"
+                        onClick={() => load(page + 1)}>Next</button>
                 </div>
             )}
         </div>
@@ -158,34 +165,37 @@ function DisputeCard({ dispute, t, busy, onDecide }) {
     const [note, setNote] = useState('');
 
     return (
-        <div style={{
-            border: `1px solid ${t.border || 'rgba(255,255,255,0.12)'}`, borderRadius: 12,
-            padding: 16, marginBottom: 12, background: t.card, color: t.text,
+        <div className="ak-card" data-report={dispute.id} style={{
+            padding: 18, marginBottom: 12, display: 'grid',
+            gridTemplateColumns: 'minmax(0,1fr) minmax(300px,380px)', gap: 20,
         }}>
-            <div style={{ fontSize: 12, opacity: 0.75 }}>
-                Appointment {dispute.appointment_id} · report {dispute.id}
-            </div>
-            <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+            <div style={{ minWidth: 0 }}>
+            <span className="ak-chip" style={{ '--c': dispute.category === 'incorrect_no_show' ? 'var(--ak-gold)' : 'var(--ak-blue)' }}>
                 {dispute.category === 'incorrect_no_show'
                     ? 'Client disputes a no-show'
                     : 'Consultation finished with no outcome recorded'}
+            </span>
+            <div className="ak-faint" style={{ marginTop: 8 }}>
+                Appointment {dispute.appointment_id} · report {dispute.id}
             </div>
 
-            <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 11, textTransform: 'uppercase', opacity: 0.7 }}>
+            <div style={{ marginTop: 12 }}>
+                <div className="ak-lbl" style={{ marginTop: 0 }}>
                     What the client said
                 </div>
-                <div style={{ fontSize: 13, marginTop: 4, whiteSpace: 'pre-wrap' }}>
+                <div style={{ fontSize: 13.5, lineHeight: 1.55, whiteSpace: 'pre-wrap', padding: '12px 14px', borderRadius: 12, background: 'var(--ak-surface2)' }}>
                     {dispute.statement}
                 </div>
             </div>
+            </div>
+            <div>
 
-            <fieldset style={{ border: 'none', padding: 0, margin: '14px 0 0' }}>
+            <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
                 <legend style={{ fontSize: 12, fontWeight: 700, padding: 0 }}>
                     Decision
                 </legend>
                 {DECISIONS.map(option => (
-                    <label key={option.id} style={{ display: 'block', fontSize: 12, marginTop: 6 }}>
+                    <label key={option.id} style={{ display: 'block', fontSize: 12.5, marginTop: 6, padding: '9px 12px', borderRadius: 10, background: 'var(--ak-surface2)', cursor: 'pointer' }}>
                         <input type="radio" name={`decision-${dispute.id}`}
                             value={option.id}
                             checked={decision === option.id}
@@ -211,7 +221,7 @@ function DisputeCard({ dispute, t, busy, onDecide }) {
                 lawyer. */}
             <div style={{
                 marginTop: 12, padding: 10, borderRadius: 8,
-                border: '1px dashed rgba(255,255,255,0.25)',
+                border: '1px dashed var(--ak-line-hi)',
             }}>
                 <label style={{ display: 'block', fontSize: 12 }}>
                     <span style={{ fontWeight: 700 }}>Private support note</span>
@@ -228,20 +238,29 @@ function DisputeCard({ dispute, t, busy, onDecide }) {
                 disabled={busy || !decision}
                 aria-busy={busy || undefined}
                 onClick={() => onDecide(dispute, decision, explanation, note)}
-                style={{ ...btn(t), marginTop: 12 }}>
+                className="ak-btn mint" style={{ marginTop: 12, width: '100%', justifyContent: 'center' }}>
                 {busy ? 'Saving…' : 'Save decision'}
             </button>
+            </div>
         </div>
     );
 }
 
+// A filled button (no see-through buttons, 2026-12-05).
 function btn(t = {}) {
     return {
-        minHeight: 40, padding: '9px 16px', borderRadius: 9,
-        border: `1px solid ${t.primary || 'rgba(255,255,255,0.25)'}`, background: 'transparent',
-        color: t.primary || 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer',
-        fontFamily: 'inherit',
+        minHeight: 38, padding: '0 16px', borderRadius: 999, border: 'none',
+        background: t.fill || 'rgba(127,127,127,0.15)', color: t.text || 'inherit',
+        fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
     };
+}
+
+// How long the oldest report on this page has waited ("3 days").
+function oldest(items) {
+    const times = items.map(d => d.created_at && new Date(d.created_at).getTime()).filter(Boolean);
+    if (!times.length) return '—';
+    const days = Math.floor((Date.now() - Math.min(...times)) / 864e5);
+    return days < 1 ? 'today' : `${days} day${days === 1 ? '' : 's'}`;
 }
 
 function field(t = {}) {

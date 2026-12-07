@@ -58,8 +58,12 @@ def initial_kyc_fields() -> dict:
     With LAWYER_AUTO_APPROVE (demo policy) the account is approved straight
     away and never enters the admin queue; nothing about the Bar license has
     been checked, so the UI says "registered", never "verified". The directory
-    still hides a profile until it has a bar number and a practice area."""
-    if settings.lawyer_auto_approve:
+    still hides a profile until it has a bar number and a practice area.
+
+    The admin can override the .env value from System settings (Module 9);
+    callers refresh platform_settings before this sync read."""
+    from app.services.platform_settings import auto_approve_now
+    if auto_approve_now():
         # The marker lets the booking and hire gates tell an account approved
         # before onboarding from one an admin approved after reviewing it.
         return {"kyc_verified": True, "kyc_status": KycStatus.APPROVED.value,
@@ -131,6 +135,10 @@ async def register(data: RegisterRequest) -> dict:
     # Public registration is client/lawyer only — admins are provisioned by an existing admin
     if data.role.value not in ("client", "lawyer"):
         raise AppValidationError("Invalid role")
+    # The admin can pause new sign-ups per role (Module 9). Also refreshes the
+    # settings cache the KYC fields below read.
+    from app.services import platform_settings
+    await platform_settings.assert_signups_open(data.role.value)
 
     if not validate_password_strength(data.password):
         raise AppValidationError(PASSWORD_POLICY)
@@ -210,6 +218,13 @@ async def login(email: str, password: str, *, user_agent: str = "") -> dict:
             "code": EMAIL_NOT_VERIFIED,
             "message": "Please confirm your email first. We sent a link to your inbox.",
         })
+
+    # An account an admin made becomes findable once its owner has set a
+    # password and signed in (2026-12-05 review, item 5).
+    if user.get("activation_pending"):
+        await user_repo.update_one({"_id": user["_id"]},
+                                   {"$unset": {"activation_pending": ""},
+                                    "$set": {"activated_at": datetime.now(timezone.utc)}})
 
     session_id = auth_sessions.new_session_id()
     refresh_token_id = auth_sessions.new_token_id()

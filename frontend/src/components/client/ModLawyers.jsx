@@ -216,9 +216,9 @@ const LAWYERS_MAP_CSS = `[data-lawyers-map]{background:var(--surface-2)}
 [data-lawyers-map] .lm-fold:hover{background:var(--hover-tint);color:var(--hover-ink)}
 [data-lawyers-map] .lm-tools{display:flex;align-items:center;gap:8px;padding:12px 12px 10px}
 [data-lawyers-map] .lm-seg{display:inline-flex;gap:2px;padding:3px;border-radius:11px;background:var(--surface-2);border:1px solid var(--line)}
-[data-lawyers-map] .lm-seg button{width:32px;height:32px;border-radius:8px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s}
-[data-lawyers-map] .lm-seg button:hover{color:var(--hover-ink)}
-[data-lawyers-map] .lm-seg button[aria-pressed="true"]{background:var(--chip-on-bg);color:var(--chip-on-ink)}
+[data-lawyers-map] .lm-seg button{width:32px;height:32px;border-radius:8px;border:0;background:var(--chip-n);color:var(--ink);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s}
+[data-lawyers-map] .lm-seg button:hover{color:var(--ink);background:var(--hover-tint)}
+[data-lawyers-map] .lm-seg button[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A)}
 [data-lawyers-map] .lm-reopen{position:absolute;left:14px;top:14px;z-index:600;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px 0 11px;border-radius:12px;border:1px solid var(--line-strong);background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(10px);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:0 12px 24px -14px rgba(0,0,0,.7);animation:lmIn .22s ease}
 [data-lawyers-map] .lm-reopen:hover{border-color:var(--hover-line);color:var(--hover-ink)}
 [data-lawyers-map] .lm-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -1564,15 +1564,15 @@ const ModLawyers = () => {
                 title: newMatter.title.trim(), description: newMatter.description.trim(),
                 case_type: newMatter.case_type, province: newMatter.province || defaultProvince(),
             };
-            if (m.title.length < 3) { toast.show("Give the matter a short title.", "warn", 3500); return; }
+            if (m.title.length < 3) { toast.show("Give the case a short title.", "warn", 3500); return; }
             if (!m.case_type) { toast.show("Choose the area of law.", "warn", 3500); return; }
             if (!m.province) { toast.show("Choose the province.", "warn", 3500); return; }
-            if (m.description.length < 10) { toast.show("Describe the matter in a sentence or two.", "warn", 3500); return; }
+            if (m.description.length < 10) { toast.show("Describe the case in a sentence or two.", "warn", 3500); return; }
             setHireSubmitting(true);
             const { data, error } = await createCase(m);
             if (error || !data?._id) {
                 setHireSubmitting(false);
-                toast.show(error?.message || "Could not create the matter. Please try again.", "error", 4000);
+                toast.show(error?.message || "Could not create the case. Please try again.", "error", 4000);
                 return;
             }
             // Kept as the selection, so a retry after a refused request reuses
@@ -1699,7 +1699,7 @@ const ModLawyers = () => {
                         )}
                         {describing && (
                             <div data-new-matter style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                <input aria-label="Matter title" value={newMatter.title} maxLength={120}
+                                <input aria-label="Case title" value={newMatter.title} maxLength={120}
                                     onChange={e => setNewMatter(m => ({ ...m, title: e.target.value }))}
                                     placeholder="Short title, e.g. Security deposit not returned" style={fieldStyle} />
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -1722,7 +1722,7 @@ const ModLawyers = () => {
                             </div>
                         )}
                         {canDescribe && !describing && (
-                            <button type="button" style={linkBtn} onClick={() => setHireCaseId(NEW_MATTER)}>＋ Describe a new matter instead</button>
+                            <button type="button" style={linkBtn} onClick={() => setHireCaseId(NEW_MATTER)}>＋ Describe a new case instead</button>
                         )}
                         {describing && (hireCaseOptions.length > 0 || hireDrafts.length > 0) && (
                             <button type="button" style={linkBtn}

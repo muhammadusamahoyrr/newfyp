@@ -395,6 +395,8 @@ async def create_document_v2(
     """
     _require_enabled()
     key = _require_key(idempotency_key)
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, body.template_type)
     doc = await _run(v2.create_document(
         client_id=str(current_user["_id"]), case_id=body.case_id,
         template_type=body.template_type, title=body.title,
@@ -437,6 +439,8 @@ async def generate_revision_v2(
         # only stopped a lawyer generating their OWN document.
         raise HTTPException(status_code=404, detail={
             "code": "not_found", "message": "Document not found."})
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, doc.get("template_type"))
 
     template_type = doc.get("template_type")
     if body.template_type is not None and body.template_type != template_type:
@@ -1281,6 +1285,50 @@ async def preview_revision_v2(
             "X-Revision-Version": str(rev.get("version", "")),
         },
     )
+
+
+# ── share links (Module 6, 2026-12-05) ───────────────────────────────────────
+#
+# Owner only. A reviewing lawyer can READ a document but does not own it, so
+# they cannot hand it to others.
+class ShareLinkBody(BaseModel):
+    revision_id: str | None = None
+
+
+async def _owned(doc_id: str, user: dict) -> dict:
+    doc, level, _only = await _readable_scoped(doc_id, user)
+    if level != ACCESS_OWNER:
+        raise _not_found()
+    return doc
+
+
+@router.post("/{doc_id}/share-links", status_code=201)
+async def create_share_link(doc_id: str, body: ShareLinkBody, current_user: dict = Depends(get_current_user)):
+    _require_enabled()
+    doc = await _owned(doc_id, current_user)
+    rev_id = body.revision_id or doc.get("current_revision_id")
+    rev = await revision_repo.find_by_id(rev_id) if rev_id else None
+    if rev is None or rev.get("document_id") != doc_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Revision not found."})
+    from app.services import share_links
+    return await share_links.create(str(current_user["_id"]), doc_id, rev)
+
+
+@router.get("/{doc_id}/share-links")
+async def list_share_links(doc_id: str, current_user: dict = Depends(get_current_user)):
+    _require_enabled()
+    await _owned(doc_id, current_user)
+    from app.services import share_links
+    return {"items": await share_links.list_active(str(current_user["_id"]), doc_id)}
+
+
+@router.delete("/{doc_id}/share-links/{link_id}")
+async def revoke_share_link(doc_id: str, link_id: str, current_user: dict = Depends(get_current_user)):
+    _require_enabled()
+    await _owned(doc_id, current_user)
+    from app.services import share_links
+    await share_links.revoke(str(current_user["_id"]), link_id)
+    return {"success": True}
 
 
 # ── the lawyer's queue ───────────────────────────────────────────────────────

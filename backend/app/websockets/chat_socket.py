@@ -1208,6 +1208,27 @@ async def chat_endpoint(websocket: WebSocket, session_id: str, ticket: str = "")
                 )
                 continue
 
+            # ── AI Chat turned off for this user by the admin (2026-12-06) ──
+            from app.services import modules as _modules
+            # Fresh: `user` was read when the socket opened, and an admin may
+            # have turned AI Chat off for this person since.
+            try:
+                _fresh = await get_users_col().find_one({"_id": user["_id"]}) or user
+            except Exception:  # noqa: BLE001 -- unreadable: what the socket opened with
+                _fresh = user
+            if not await _modules.is_on(_fresh, "chatbot"):
+                await _refuse(websocket, session_id=session_id, user_id=str(user_id),
+                              query=query, reason=_modules.OFF_MESSAGE, source="limits:module_off")
+                continue
+
+            # ── the admin's daily limit for users without a paid plan (Module 9) ──
+            from app.services import platform_settings
+            limit_reason = await platform_settings.take_chat_question(str(user_id))
+            if limit_reason:
+                await _refuse(websocket, session_id=session_id, user_id=str(user_id),
+                              query=query, reason=limit_reason, source="limits:daily")
+                continue
+
             # ── claim the turn ───────────────────────────────────────────
             #
             # The same protection the lawyer HTTP path has, on the surface that
@@ -1286,6 +1307,7 @@ async def chat_endpoint(websocket: WebSocket, session_id: str, ticket: str = "")
                 await websocket.send_json(  # choke-point-exempt: progress
                     {"type": "pending", "client_message_id": turn_key,
                      "content": "Still working on your previous message."})
+                await platform_settings.give_back_chat_question(str(user_id))
                 continue
 
             if not await turns.acquire_conversation_lease(
@@ -1296,6 +1318,7 @@ async def chat_endpoint(websocket: WebSocket, session_id: str, ticket: str = "")
                     websocket, session_id=session_id, user_id=str(user_id),
                     query=query, reason=turns.busy_error().detail,
                     source="turn:conversation_busy")
+                await platform_settings.give_back_chat_question(str(user_id))
                 continue
 
             turn_id = turn_record["_id"]

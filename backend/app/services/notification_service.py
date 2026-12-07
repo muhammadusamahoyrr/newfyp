@@ -37,6 +37,12 @@ async def create_notification(
     the existing row is returned WITHOUT a second WS push. Legacy callers pass
     nothing and behave exactly as before.
     """
+    # A category the user turned off is neither stored nor pushed (Module 7).
+    # Account and safety notices cannot be muted; a failed read delivers.
+    from app.services.notification_prefs import is_muted
+    if await is_muted(user_id, type.value):
+        return {"user_id": user_id, "type": type.value, "title": title, "muted": True}
+
     doc = {
         "_id": secrets.token_urlsafe(16),
         "user_id": user_id,

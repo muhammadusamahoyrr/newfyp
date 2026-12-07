@@ -49,8 +49,8 @@ export const LX_PAGE_CSS = `[data-lx-page]{flex:1;min-height:0;overflow-y:auto;b
 [data-lx-page] .lx-search{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:38px;padding:0 14px;border-radius:12px;background:var(--input);border:1px solid var(--line-strong);color:var(--faint)}
 [data-lx-page] .lx-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:13.5px}
 [data-lx-page] .lx-seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--surface-2);width:max-content}
-[data-lx-page] .lx-seg button{height:34px;padding:0 16px;border-radius:999px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
-[data-lx-page] .lx-seg button[aria-selected="true"]{background:#F3F2F4;color:#2A282C}
+[data-lx-page] .lx-seg button{height:34px;padding:0 16px;border-radius:999px;border:0;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+[data-lx-page] .lx-seg button[aria-selected="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A)}
 [data-lx-page] .lx-chip{height:30px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
 [data-lx-page] .lx-chip:hover{border-color:var(--hover-line)}
 [data-lx-page] .lx-mono{font-family:"JetBrains Mono",monospace;font-weight:600;color:var(--brand-text)}

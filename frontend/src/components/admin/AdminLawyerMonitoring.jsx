@@ -1,16 +1,36 @@
 'use client';
+// Lawyer monitoring (2026-12-05, admin redesign phase 1): 4 cards, ONE filter
+// row, KYC-state pills, a sortable table and a details drawer.
+//
+// The average rating counts only reviewed lawyers, weighted by review count: a
+// lawyer with no reviews has no rating, not a rating of 0 (it showed 2.79 for
+// lawyers rated 4.0–4.7). KYC states come from the server (kyc_state, read from
+// the same filter as the KYC queue), so "waiting" here is the queue.
 import { useState, useMemo, useEffect } from "react";
-import { StatCard, IconBox, Badge, Avatar, Btn, Modal, Ic, SortTh, EmptyState } from "./components.jsx";
+import { Avatar, Ic } from "./components.jsx";
 import { IC } from "./icons.js";
+import { PageHeader, StatCards, FilterBar, StatusPills, Drawer } from "./adminKit.jsx";
 import { adminListLawyers } from "@/lib/api.js";
+
+// Where a lawyer's verification stands (kyc_state from the server).
+const KYC_LABEL = {
+  verified: ["Verified", "var(--ak-brand)"],
+  waiting: ["Waiting for review", "var(--ak-gold)"],
+  rejected: ["Rejected", "var(--ak-red)"],
+  not_submitted: ["Not submitted", "var(--ak-faint)"],
+  closed: ["Account closed", "var(--ak-faint)"],
+};
+const spec = s => (s || []).map(x => String(x).replace(/_/g, " ")).join(", ") || "—";
 
 export const LawyerMonitoring = ({ T }) => {
   const [lawyers, setLawyers]   = useState([]);
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState(null);
-  const [modal, setModal]       = useState(null);
+  const [open, setOpen]         = useState(null);
+  const [pill, setPill]         = useState("all");
+  const [search, setSearch]     = useState("");
+  const [area, setArea]         = useState("all");
   const [sort, setSort]         = useState({ field: "full_name", dir: "asc" });
-  const handleSort = (field) => setSort(p => ({ field, dir: p.field === field && p.dir === "asc" ? "desc" : "asc" }));
 
   // A failed load is not "no lawyers registered": say so and offer a retry.
   const load = () => {
@@ -22,148 +42,92 @@ export const LawyerMonitoring = ({ T }) => {
       setLoading(false);
     });
   };
-  useEffect(() => { load(); }, []);
+  useEffect(load, []);
 
-  const sorted = useMemo(() => {
-    return [...lawyers].sort((a, b) => {
-      const av = a[sort.field] ?? "", bv = b[sort.field] ?? "";
+  const totalActive = lawyers.reduce((s, l) => s + (l.active_cases || 0), 0);
+  const reviewed    = lawyers.filter(l => (l.total_reviews || 0) > 0);
+  const reviewCount = reviewed.reduce((s, l) => s + l.total_reviews, 0);
+  const avgRating   = reviewCount ? (reviewed.reduce((s, l) => s + (l.rating || 0) * l.total_reviews, 0) / reviewCount).toFixed(2) : "—";
+  const n = k => lawyers.filter(l => l.kyc_state === k).length;
+  const verified = n("verified"), waiting = n("waiting");
+  const areas = useMemo(() => [...new Set(lawyers.flatMap(l => l.specializations || []))].sort(), [lawyers]);
+
+  const rows = useMemo(() => {
+    const q = search.toLowerCase();
+    const list = lawyers.filter(l =>
+      (pill === "all" || l.kyc_state === pill) &&
+      (area === "all" || (l.specializations || []).includes(area)) &&
+      `${l.full_name} ${l.email} ${l.bar_number || ""}`.toLowerCase().includes(q));
+    return list.sort((a, b) => {
+      const av = a[sort.field], bv = b[sort.field];
       if (typeof av === "number") return sort.dir === "asc" ? av - bv : bv - av;
-      return sort.dir === "asc" ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+      return sort.dir === "asc" ? String(av ?? "").localeCompare(String(bv ?? "")) : String(bv ?? "").localeCompare(String(av ?? ""));
     });
-  }, [lawyers, sort]);
-
-  const totalActive   = lawyers.reduce((s, l) => s + (l.active_cases || 0), 0);
-  const avgRating     = lawyers.length ? (lawyers.reduce((s, l) => s + (l.rating || 0), 0) / lawyers.length).toFixed(2) : "—";
-  const verified      = lawyers.filter(l => l.kyc_verified).length;
-
-  const ratingColor = (r) => r >= 4.5 ? T.success : r >= 3.5 ? T.warn : T.danger;
-
-  const specLabel = (specs) => {
-    if (!specs?.length) return "—";
-    return specs[0].replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-  };
+  }, [lawyers, pill, area, search, sort]);
+  const sortBy = f => setSort(p => ({ field: f, dir: p.field === f && p.dir === "asc" ? "desc" : "asc" }));
+  const th = (label, f) => <button type="button" onClick={() => sortBy(f)} style={{ all: "unset", cursor: "pointer" }}>{label}{sort.field === f ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</button>;
+  const rateColor = r => r >= 4.5 ? "var(--ak-brand)" : r >= 3.5 ? "var(--ak-gold)" : "var(--ak-red)";
+  const grid = "minmax(220px,1.5fr) 130px 110px 130px 150px 100px 50px";
 
   return (
-    <div>
-      <div style={{ marginBottom: 26 }}>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, color: T.text, letterSpacing: -0.5 }}>Lawyer Monitoring</h1>
-        <p style={{ margin: "4px 0 0", color: T.textMuted, fontSize: 14 }}>Track lawyer activity, performance metrics, and ratings</p>
-      </div>
+    <div data-admin-lawyers>
+      <PageHeader title="Lawyer monitoring" sub="How each lawyer is doing: cases, rating and verification." />
+      <StatCards items={[
+        { label: "Total Active Cases", value: loading ? "…" : totalActive, color: "var(--ak-teal-ink)", icon: IC.briefcase, a: [`Across ${lawyers.length} lawyers`, "var(--ak-teal-ink)"] },
+        { label: "Avg. Rating", value: loading ? "…" : avgRating, color: "var(--ak-gold)", icon: IC.star, a: [`${reviewed.length} lawyers · ${reviewCount} reviews`, "var(--ak-gold)"] },
+        { label: "KYC Verified", value: loading ? "…" : verified, color: "var(--ak-brand)", icon: IC.checkCircle, onClick: () => setPill("verified"),
+          a: [waiting ? `${waiting} waiting for review` : "None waiting for review", waiting ? "var(--ak-gold)" : "var(--ak-brand)"] },
+        { label: "Total Lawyers", value: loading ? "…" : lawyers.length, color: "var(--ak-blue)", icon: IC.balance, a: [`${n("closed")} closed account${n("closed") === 1 ? "" : "s"}`, "var(--ak-faint)"] },
+      ]} />
+      <FilterBar search={search} onSearch={setSearch} placeholder="Name, email or bar number"
+        selects={[{ label: "Practice area", value: area, onChange: setArea, options: [["all", "All areas"], ...areas.map(a => [a, spec([a])])] }]}
+        onClear={() => { setSearch(""); setArea("all"); setPill("all"); }} />
+      <StatusPills value={pill} onChange={setPill}
+        items={[["all", "All", lawyers.length, "#5B6B70"], ...Object.entries(KYC_LABEL).map(([k, [l, c]]) => [k, l, n(k), c])]} />
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 22 }}>
-        <StatCard label="Total Active Cases"  value={loading ? "…" : totalActive}  sub={`Across ${lawyers.length} lawyers`}  iconEl={<IconBox icon={IC.briefcase} variant="Primary" T={T} size={42} />} T={T} />
-        <StatCard label="Avg. Rating"         value={loading ? "…" : avgRating}     sub={`${lawyers.filter(l => l.total_reviews > 0).length} reviewed`} iconEl={<IconBox icon={IC.star}      variant="Warn"    T={T} size={42} />} T={T} />
-        <StatCard label="KYC Verified"        value={loading ? "…" : verified}      sub={`${lawyers.length - verified} pending`} iconEl={<IconBox icon={IC.checkCircle} variant="Success" T={T} size={42} />} T={T} />
-        <StatCard label="Total Lawyers"       value={loading ? "…" : lawyers.length} sub="Registered on platform" iconEl={<IconBox icon={IC.balance} variant="Info" T={T} size={42} />} T={T} />
-      </div>
-
-      <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 14, overflow: "hidden", boxShadow: T.shadowCard }}>
-        <div style={{ padding: "18px 22px", borderBottom: `1px solid ${T.border}` }}>
-          <div style={{ fontWeight: 600, fontSize: 14, color: T.text }}>Lawyer Performance Overview · click column headers to sort</div>
-        </div>
-
-        {loading ? (
-          <div style={{ padding: 40, textAlign: "center", color: T.textMuted, fontSize: 14 }}>Loading lawyers…</div>
-        ) : loadError ? (
-          <div role="alert"><EmptyState T={T} icon={IC.balance} title="Could not load lawyers" sub={loadError} actionLabel="Retry" onAction={load} /></div>
-        ) : sorted.length === 0 ? (
-          <EmptyState T={T} icon={IC.balance} title="No lawyers registered" sub="Lawyers will appear here once they register." />
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 700 }}>
-              <thead>
-                <tr style={{ borderBottom: `1px solid ${T.border}`, background: T.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(26,46,53,0.02)" }}>
-                  <SortTh label="Lawyer"         field="full_name"      sort={sort} onSort={handleSort} T={T} />
-                  <SortTh label="Specialization" field="specializations" sort={sort} onSort={handleSort} T={T} />
-                  <SortTh label="Active/Done"    field="active_cases"   sort={sort} onSort={handleSort} T={T} />
-                  <SortTh label="Rating"         field="rating"         sort={sort} onSort={handleSort} T={T} />
-                  <th style={{ padding: "12px 18px", textAlign: "left", color: T.textMuted, fontSize: 12, fontWeight: 600 }}>KYC</th>
-                  <SortTh label="Experience"     field="experience_years" sort={sort} onSort={handleSort} T={T} />
-                  <th style={{ padding: "12px 18px", width: 50 }} />
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((l, i) => (
-                  <tr key={l._id} style={{ borderBottom: i < sorted.length - 1 ? `1px solid ${T.border}40` : "none", transition: "background 0.15s" }}
-                    onMouseEnter={e => e.currentTarget.style.background = T.cardHi}
-                    onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                    <td style={{ padding: "14px 18px" }}>
-                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <Avatar name={l.full_name} size={36} />
-                        <div>
-                          <div style={{ color: T.text, fontWeight: 600, fontSize: 14 }}>{l.full_name}</div>
-                          <div style={{ color: T.textFaint, fontSize: 11 }}>{l.bar_number ? `Bar #${l.bar_number}` : "No bar # on file"}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ padding: "14px 18px" }}><Badge label={specLabel(l.specializations)} type="gray" T={T} /></td>
-                    <td style={{ padding: "14px 18px" }}>
-                      <span style={{ color: T.text, fontWeight: 700, fontSize: 14 }}>{l.active_cases}</span>
-                      <span style={{ color: T.textMuted, fontSize: 14 }}> / {l.completed_cases}</span>
-                    </td>
-                    <td style={{ padding: "14px 18px" }}>
-                      {l.total_reviews > 0 ? (
-                        <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
-                          <Ic d={IC.star} size={14} color={ratingColor(l.rating)} fill={ratingColor(l.rating)} sw={0} />
-                          <span style={{ color: ratingColor(l.rating), fontWeight: 700 }}>{l.rating.toFixed(1)}</span>
-                          <span style={{ color: T.textFaint, fontSize: 11 }}>({l.total_reviews})</span>
-                        </div>
-                      ) : (
-                        <span style={{ color: T.textFaint, fontSize: 12 }}>No reviews</span>
-                      )}
-                    </td>
-                    <td style={{ padding: "14px 18px" }}>
-                      <Badge label={l.kyc_verified ? "Verified" : "Pending"} type={l.kyc_verified ? "success" : "warn"} T={T} />
-                    </td>
-                    <td style={{ padding: "14px 18px", color: T.textMuted, fontSize: 13 }}>
-                      {l.experience_years > 0 ? `${l.experience_years} yr${l.experience_years !== 1 ? "s" : ""}` : "—"}
-                    </td>
-                    <td style={{ padding: "14px 18px" }}>
-                      <button onClick={() => setModal(l)} style={{ background: "none", border: "none", cursor: "pointer" }}>
-                        <Ic d={IC.eye} size={18} color={T.textMuted} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <Modal open={!!modal} onClose={() => setModal(null)} title="Lawyer Details" T={T}>
-        {modal && (
-          <div>
-            <div style={{ display: "flex", gap: 14, alignItems: "center", background: T.mode === "dark" ? T.surface : T.bg, borderRadius: 12, padding: 16, marginBottom: 18 }}>
-              <Avatar name={modal.full_name} size={52} />
-              <div>
-                <div style={{ color: T.text, fontWeight: 700, fontSize: 15 }}>{modal.full_name}</div>
-                <div style={{ color: T.textMuted, fontSize: 13 }}>{specLabel(modal.specializations)} {modal.bar_number ? `• Bar #${modal.bar_number}` : ""}</div>
-                <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
-                  <Badge label={modal.kyc_verified ? "KYC Verified" : "Pending KYC"} type={modal.kyc_verified ? "success" : "warn"} T={T} />
-                  <Badge label={modal.is_active ? "Active" : "Inactive"} type={modal.is_active ? "info" : "gray"} T={T} />
-                </div>
-              </div>
-            </div>
-            {[
-              ["Email",             modal.email],
-              ["Active Cases",      modal.active_cases],
-              ["Completed Cases",   modal.completed_cases],
-              ["Rating",            modal.total_reviews > 0 ? `${modal.rating.toFixed(1)}/5.0 (${modal.total_reviews} reviews)` : "No reviews yet"],
-              ["Experience",        modal.experience_years > 0 ? `${modal.experience_years} years` : "—"],
-              ["Specializations",   modal.specializations?.map(s => s.replace(/_/g, " ")).join(", ") || "—"],
-            ].map(([k, v]) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: `1px solid ${T.border}40` }}>
-                <span style={{ color: T.textMuted, fontSize: 13 }}>{k}</span>
-                <span style={{ color: T.text, fontWeight: 700, fontSize: 13 }}>{v}</span>
+      {loading ? <div className="ak-card ak-empty">Loading lawyers…</div>
+        : loadError ? <div role="alert" className="ak-card ak-empty"><b style={{ color: "var(--ak-red)" }}>{loadError}</b><button className="ak-btn fill sm" onClick={load}>Retry</button></div>
+        : rows.length === 0 ? <div className="ak-card ak-empty"><b>No lawyers match</b>Try another search, filter or pill.</div>
+        : (
+          <section className="ak-tbl" data-lawyers-table>
+            <div className="ak-tr ak-th" style={{ "--g": grid }}>{th("Lawyer", "full_name")}<span>Practice</span>{th("Active / done", "active_cases")}{th("Rating", "rating")}<span>KYC</span>{th("Experience", "experience_years")}<span /></div>
+            {rows.map(l => (
+              <div key={l._id} className="ak-tr" style={{ "--g": grid }} data-lawyer-row={l._id}>
+                <span className="ak-nm"><Avatar name={l.full_name} size={32} /><span style={{ minWidth: 0 }}><b>{l.full_name}</b><small className="ak-mono">{l.bar_number ? `Bar ${l.bar_number}` : "No bar number"}</small></span></span>
+                <span className="ak-faint">{spec(l.specializations)}</span>
+                <span><b>{l.active_cases || 0}</b> <span className="ak-faint">/ {l.completed_cases || 0}</span></span>
+                <span>{l.total_reviews > 0
+                  ? <span style={{ color: rateColor(l.rating), fontWeight: 800 }}>★ {l.rating.toFixed(1)} <span className="ak-faint">({l.total_reviews})</span></span>
+                  : <span className="ak-faint">No reviews</span>}</span>
+                <span><span className="ak-chip" style={{ "--c": KYC_LABEL[l.kyc_state]?.[1] || "var(--ak-faint)" }}>{KYC_LABEL[l.kyc_state]?.[0] || "Not submitted"}</span></span>
+                <span className="ak-faint">{l.experience_years > 0 ? `${l.experience_years} yr${l.experience_years !== 1 ? "s" : ""}` : "—"}</span>
+                <span><button type="button" className="ak-ic" aria-label={`View ${l.full_name}`} onClick={() => setOpen(l)}><Ic d={IC.eye} size={15} /></button></span>
               </div>
             ))}
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
-              <Btn T={T} variant="ghost" onClick={() => setModal(null)}>Close</Btn>
-            </div>
+            <div className="ak-foot">Showing {rows.length} of {lawyers.length}</div>
+          </section>)}
+
+      <Drawer open={!!open} onClose={() => setOpen(null)} label="Lawyer details">
+        {open && (<>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Avatar name={open.full_name} size={40} />
+            <div style={{ flex: 1, minWidth: 0 }}><h2 style={{ margin: 0 }}>{open.full_name}</h2><div className="ak-faint">{open.email}</div></div>
+            <button type="button" className="ak-ic" aria-label="Close" onClick={() => setOpen(null)}><Ic d={IC.x} size={15} /></button>
           </div>
-        )}
-      </Modal>
+          <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
+            <span className="ak-chip" style={{ "--c": KYC_LABEL[open.kyc_state]?.[1] || "var(--ak-faint)" }}>{KYC_LABEL[open.kyc_state]?.[0] || "Not submitted"}</span>
+            <span className="ak-chip" style={{ "--c": open.is_active ? "var(--ak-blue)" : "var(--ak-faint)" }}>{open.is_active ? "Can sign in" : "Blocked or closed"}</span>
+          </div>
+          <dl className="ak-kv">
+            <dt>Bar number</dt><dd className="ak-mono">{open.bar_number || "—"}</dd>
+            <dt>Active cases</dt><dd>{open.active_cases}</dd>
+            <dt>Completed cases</dt><dd>{open.completed_cases}</dd>
+            <dt>Rating</dt><dd>{open.total_reviews > 0 ? `${open.rating.toFixed(1)}/5.0 (${open.total_reviews} reviews)` : "No reviews yet"}</dd>
+            <dt>Experience</dt><dd>{open.experience_years > 0 ? `${open.experience_years} years` : "—"}</dd>
+            <dt>Practice</dt><dd>{spec(open.specializations)}</dd>
+          </dl>
+        </>)}
+      </Drawer>
     </div>
   );
 };

@@ -33,12 +33,18 @@ it is `waiting_for_client`.
 A client whose only history with this lawyer is a declined, cancelled, expired
 or no-show request is not listed: there is no relationship to show.
 
+WALK-IN CLIENTS (2026-12-04). A case the lawyer opened for someone with no
+account here (`walk_in`, no `client_id`) lists its client too, keyed by the
+phone on the case (else the name), with `walk_in: True`. They have no account,
+so nothing can reach them: no Message, no meeting proposal, no email.
+
 PRIVACY. Only this lawyer's own rows are read. Cases listed are the ones the
 lawyer can open (assigned to them). A prospective client's email is not shown:
 contact details belong to an engagement, not to a booking.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from app.db.collections import (
@@ -55,6 +61,18 @@ COMPLETED = "Consultation completed"
 STAGES = (ENGAGED, HIRE, SCHEDULED, REQUESTED, CLOSED, COMPLETED)
 
 _CLOSED_CASE = {"closed", "dismissed"}
+WALK_IN_PREFIX = "walk-in:"
+
+
+def walk_in_key(case: dict) -> str | None:
+    """The same walk-in client across cases: their phone digits, else their name."""
+    name = " ".join(str(case.get("client_name") or "").split())
+    if not name:
+        return None
+    digits = re.sub(r"\D", "", str(case.get("client_phone") or ""))
+    return WALK_IN_PREFIX + (f"tel:{digits[-10:]}" if len(digits) >= 7 else f"name:{name.lower()}")
+
+
 _LIMIT = 2000
 
 
@@ -110,7 +128,7 @@ async def list_clients(lawyer_id: str, now: datetime | None = None) -> dict:
     cases = [c async for c in get_cases_col().find(
         {"lawyer_id": lawyer_id},
         {"client_id": 1, "status": 1, "title": 1, "case_number": 1, "province": 1,
-         "case_type": 1, "created_at": 1, "updated_at": 1},
+         "case_type": 1, "created_at": 1, "updated_at": 1, "walk_in": 1, "client_name": 1, "client_phone": 1},
     ).limit(_LIMIT)]
 
     by_client: dict[str, dict] = {}
@@ -122,14 +140,21 @@ async def list_clients(lawyer_id: str, now: datetime | None = None) -> dict:
         for r in items:          # already in each queue's own order
             if r.get("client_id"):
                 rec_for(r["client_id"])[key].append(r)
+    walk_ins: dict[str, dict] = {}      # key -> the latest case's name and phone
     for c in cases:
         if c.get("client_id"):
             rec_for(c["client_id"])["cases"].append(c)
+        elif c.get("walk_in") and (key := walk_in_key(c)):
+            rec_for(key)["cases"].append(c)
+            seen = walk_ins.get(key)
+            if seen is None or (_utc(c.get("created_at")) or now) >= (_utc(seen.get("created_at")) or now):
+                walk_ins[key] = c
 
     users = {}
-    if by_client:
+    account_ids = [k for k in by_client if k not in walk_ins]
+    if account_ids:
         async for u in get_users_col().find(
-                {"_id": {"$in": list(by_client)}}, {"full_name": 1, "email": 1, "province": 1}):
+                {"_id": {"$in": account_ids}}, {"full_name": 1, "email": 1, "province": 1}):
             users[str(u["_id"])] = u
 
     first_id = lambda xs: str(xs[0]["_id"]) if xs else None
@@ -156,7 +181,10 @@ async def list_clients(lawyer_id: str, now: datetime | None = None) -> dict:
         # prospective client's appointment chat (the next meeting, else the
         # one waiting for its outcome, else the latest held). None before any
         # meeting is confirmed -- a pending request has no chat yet.
-        if open_cases:
+        walk = walk_ins.get(cid)
+        if walk:
+            message = None      # no account: a message would reach nobody
+        elif open_cases:
             message = {"kind": "case", "target_id": targets["case_id"], "case_number": targets["case_number"]}
         else:
             thread = targets["next_appointment_id"] or targets["outcome_appointment_id"] or first_id(rec["completed"])
@@ -171,9 +199,11 @@ async def list_clients(lawyer_id: str, now: datetime | None = None) -> dict:
         nxt = rec["upcoming"][0] if rec["upcoming"] else None
         items.append({
             "client_id": cid,
-            "name": (user.get("full_name") or "").strip() or "Client",
+            "name": (" ".join(str(walk.get("client_name")).split()) if walk else (user.get("full_name") or "").strip()) or "Client",
             # Contact details come with an engagement, not with a booking.
-            "email": user.get("email") if engaged else None,
+            "email": user.get("email") if engaged and not walk else None,
+            "walk_in": bool(walk),
+            "phone": (walk.get("client_phone") or None) if walk else None,
             "province": next((c.get("province") for c in rec["cases"] if c.get("province")), None)
                         or user.get("province"),
             "stage": stage,

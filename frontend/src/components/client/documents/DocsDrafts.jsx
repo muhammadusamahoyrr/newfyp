@@ -33,6 +33,7 @@ import { verificationView } from "@/lib/draftVerification.js";
 import { documentStatusView } from "@/lib/documentStatus.js";
 import { useMyDocuments, rowActions, DOCUMENTS_UNAVAILABLE } from "@/lib/useMyDocuments.js";
 import { DeleteDocumentDialog } from "./VaultTrash.jsx";
+import ShareLinkDialog from "./ShareLinkDialog.jsx";
 import { useIsMobile } from "@/lib/i18n.jsx";
 import { PromptCard } from "../DocumentsHome.jsx";
 import { linkOpenDocument, unlinkOpenDocument } from "@/lib/documentsNav.js";
@@ -415,7 +416,7 @@ const WORKSPACE_CSS = `[data-document-workspace] .qr-list{container-type:inline-
 [data-document-workspace] .qr-terms b{font-size:16px;font-weight:800;white-space:nowrap}
 [data-document-workspace] .qr-terms span{font-size:12px;opacity:.65;margin-top:3px;white-space:nowrap}
 [data-document-workspace] .qr-terms i{width:1px;height:30px;background:var(--qb)}
-[data-document-workspace] .qr-ask{grid-area:act;height:40px;padding:0 16px 0 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--qa) 50%,transparent);background:transparent;color:var(--qa);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;transition:background .18s,color .18s,border-color .18s,box-shadow .18s}
+[data-document-workspace] .qr-ask{grid-area:act;height:40px;padding:0 16px 0 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--qa) 35%,transparent);background:color-mix(in srgb,var(--qa) 18%,var(--qs));color:var(--qa);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;transition:background .18s,color .18s,border-color .18s,box-shadow .18s}
 [data-document-workspace] .qr-ask svg{transition:transform .2s}
 [data-document-workspace] .qr-ask:hover:not(:disabled),[data-document-workspace] .qr-row[data-selected] .qr-ask{background:linear-gradient(135deg,#12897f,#1c9c66);border-color:transparent;color:#fff;box-shadow:0 8px 18px -10px rgba(28,156,102,.9)}
 [data-document-workspace] .qr-ask:hover:not(:disabled) svg{transform:translateX(3px)}
@@ -806,6 +807,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
     const submitKey = useRef(null), withdrawKey = useRef(null);
     // The saved document being deleted from its ⋮ menu (the Vault's own dialog).
     const [deleting, setDeleting] = useState(null);
+    const [sharing, setSharing] = useState(null);      // a read-only link (Module 6)
     const router = useRouter();
     const loadToken = useRef(0);
     const undoStack = useRef({ items: [], last: null });    // local undo of detail edits
@@ -1340,6 +1342,8 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                         { label: "Open", icon: "eye", onSelect: () => (open ? null : guarded(() => openDoc(row), "open another document")) },
                         { label: "Download PDF", icon: "download", disabled: !can.canDownload, title: can.canDownload ? undefined : can.reason,
                           onSelect: () => downloadRow(row) },
+                        { label: "Share link", icon: "link", disabled: !can.canDownload, title: can.canDownload ? undefined : can.reason,
+                          onSelect: () => setSharing(row) },
                         { label: "Delete", icon: "trash", danger: true, onSelect: () => setDeleting(row) },
                     ]} />} />
             </React.Fragment>
@@ -1414,6 +1418,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
             </div>
             <button type="button" className="ds-edge" onClick={() => setSideCollapsed(true)} aria-label="Hide history" title="Hide history"
                 style={{ right: -16 }}>{edgeIcon("M15 6l-6 6 6 6")}</button>
+            {sharing && <ShareLinkDialog row={sharing} onClose={() => setSharing(null)} />}
             {deleting && <DeleteDocumentDialog row={deleting} onClose={() => setDeleting(null)}
                 onDeleted={() => {
                     const wasOpen = workspace?.document_id === deleting.id;
@@ -1920,16 +1925,17 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                             {openReq && <div style={{ fontSize: 13.5, color: t.textMuted }}>We'll notify you as soon as {openReq.lawyer_name} answers.</div>}
                         </div>
                         {hasLawyer && !openReq && (
-                            <div data-send-doc style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 46, padding: "0 8px 0 10px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.surface, maxWidth: "100%" }}>
-                                <span aria-hidden="true" style={{ width: 26, height: 32, flexShrink: 0, borderRadius: 4, background: "#F2F4F3" }} />
-                                <span style={{ fontSize: 13.5, fontWeight: 700, ...clip }}>
-                                    {workspace.title || "Untitled document"} <span style={{ color: t.textMuted, fontWeight: 600 }}>· v{workspace.base_version}</span>
+                            <div data-send-doc style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 42, padding: "0 6px 0 6px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.surface, maxWidth: "100%" }}>
+                                <span aria-hidden="true" style={{ width: 30, height: 30, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", background: `${t.primary}22`, color: t.primary }}><LIcon name="fileText" size={15} /></span>
+                                <span style={{ fontSize: 13.5, fontWeight: 600, ...clip }}>
+                                    {workspace.title || "Untitled document"} <span style={{ color: t.textMuted, fontWeight: 500 }}>· v{workspace.base_version}</span>
                                 </span>
                                 {/* The one finding worth stopping for: blank details. The
-                                    other checks stay on the document's Checks panel. */}
+                                    other checks stay on the document's Checks panel.
+                                    Gold, filled: "waiting on you" (client button roles). */}
                                 {blankRow && <button type="button" data-ready="details" onClick={() => { setPanel(null); openFill(); }}
-                                    style={{ height: 30, padding: "0 10px", borderRadius: 999, border: "none", background: `${t.warn}29`, color: t.warn, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
-                                    ! {blankRow.value} · Fill</button>}
+                                    style={{ height: 30, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 12px", borderRadius: 999, border: "none", background: t.warn, color: "#2a1d00", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                                    <LIcon name="alertCircle" size={13} />{blankRow.value} · Fill</button>}
                                 {dirty && <span style={{ fontSize: 12.5, fontWeight: 800, color: t.warn, whiteSpace: "nowrap" }}>Save your changes first</span>}
                             </div>
                         )}
@@ -1945,48 +1951,57 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                     {hasLawyer && (
                         <section aria-label="Your lawyer">
                             <div style={{ ...label, marginBottom: 10 }}>{shownLawyers.length > 1 ? "YOUR LAWYERS" : "YOUR LAWYER"}</div>
-                            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(320px,420px)", borderRadius: 20, border: `2px solid ${t.primary}88`, background: t.surface, overflow: "hidden" }}>
-                                <div role="radiogroup" aria-label="Reviewing lawyer" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 10, justifyContent: "center" }}>
-                                    {shownLawyers.map(l => {
-                                        const on = sendForm.lawyerId === l.id;
-                                        return (
-                                            <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setSendForm(f => ({ ...f, lawyerId: l.id }))}
-                                                style={{ display: "flex", alignItems: "center", gap: 16, padding: shownLawyers.length > 1 ? 12 : 4, borderRadius: 16, textAlign: "left", cursor: "pointer", color: t.text, fontFamily: "inherit",
-                                                    border: shownLawyers.length > 1 ? `${on ? 2 : 1}px solid ${on ? t.primary : t.border}` : "none", background: shownLawyers.length > 1 && on ? `${t.primary}12` : "transparent" }}>
-                                                <span aria-hidden="true" style={{ width: 72, height: 72, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 22, fontWeight: 800, background: on ? t.primary : `${t.primary}22`, color: on ? onPrimary(t) : t.primary }}>{initials(l.name)}</span>
-                                                <span style={{ minWidth: 0, flex: 1 }}>
-                                                    <span style={{ display: "block", fontSize: 21, fontWeight: 800 }}>{l.name}</span>
-                                                    <span style={{ display: "inline-block", marginTop: 8, padding: "6px 12px", borderRadius: 999, background: `${t.primary}1c`, color: t.primary, fontSize: 13, fontWeight: 700 }}>{l.sub.replace(/^Engaged on:/, "Your lawyer on:")}</span>
-                                                </span>
-                                                {on && shownLawyers.length > 1 && <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: "50%", background: t.primary, color: onPrimary(t), display: "grid", placeItems: "center", fontWeight: 900, fontSize: 13 }}>✓</span>}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                <div style={{ padding: "18px 20px", background: t.card, borderLeft: `1px solid ${t.border}`, display: "flex", flexDirection: "column", gap: 12 }}>
-                                    <div role="radiogroup" aria-label="Urgency" style={{ display: "flex", gap: 4, padding: 3, borderRadius: 12, background: t.inputBg }}>
+                            {/* 2026-12-03: one compact card (was a tall two-column box with
+                                a 72px avatar). Lawyer + urgency on top, note, then confirm
+                                and send on one row. Every button is filled (client roles). */}
+                            <div data-your-lawyer-card style={{ borderRadius: 16, border: `1px solid ${t.border}`, background: t.surface, padding: "14px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                                    <div role="radiogroup" aria-label="Reviewing lawyer" style={{ flex: 1, minWidth: 0, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                        {shownLawyers.map(l => {
+                                            const on = sendForm.lawyerId === l.id;
+                                            const many = shownLawyers.length > 1;
+                                            return (
+                                                <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setSendForm(f => ({ ...f, lawyerId: l.id }))}
+                                                    style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, maxWidth: "100%", padding: many ? "6px 12px 6px 6px" : 0, borderRadius: 999, textAlign: "left", cursor: "pointer", color: t.text, fontFamily: "inherit",
+                                                        border: many ? `1px solid ${on ? t.primary : t.border}` : "none", background: many ? (on ? `${t.primary}1f` : `color-mix(in srgb, ${t.text} 8%, ${t.surface})`) : "transparent" }}>
+                                                    <span aria-hidden="true" style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 15, fontWeight: 700, background: on ? t.primary : `${t.primary}22`, color: on ? onPrimary(t) : t.primary }}>{initials(l.name)}</span>
+                                                    <span style={{ minWidth: 0, flex: 1 }}>
+                                                        <span style={{ display: "block", fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>{l.name}</span>
+                                                        <span title={l.sub} style={{ display: "block", marginTop: 2, fontSize: 12.5, fontWeight: 500, color: t.textMuted, ...clip, maxWidth: 520 }}>{l.sub.replace(/^Engaged on:/, "Your lawyer on:")}</span>
+                                                    </span>
+                                                    {on && many && <span aria-hidden="true" style={{ width: 20, height: 20, flexShrink: 0, borderRadius: "50%", background: t.primary, color: onPrimary(t), display: "grid", placeItems: "center" }}><LIcon name="check" size={12} /></span>}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <div role="radiogroup" aria-label="Urgency" style={{ display: "flex", gap: 6 }}>
                                         {URGENCIES.map(([value, text, colour]) => {
                                             const on = sendForm.urgency === value;
                                             return <button key={value} type="button" role="radio" aria-checked={on} onClick={() => setSendForm(f => ({ ...f, urgency: value }))}
-                                                style={{ flex: 1, height: 34, borderRadius: 9, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800, background: on ? colour : "transparent", color: on ? "#06211a" : colour }}>{text}</button>;
+                                                style={{ height: 32, padding: "0 14px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
+                                                    background: on ? colour : `color-mix(in srgb, ${colour} 16%, ${t.surface})`, color: on ? "#06211a" : colour }}>{text}</button>;
                                         })}
                                     </div>
-                                    <label htmlFor="send-note" style={{ position: "absolute", left: -9999 }}>Message for your lawyer</label>
-                                    <textarea id="send-note" rows={2} value={sendForm.note} onChange={e => setSendForm(f => ({ ...f, note: e.target.value }))}
-                                        placeholder="Message (optional) — what should they check?" style={fieldStyle(t, { resize: "vertical", fontSize: 13.5, padding: "10px 12px" })} />
-                                    <label data-send-confirm style={{ display: "flex", gap: 9, alignItems: "flex-start", fontSize: 13, lineHeight: 1.45, cursor: "pointer" }}>
-                                        <input type="checkbox" checked={sendForm.confirmed} onChange={e => setSendForm(f => ({ ...f, confirmed: e.target.checked }))} style={{ width: 17, height: 17, marginTop: 1 }} />
-                                        I have read version {workspace.base_version} and it says what I mean
-                                    </label>
-                                    {sendIssue && <div role="alert" data-send-issue style={{ fontSize: 13, color: t.warn, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                                        {sendIssue.message}{sendIssue.retryable && <Btn onClick={() => submitForReview(true)} style={{ minHeight: 30 }}>Try again</Btn>}
-                                    </div>}
-                                    <Btn kind="primary" data-send-submit onClick={() => submitForReview(false)} disabled={!canSend} style={{ width: "100%", minHeight: 46, borderRadius: 999, fontSize: 15 }}>
+                                </div>
+                                <label htmlFor="send-note" style={{ position: "absolute", left: -9999 }}>Message for your lawyer</label>
+                                <textarea id="send-note" rows={2} value={sendForm.note} onChange={e => setSendForm(f => ({ ...f, note: e.target.value }))}
+                                    placeholder="Message (optional) — what should they check?" style={fieldStyle(t, { resize: "vertical", fontSize: 13.5, padding: "9px 12px" })} />
+                                {sendIssue && <div role="alert" data-send-issue style={{ fontSize: 13, color: t.warn, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                                    {sendIssue.message}{sendIssue.retryable && <Btn onClick={() => submitForReview(true)} style={{ minHeight: 30 }}>Try again</Btn>}
+                                </div>}
+                                <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                                    <div style={{ flex: 1, minWidth: 240, display: "flex", flexDirection: "column", gap: 4 }}>
+                                        <label data-send-confirm style={{ display: "flex", gap: 9, alignItems: "center", fontSize: 13, lineHeight: 1.45, cursor: "pointer" }}>
+                                            <input type="checkbox" checked={sendForm.confirmed} onChange={e => setSendForm(f => ({ ...f, confirmed: e.target.checked }))} style={{ width: 16, height: 16, margin: 0, accentColor: t.primary }} />
+                                            I have read version {workspace.base_version} and it says what I mean
+                                        </label>
+                                        <div style={{ fontSize: 12, color: t.textMuted }}>
+                                            You can withdraw it until they decide · <button type="button" onClick={download} style={{ border: "none", background: "transparent", padding: 0, color: t.primary, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}>Download the PDF instead</button>
+                                        </div>
+                                    </div>
+                                    <Btn kind="primary" data-send-submit onClick={() => submitForReview(false)} disabled={!canSend} style={{ minWidth: 240, minHeight: 42, borderRadius: 999, fontSize: 14 }}>
                                         <LIcon name="send" size={15} />{sending ? "Sending…" : chosen ? `Send to ${chosen.name} →` : "Choose a lawyer"}
                                     </Btn>
-                                    <div style={{ fontSize: 12, color: t.textMuted, textAlign: "center" }}>
-                                        You can withdraw it until they decide · <button type="button" onClick={download} style={{ border: "none", background: "transparent", padding: 0, color: t.primary, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}>Download the PDF instead</button>
-                                    </div>
                                 </div>
                             </div>
                         </section>
@@ -2027,7 +2042,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                         ))}
                     </ol>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                        <Btn kind="primary" onClick={() => router.push("/tracking")} style={{ minHeight: 44, borderRadius: 999 }}>Open My Matters</Btn>
+                        <Btn kind="primary" onClick={() => router.push("/tracking")} style={{ minHeight: 44, borderRadius: 999 }}>Open My Cases</Btn>
                         <Btn data-sent-back onClick={() => setSentInfo(null)} style={{ minHeight: 44, borderRadius: 999 }}>Back to the document</Btn>
                         <span style={{ flex: 1 }} />
                         <button type="button" onClick={async () => { await withdrawFromReview(); setSentInfo(null); }}

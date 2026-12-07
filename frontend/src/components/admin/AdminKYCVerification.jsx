@@ -1,13 +1,20 @@
 'use client';
-import { useState, useEffect, useMemo } from "react";
-import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { StatCard, IconBox, Badge, DocTag, Avatar, Btn, Modal, EmptyState, Ic } from "./components.jsx";
+// KYC verification (2026-12-05, admin redesign phase 1): cards, ONE filter row,
+// Waiting / Approved / Rejected / All pills with Download at their right end,
+// then a table. "Review" opens a side drawer with the lawyer's real uploads and
+// Approve / Reject. Rejecting still needs a reason the lawyer can act on.
+//
+// Waiting rows (and their documents) come from the KYC queue; the Approved and
+// Rejected rows come from lawyer monitoring's kyc_state, which reads THE same
+// pending filter, so the two lists cannot disagree.
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { Avatar, Ic } from "./components.jsx";
 import { IC } from "./icons.js";
-import { adminListPendingKYC, adminProcessKYC, adminOpenKycDocument } from "@/lib/api.js";
+import { PageHeader, StatCards, FilterBar, StatusPills, Drawer, Toast, fmtDay } from "./adminKit.jsx";
+import { adminListPendingKYC, adminProcessKYC, adminOpenKycDocument, adminListLawyers } from "@/lib/api.js";
+const cancelNote = msg => (typeof msg === "string" && msg.includes(" · ") ? " · " + msg.split(" · ").slice(1).join(" · ") : "");
 
-// What the lawyer actually uploaded (lawyer_profile.kyc_documents). This list
-// used to be hardcoded as ["Bar License", "ID Proof"] for every lawyer,
-// whatever they had sent — which was nothing, because nothing could be sent.
+// What the lawyer actually uploaded (lawyer_profile.kyc_documents).
 const KYC_LABELS = {
   photo: "Photo",
   bar_certificate: "Bar Council Certificate",
@@ -17,27 +24,27 @@ const KYC_LABELS = {
 const kycDocs = (u) => Object.keys(u.lawyer_profile?.kyc_documents || {})
   .filter(kind => KYC_LABELS[kind])
   .map(kind => ({ kind, label: KYC_LABELS[kind] }));
+const ST = { waiting: ["Waiting", "var(--ak-gold)"], approved: ["Approved", "var(--ak-brand)"], rejected: ["Rejected", "var(--ak-red)"] };
 
-function fmtDate(iso) {
-  if (!iso) return "Unknown";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
+const csv = (rows) => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
 
 export const KYCVerification = ({ T }) => {
-  const [lawyers, setLawyers] = useState([]);
+  const [queue, setQueue]   = useState([]);       // waiting lawyers, with documents
+  const [others, setOthers] = useState([]);       // approved / rejected (monitoring)
   const [loading, setLoading] = useState(true);
-  // A failed read is NOT an empty queue: shown as an error with a retry, so an
-  // outage can never tell an admin that no reviews are waiting.
+  // A failed read is NOT an empty queue: an error with a retry.
   const [loadError, setLoadError] = useState(null);
-  const [modal, setModal]             = useState(null);
-  const [notif, setNotif]             = useState(null);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [search, setSearch]           = useState("");
-  // Rejecting needs a reason the lawyer can act on ("Not specified" helped
-  // nobody). { lawyer, text, error } while the reject form is open.
-  const [rejecting, setRejecting]     = useState(null);
+  const [pill, setPill]     = useState("waiting");
+  const [search, setSearch] = useState("");
+  const [area, setArea]     = useState("all");
+  const [open, setOpen]     = useState(null);     // the row in the drawer
+  const [reason, setReason] = useState("");
+  const [rejectError, setRejectError] = useState(null);
+  const [busy, setBusy]     = useState(false);
+  const [toast, setToast]   = useState(null);
+  const showToast = (text, ok = true) => { setToast({ text, ok }); setTimeout(() => setToast(null), ok ? 4000 : 9000); };
 
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
     setLoadError(null);
     adminListPendingKYC().then(({ data, error }) => {
@@ -46,232 +53,150 @@ export const KYCVerification = ({ T }) => {
         setLoading(false);
         return;
       }
-      setLawyers(data.map(u => ({
-        id: u._id,
-        name: u.full_name,
-        email: u.email,
-        bar: u.lawyer_profile?.bar_number || "N/A",
-        docs: kycDocs(u),
-        status: "pending",
-        joined: fmtDate(u.created_at),
+      setQueue(data.map(u => ({
+        id: u._id, name: u.full_name, email: u.email, bar: u.lawyer_profile?.bar_number || "—",
+        areas: u.lawyer_profile?.specializations || [], docs: kycDocs(u), status: "waiting", joined: u.created_at,
       })));
       setLoading(false);
     });
-  };
-  useEffect(load, []);
+    adminListLawyers().then(res => {
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setOthers(list.filter(l => l.kyc_state === "verified" || l.kyc_state === "rejected").map(l => ({
+        id: l._id, name: l.full_name, email: l.email, bar: l.bar_number || "—", areas: l.specializations || [],
+        docs: null, status: l.kyc_state === "verified" ? "approved" : "rejected", joined: null,
+      })));
+    });
+  }, []);
+  useEffect(load, [load]);
 
-  const pending  = lawyers.filter(l => l.status === "pending").length;
-  const approved = lawyers.filter(l => l.status === "approved").length;
-  const rejected = lawyers.filter(l => l.status === "rejected").length;
+  const all = useMemo(() => [...queue, ...others], [queue, others]);
+  const count = k => k === "all" ? all.length : all.filter(l => l.status === k).length;
+  const areas = useMemo(() => [...new Set(all.flatMap(l => l.areas))].sort(), [all]);
+  const rows = useMemo(() => all.filter(l =>
+    (pill === "all" || l.status === pill) &&
+    (area === "all" || l.areas.includes(area)) &&
+    (l.name + l.email + l.bar).toLowerCase().includes(search.toLowerCase())
+  ), [all, pill, area, search]);
 
   // Opens the file the lawyer uploaded (authorised fetch, shown in a new tab).
   const openDoc = async (lawyer, kind) => {
     const { error } = await adminOpenKycDocument(lawyer.id, kind);
-    if (error) {
-      setNotif({ name: lawyer.name, email: lawyer.email, action: "error", reason: error });
-      setTimeout(() => setNotif(null), 9000);
-    }
+    if (error) showToast(`Could not open the file: ${error.message || error}`, false);
   };
-  const DocLinks = ({ lawyer }) => (lawyer.docs.length
-    ? lawyer.docs.map(d => (
-        <button key={d.kind} onClick={() => openDoc(lawyer, d.kind)} title={`Open ${d.label}`}
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer" }}>
-          <DocTag label={`${d.label} ↗`} T={T} />
-        </button>
+  const DocLinks = ({ lawyer }) => (lawyer.docs == null ? <span className="ak-faint">—</span>
+    : lawyer.docs.length ? lawyer.docs.map(d => (
+        <button key={d.kind} type="button" onClick={() => openDoc(lawyer, d.kind)} title={`Open ${d.label}`} className="ak-chip"
+          style={{ "--c": "var(--ak-blue)", border: 0, cursor: "pointer", font: "inherit", fontSize: 12, fontWeight: 800 }}>{d.label} ↗</button>
       ))
-    : <DocTag label="No documents uploaded" T={T} />);
+    : <span className="ak-chip" style={{ "--c": "var(--ak-faint)" }}>No documents uploaded</span>);
 
-  const setStatus = async (id, st, reason = null) => {
-    const lawyer = lawyers.find(l => l.id === id);
-    const { error } = await adminProcessKYC(id, st === "approved", reason);
+  const decide = async (lawyer, approved, why = null) => {
+    setBusy(true);
+    const { data, error } = await adminProcessKYC(lawyer.id, approved, why);
+    setBusy(false);
     if (error) {
-      // The server says WHY: approval is refused when a profile has no
-      // province or no specialization, because such a lawyer is verified but
-      // can never appear in a client's search or match results. Showing
-      // "check connection" for a 422 sent the admin looking at the network.
-      setNotif({
-        name: lawyer.name,
-        email: lawyer.email,
-        action: "error",
-        reason: error.message || error.detail || "The server rejected the change.",
-      });
-      setTimeout(() => setNotif(null), 9000);
+      // The server says WHY (e.g. approval refused for a profile with no
+      // province or specialization, which could never be matched).
+      showToast(`Could not update ${lawyer.name}: ${error.message || error.detail || "the server rejected the change."}`, false);
       return;
     }
-    setLawyers(p => p.map(l => l.id === id ? { ...l, status: st } : l));
-    setNotif({ name: lawyer.name, email: lawyer.email, action: st });
-    setTimeout(() => setNotif(null), 4000);
-    if (modal) setModal(null);
-    setRejecting(null);
+    setQueue(q => q.filter(l => l.id !== lawyer.id));
+    setOthers(o => [...o, { ...lawyer, docs: null, status: approved ? "approved" : "rejected" }]);
+    showToast(`${lawyer.name} ${approved ? "approved" : "rejected"} — they were notified by email and in the app.${cancelNote(data?.message)}`);
+    setOpen(null); setReason(""); setRejectError(null);
+  };
+  const reject = (lawyer) => {
+    const text = reason.trim();
+    if (text.length < 5) { setRejectError("Tell the lawyer what to fix (at least 5 characters)."); return; }
+    decide(lawyer, false, text);
+  };
+  const downloadCsv = () => {
+    const body = [["Name", "Email", "Bar number", "Practice", "Status"], ...rows.map(l => [l.name, l.email, l.bar, l.areas.join("; "), ST[l.status][0]])];
+    const url = URL.createObjectURL(new Blob([csv(body)], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = `attorneyai-kyc-${pill}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const openReject = (lawyer) => setRejecting({ lawyer, text: "", error: null });
-  const submitReject = () => {
-    const text = rejecting.text.trim();
-    if (text.length < 5) {
-      setRejecting(r => ({ ...r, error: "Tell the lawyer what to fix (at least 5 characters)." }));
-      return;
-    }
-    setStatus(rejecting.lawyer.id, "rejected", text);
-  };
-
-  const filtered = useMemo(() => lawyers.filter(l => {
-    const matchStatus = statusFilter === "all" || l.status === statusFilter;
-    const matchSearch = (l.name + l.email + l.bar).toLowerCase().includes(search.toLowerCase());
-    return matchStatus && matchSearch;
-  }), [lawyers, statusFilter, search]);
-
-  const [listRef] = useAutoAnimate({ duration: 220, easing: 'ease-out' });
-  const sb = s => ({ pending: { label: "Pending", type: "warn" }, approved: { label: "Approved", type: "success" }, rejected: { label: "Rejected", type: "danger" } }[s]);
-
+  const grid = "28px minmax(190px,1.3fr) 130px 120px minmax(190px,1.4fr) 100px 190px";
   return (
-    <div style={{ position: "relative" }}>
-      {notif && (
-        <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 999, background: notif.action === "approved" ? T.success : notif.action === "error" ? T.warn : T.danger, color: "#fff", padding: "12px 18px", borderRadius: 12, fontSize: 13, fontWeight: 600, boxShadow: "0 6px 24px rgba(0,0,0,0.22)", maxWidth: 420, display: "flex", gap: 10, alignItems: "flex-start" }}>
-          <Ic d={notif.action === "approved" ? IC.checkCircle : IC.xCircle} size={18} color="#fff" />
-          <div>
-            {notif.action === "error"
-              ? <>
-                  <div style={{ fontWeight: 700 }}>Could not update {notif.name}</div>
-                  <div style={{ fontSize: 12, opacity: 0.92, marginTop: 3, lineHeight: 1.5, fontWeight: 500 }}>{notif.reason}</div>
-                </>
-              : <>
-                  <div style={{ fontWeight: 700 }}>Notification sent to {notif.name}</div>
-                  <div style={{ fontSize: 12, opacity: 0.88, marginTop: 2 }}>Email to <strong>{notif.email}</strong>: KYC {notif.action}</div>
-                </>
-            }
-          </div>
-        </div>
-      )}
+    <div data-admin-kyc>
+      <Toast toast={toast} />
+      <PageHeader title="KYC verification" sub="Check each lawyer's uploads, then approve or reject. The lawyer is told either way." />
+      <StatCards items={[
+        { label: "Waiting for review", value: count("waiting"), color: "var(--ak-gold)", icon: IC.clock, onClick: () => setPill("waiting"),
+          a: [count("waiting") ? "Needs your decision" : "Nothing waiting", count("waiting") ? "var(--ak-gold)" : "var(--ak-brand)"] },
+        { label: "Approved", value: count("approved"), color: "var(--ak-brand)", icon: IC.verify, onClick: () => setPill("approved"), a: ["Can be matched to clients", "var(--ak-brand)"] },
+        { label: "Rejected", value: count("rejected"), color: "var(--ak-red)", icon: IC.xCircle, onClick: () => setPill("rejected"), a: ["Told what to fix", "var(--ak-faint)"] },
+        { label: "Documents to check", value: queue.reduce((n, l) => n + l.docs.length, 0), color: "var(--ak-blue)", icon: IC.fileDoc,
+          a: [`${queue.filter(l => !l.docs.length).length} sent nothing yet`, "var(--ak-faint)"] },
+      ]} />
+      <FilterBar search={search} onSearch={setSearch} placeholder="Name, email or bar number"
+        selects={[{ label: "Practice area", value: area, onChange: setArea, options: [["all", "All areas"], ...areas.map(a => [a, a])] }]}
+        onClear={() => { setSearch(""); setArea("all"); }} />
+      <StatusPills value={pill} onChange={setPill}
+        items={[["waiting", "Waiting", count("waiting"), "var(--ak-gold)"], ["approved", "Approved", count("approved"), "var(--ak-brand)"], ["rejected", "Rejected", count("rejected"), "var(--ak-red)"], ["all", "All", count("all"), "#5B6B70"]]}
+        right={<button type="button" className="ak-btn teal sm" onClick={downloadCsv} data-download><Ic d={IC.download} size={14} />Download</button>} />
 
-      <div style={{ marginBottom: 22 }}>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, color: T.text, letterSpacing: -0.5 }}>KYC Verification</h1>
-        <p style={{ margin: "4px 0 0", color: T.textMuted, fontSize: 14 }}>Review and verify lawyer credentials · click cards to filter</p>
-      </div>
-
-      {/* Only real numbers. The approved/rejected cards and every sparkline were
-          made up; what this screen can honestly count is the queue it loaded
-          and the decisions taken since. */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 22 }}>
-        <StatCard label="Waiting for review" value={pending} sub={pending ? "Requires attention" : "Nothing waiting"} subColor={pending ? T.danger : T.success}
-          iconEl={<IconBox icon={IC.clock} variant="Warn" T={T} size={42} />}
-          onClick={() => setStatusFilter(statusFilter === "pending" ? "all" : "pending")} T={T} />
-        <StatCard label="Decided since this page opened" value={approved + rejected} sub={`${approved} approved · ${rejected} rejected`} subColor={T.textMuted}
-          iconEl={<IconBox icon={IC.checkCircle} variant="Success" T={T} size={42} />} T={T} />
-      </div>
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, alignItems: "center", flexWrap: "wrap" }}>
-        {["all","pending","approved","rejected"].map(f => (
-          <button key={f} onClick={() => setStatusFilter(f)}
-            style={{ padding: "6px 14px", borderRadius: 9, border: `1px solid ${statusFilter === f ? T.primary : T.border}`, background: statusFilter === f ? T.primaryGlow2 : "transparent", color: statusFilter === f ? T.primary : T.textMuted, fontSize: 12.5, fontWeight: 600, cursor: "pointer", textTransform: "capitalize", transition: "all 0.14s" }}>
-            {f === "all" ? "All" : f}
-            {f !== "all" && <span style={{ marginLeft: 5, fontSize: 11, opacity: 0.7 }}>({f === "pending" ? pending : f === "approved" ? approved : rejected})</span>}
-          </button>
-        ))}
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 9, padding: "7px 12px" }}>
-          <Ic d={IC.search} size={14} color={T.textFaint} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, or bar #…"
-            style={{ background: "none", border: "none", outline: "none", color: T.text, fontSize: 13, width: 220 }} />
-          {search && <button onClick={() => setSearch("")} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", padding: 0 }}><Ic d={IC.x} size={13} color={T.textFaint} /></button>}
-        </div>
-      </div>
-
-      {statusFilter !== "all" && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", background: T.primaryGlow2, border: `1px solid ${T.primary}30`, borderRadius: 9, marginBottom: 12, fontSize: 13, color: T.primary }}>
-          <Ic d={IC.filter} size={13} color={T.primary} />
-          Showing <strong>{statusFilter}</strong> requests
-          <button onClick={() => setStatusFilter("all")} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4, color: T.textMuted, fontSize: 12 }}>
-            <Ic d={IC.x} size={12} color={T.textMuted} /> Clear
-          </button>
-        </div>
-      )}
-
-      {loading
-        ? <div style={{ textAlign: "center", padding: 48, color: T.textMuted, fontSize: 14 }}>Loading pending KYC submissions…</div>
-        : loadError
-        ? <div role="alert"><EmptyState T={T} icon={IC.verify} title="Could not load KYC submissions" sub={loadError} actionLabel="Retry" onAction={load} /></div>
-        : filtered.length === 0
-        ? <EmptyState T={T} icon={IC.verify} title={lawyers.length === 0 ? "No pending KYC submissions" : "No lawyers match"} sub={lawyers.length === 0 ? "All submitted applications have been reviewed." : "Try a different filter or search term."} actionLabel="Clear filters" onAction={() => { setStatusFilter("all"); setSearch(""); }} />
+      {loading ? <div className="ak-card ak-empty">Loading pending KYC submissions…</div>
+        : loadError ? (
+          <div role="alert" className="ak-card ak-empty">
+            <b>Could not load KYC submissions</b><div style={{ marginBottom: 12 }}>{loadError}</div>
+            <button type="button" className="ak-btn fill sm" onClick={load}>Retry</button>
+          </div>)
+        : rows.length === 0 ? (
+          <div className="ak-card ak-empty"><b>{pill === "waiting" && !search && area === "all" ? "No pending KYC submissions" : "No lawyers match"}</b>
+            {pill === "waiting" && !search ? "Every lawyer who sent documents has been reviewed." : "Try another search, filter or pill."}</div>)
         : (
-          <div ref={listRef} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {filtered.map(l => (
-              <div key={l.id} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 14, padding: "16px 20px", boxShadow: T.shadowCard, display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                <Avatar name={l.name} size={42} />
-                <div style={{ flex: 1, minWidth: 160 }}>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: T.text }}>{l.name}</div>
-                  <div style={{ color: T.textMuted, fontSize: 12.5, marginTop: 1 }}>{l.email} · Bar #{l.bar}</div>
-                  <div style={{ color: T.textFaint, fontSize: 11.5, marginTop: 2 }}>Joined {l.joined}</div>
-                </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                  <DocLinks lawyer={l} />
-                  <Badge label={sb(l.status).label} type={sb(l.status).type} T={T} />
-                </div>
-                <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-                  <button onClick={() => setModal(l)} style={{ display: "flex", gap: 6, alignItems: "center", padding: "7px 14px", border: `1px solid ${T.border}`, borderRadius: 9, background: "transparent", color: T.textMuted, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                    <Ic d={IC.eye} size={14} color={T.textMuted} /> Review
-                  </button>
-                  {l.status === "pending" && <>
-                    <Btn T={T} variant="success" onClick={() => setStatus(l.id, "approved")}>Approve</Btn>
-                    <Btn T={T} variant="danger"  onClick={() => openReject(l)}>Reject</Btn>
-                  </>}
-                </div>
+          <section className="ak-tbl" data-kyc-table>
+            <div className="ak-tr ak-th" style={{ "--g": grid }}><span>#</span><span>Lawyer</span><span>Bar number</span><span>Practice</span><span>Documents</span><span>Status</span><span style={{ textAlign: "right" }}>Actions</span></div>
+            {rows.map((l, i) => (
+              <div key={l.id} className="ak-tr" style={{ "--g": grid }} data-kyc-row={l.id}>
+                <span className="ak-faint ak-mono">{i + 1}</span>
+                <span className="ak-nm"><Avatar name={l.name} size={32} /><span style={{ minWidth: 0 }}><b>{l.name}</b><small>{l.email}</small></span></span>
+                <span className="ak-mono">{l.bar}</span>
+                <span className="ak-faint">{l.areas.join(", ") || "—"}</span>
+                <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><DocLinks lawyer={l} /></span>
+                <span><span className="ak-chip" style={{ "--c": ST[l.status][1] }}>{ST[l.status][0]}</span></span>
+                <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                  <button type="button" className="ak-btn teal sm" onClick={() => { setOpen(l); setReason(""); setRejectError(null); }}><Ic d={IC.eye} size={14} />Review</button>
+                  {l.status === "waiting" && (<>
+                    <button type="button" className="ak-ic" style={{ color: "var(--ak-brand)" }} aria-label={`Approve ${l.name}`} title="Approve" disabled={busy} onClick={() => decide(l, true)}><Ic d={IC.check} size={15} sw={2.4} /></button>
+                    <button type="button" className="ak-ic danger" aria-label={`Reject ${l.name}`} title="Reject (opens the reason)" onClick={() => { setOpen(l); setReason(""); setRejectError(null); }}><Ic d={IC.x} size={15} sw={2.4} /></button>
+                  </>)}
+                </span>
               </div>
             ))}
-          </div>
-        )
-      }
+            <div className="ak-foot">Showing {rows.length} of {count(pill)}</div>
+          </section>)}
 
-      <Modal open={!!modal} onClose={() => setModal(null)} title="Lawyer Profile Review" T={T}>
-        {modal && (
-          <div>
-            <div style={{ display: "flex", gap: 14, alignItems: "center", background: T.mode === "dark" ? T.surface : T.bg, borderRadius: 12, padding: 16, marginBottom: 18 }}>
-              <Avatar name={modal.name} size={52} />
-              <div>
-                <div style={{ color: T.text, fontWeight: 700, fontSize: 15 }}>{modal.name}</div>
-                <div style={{ color: T.textMuted, fontSize: 13 }}>{modal.email}</div>
-                <div style={{ marginTop: 6 }}><Badge label={sb(modal.status).label} type={sb(modal.status).type} T={T} /></div>
-              </div>
-            </div>
-            {[["Bar License No.", `#${modal.bar}`], ["Documents", <span key="d" style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}><DocLinks lawyer={modal} /></span>], ["Joined", modal.joined], ["Status", sb(modal.status).label]].map(([k, v]) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: `1px solid ${T.border}40` }}>
-                <span style={{ color: T.textMuted, fontSize: 13 }}>{k}</span>
-                <span style={{ color: T.text, fontWeight: 600, fontSize: 13 }}>{v}</span>
-              </div>
-            ))}
-            <div style={{ marginTop: 14, padding: "10px 12px", background: `${T.info}12`, border: `1px solid ${T.info}25`, borderRadius: 8, display: "flex", gap: 8, alignItems: "center" }}>
-              <Ic d={IC.bell} size={14} color={T.info} />
-              <span style={{ fontSize: 12, color: T.textMuted }}>Approving or rejecting will <strong style={{ color: T.text }}>automatically send a notification email</strong> to the lawyer.</span>
-            </div>
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 18 }}>
-              <Btn T={T} variant="ghost" onClick={() => setModal(null)}>Close</Btn>
-              {modal.status === "pending" && <>
-                <Btn T={T} variant="success" onClick={() => setStatus(modal.id, "approved")}>Approve & Notify</Btn>
-                <Btn T={T} variant="danger"  onClick={() => openReject(modal)}>Reject & Notify</Btn>
-              </>}
-            </div>
+      <Drawer open={!!open} onClose={() => setOpen(null)} label="Review lawyer">
+        {open && (<>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Avatar name={open.name} size={40} />
+            <div style={{ flex: 1, minWidth: 0 }}><h2 style={{ margin: 0 }}>{open.name}</h2><div className="ak-faint">{open.email}</div></div>
+            <button type="button" className="ak-ic" aria-label="Close" onClick={() => setOpen(null)}><Ic d={IC.x} size={15} /></button>
           </div>
-        )}
-      </Modal>
-
-      <Modal open={!!rejecting} onClose={() => setRejecting(null)} title="Reject verification" T={T}>
-        {rejecting && (
-          <div>
-            <div style={{ fontSize: 13, color: T.textDim, lineHeight: 1.6, marginBottom: 12 }}>
-              <strong style={{ color: T.text }}>{rejecting.lawyer.name}</strong> will be sent this reason in the app and by email, so say what they need to fix.
+          <dl className="ak-kv">
+            <dt>Bar number</dt><dd className="ak-mono">{open.bar}</dd>
+            <dt>Practice</dt><dd>{open.areas.join(", ") || "—"}</dd>
+            <dt>Status</dt><dd><span className="ak-chip" style={{ "--c": ST[open.status][1] }}>{ST[open.status][0]}</span></dd>
+            {open.joined && <><dt>Joined</dt><dd>{fmtDay(open.joined)}</dd></>}
+          </dl>
+          <span className="ak-lbl">Documents</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><DocLinks lawyer={open} /></div>
+          {open.status === "waiting" ? (<>
+            <span className="ak-lbl">Reason (sent to the lawyer if you reject)</span>
+            <textarea className="ak-ta" maxLength={500} value={reason} onChange={e => { setReason(e.target.value); setRejectError(null); }}
+              placeholder="e.g. The bar council certificate is unreadable — please upload a clear scan." aria-label="Reason" />
+            {rejectError && <div role="alert" className="ak-err">{rejectError}</div>}
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              <button type="button" className="ak-btn mint" disabled={busy} onClick={() => decide(open, true)}>Approve &amp; notify</button>
+              <button type="button" className="ak-btn red" disabled={busy} onClick={() => reject(open)}>Reject &amp; notify</button>
             </div>
-            <label htmlFor="kyc-reject-reason" style={{ display: "block", color: T.textMuted, fontSize: 11.5, fontWeight: 700, marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.6 }}>Reason</label>
-            <textarea id="kyc-reject-reason" rows={3} maxLength={500} value={rejecting.text}
-              onChange={e => setRejecting(r => ({ ...r, text: e.target.value, error: null }))}
-              placeholder="e.g. The bar council certificate is unreadable — please upload a clear scan."
-              style={{ width: "100%", boxSizing: "border-box", background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 9, padding: "9px 12px", color: T.text, fontSize: 13, resize: "vertical", fontFamily: "inherit" }} />
-            {rejecting.error && <div role="alert" style={{ color: T.danger, fontSize: 12.5, marginTop: 8 }}>{rejecting.error}</div>}
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
-              <Btn T={T} variant="ghost" onClick={() => setRejecting(null)}>Cancel</Btn>
-              <Btn T={T} variant="danger" onClick={submitReject}>Reject & Notify</Btn>
-            </div>
-          </div>
-        )}
-      </Modal>
+            <p className="ak-faint" style={{ marginTop: 12 }}>Either way the lawyer gets an email and an in-app notice.</p>
+          </>) : <p className="ak-faint" style={{ marginTop: 14 }}>Already {ST[open.status][0].toLowerCase()}.</p>}
+        </>)}
+      </Drawer>
     </div>
   );
 };

@@ -1,6 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime, timezone
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.constants import Province
 
@@ -28,6 +29,10 @@ class UserProfileResponse(BaseModel):
     # Set only on the admin create-user response: whether the email with the
     # set-your-password link actually went.
     setup_link_sent: bool | None = None
+    # Made by an admin and not yet activated by its owner (no first sign-in).
+    activation_pending: bool = False
+    # Set only on an admin update: appointments a deactivation cancelled.
+    cancelled_appointments: int | None = None
     lawyer_profile: dict | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -35,14 +40,38 @@ class UserProfileResponse(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class MyProfileResponse(UserProfileResponse):
+    """The signed-in user's OWN profile (/users/me only). Date of birth and
+    gender are personal: they are not on UserProfileResponse, which the public
+    lawyer directory and the admin lists also return (Module 1, 2026-12-05)."""
+    date_of_birth: str | None = None     # YYYY-MM-DD
+    gender: str | None = None
+
+
 class MessageResponse(BaseModel):
     message: str
+
+
+Gender = Literal["male", "female", "other", "prefer_not_to_say"]
 
 
 class UserUpdate(BaseModel):
     full_name: str | None = None
     phone: str | None = None
     province: Province | None = None
+    date_of_birth: date | None = None
+    gender: Gender | None = None
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _real_birth_date(cls, v: date | None) -> date | None:
+        if v is None:
+            return v
+        if v > datetime.now(timezone.utc).date():
+            raise ValueError("Date of birth cannot be in the future")
+        if v < date(1900, 1, 1):
+            raise ValueError("Enter a real date of birth")
+        return v
 
 
 class PasswordChange(BaseModel):
@@ -65,6 +94,8 @@ class LawyerProfileUpdate(BaseModel):
     specializations: list[str] | None = None
     availability: bool | None = None
     bio: str | None = None
-    experience_years: int | None = None
-    hourly_rate: int | None = None
+    # Same bounds the onboarding wizard and the Profile page enforce: whole
+    # years 0-70, and no negative fee.
+    experience_years: int | None = Field(None, ge=0, le=70)
+    hourly_rate: int | None = Field(None, ge=0)
     address: str | None = None

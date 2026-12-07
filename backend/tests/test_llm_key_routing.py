@@ -161,3 +161,19 @@ def test_a_built_groq_model_does_not_expose_its_key(monkeypatch):
     monkeypatch.setattr(L.settings, "groq_api_key_4", "gsk_FAKE_" + "x" * 40)
     model = L._build_groq4("openai/gpt-oss-120b")
     assert "gsk_FAKE_" not in repr(model) and "gsk_FAKE_" not in str(model)
+
+
+def test_an_out_of_credit_provider_fails_over():
+    """Live 2026-12-03: OpenRouter answered 402 "would exceed your available
+    credits" and the research turn ended in a 500 with Groq, Cerebras and
+    Gemini configured. 402 has no SDK class of its own."""
+    import httpx
+    import openai
+    from langchain_core.runnables import RunnableLambda
+
+    def out_of_credit(_):
+        req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+        raise openai.APIStatusError("402", response=httpx.Response(402, request=req), body=None)
+
+    chain = L._with_failover([RunnableLambda(out_of_credit), RunnableLambda(lambda _: "answered")])
+    assert chain.invoke("q") == "answered"

@@ -87,10 +87,10 @@ You are an expert Pakistani legal assistant. Using ONLY the law sections provide
 [One sentence: what is the core legal question?]
 
 **Applicable Law:**
-[List only the sections from the provided context. Format: "PPC Section 302 — [short title]"]
+[List only the sections from the provided context. Format: "[Act] Section [number] — [short title]". Never list, or comment on, a section that is not in the context.]
 
 **Legal Analysis:**
-[Apply the law to the stated facts. Reference section numbers explicitly. Be specific.]
+[Apply the law to the stated facts. Reference section numbers explicitly. Be specific. When a provision sets out alternatives as clauses (a), (b), (c), state every one of them, not only the first. Apply each provision only within the scope its own heading and text give it.]
 
 **Conclusion:**
 [Clear, direct answer to the user's question.]
@@ -118,10 +118,10 @@ _SYSTEM_UR = """\
 [ایک جملے میں: بنیادی قانونی سوال کیا ہے؟]
 
 **قابل اطلاق قانون:**
-[صرف وہ دفعات جو سیاق میں موجود ہیں۔ مثال: "پی پی سی دفعہ 302 — قتل"]
+[صرف وہ دفعات جو سیاق میں موجود ہیں۔ انداز: "[قانون] دفعہ [نمبر] — [مختصر عنوان]"۔ جو دفعہ سیاق میں نہیں، اس کا ذکر نہ کریں۔]
 
 **قانونی تجزیہ:**
-[دی گئی حقائق پر قانون کا اطلاق کریں۔ دفعہ نمبر واضح طور پر بیان کریں۔]
+[دی گئی حقائق پر قانون کا اطلاق کریں۔ دفعہ نمبر واضح طور پر بیان کریں۔ اگر کسی دفعہ میں (a)، (b)، (c) کی صورت میں متبادل دیے گئے ہوں تو سب بیان کریں، صرف پہلے والے نہیں۔ ہر دفعہ کو صرف اسی دائرے میں لاگو کریں جو اس کا اپنا عنوان اور متن بتاتا ہے۔]
 
 **نتیجہ:**
 [صارف کے سوال کا واضح جواب۔]

@@ -257,3 +257,57 @@ def test_matched_entries_lead_the_list():
 ])
 def test_statute_normalisation(name, expected):
     assert normalise_statute(name) == expected
+
+
+# 2026-12-03, live research: "According to the Family Courts Act 1964 Section 7"
+# was listed as a statute named "According to the Family Courts Act 1964" and
+# shown as unresolved beside the real, matched FCA s.7.
+@pytest.mark.parametrize("text, statute, section", [
+    ("According to the Family Courts Act 1964 Section 7, a wife may", "Family Courts Act 1964", "7"),
+    ("Under the Punjab Rented Premises Act 2009 s.15 the landlord", "Punjab Rented Premises Act 2009", "15"),
+    ("As per Punjab Pre-emption Act 1991 Section 30", "Punjab Pre-emption Act 1991", "30"),
+    ("The Family Courts Act 1964 Section 10", "Family Courts Act 1964", "10"),
+    ("Order of the Court Act 2000 Section 4", "Order of the Court Act 2000", "4"),
+])
+def test_a_sentence_lead_in_is_not_part_of_the_statute_name(text, statute, section):
+    assert [(c.statute, c.section) for c in extract_citations(text)] == [(statute, section)]
+
+
+class _NoAmbiguity:
+    def coverage(self, statute):
+        return None
+
+
+def test_a_lead_in_citation_matches_its_own_evidence():
+    chunks = [{"statute": "Family Courts Act 1964", "section_number": "7", "chunk_id": "fca-7"}]
+    out = annotate_citations("According to the Family Courts Act 1964 Section 7, a wife may claim khula.",
+                             chunks, index=_NoAmbiguity())
+    assert [(c["statute"], c["status"]) for c in out] == [("Family Courts Act 1964", "matched")]
+
+
+# 2026-12-03, live research answers.
+def test_a_statute_name_never_takes_the_previous_lines_words():
+    text = ("Family Courts Act 1964 Section 10 — Dissolution of Marriage\n"
+            "Family Courts Act 1964 Section 7 — Suit for Dissolution of Marriage\n"
+            "Dissolution of Muslim Marriages Act 1939 Section 2 — Grounds")
+    assert [(c.statute, c.section) for c in extract_citations(text)] == [
+        ("Family Courts Act 1964", "10"), ("Family Courts Act 1964", "7"),
+        ("Dissolution of Muslim Marriages Act 1939", "2")]
+
+
+def test_a_family_name_glued_to_its_year_is_still_read():
+    from app.ai import period_support
+    from app.ai.answer_safeguards import urdu_citation_forms
+    text = urdu_citation_forms(period_support.normalise("قابل اطلاق قانون: PPC1860دفعہ 302 — قتل عمد کی سزا"))
+    assert [(c.statute, c.section) for c in extract_citations(text)] == [("PPC 1860", "302")]
+    assert extract_citations("PPCs differ by province.") == []
+
+
+def test_a_case_category_inside_a_case_title_is_not_a_section():
+    # Live 2026-12-03: an LHC case title in "Precedents" was read as PPC s.847
+    # and withheld as "Section 847 PPC is not in the PPC".
+    title = "QAISAR VS STAT ETC — Crl. Appeal-Against Conviction-PPC 847-19 (LHC 2026)"
+    assert extract_citations(title) == []
+    for text, section in (("PPC 489-F", "489-F"), ("PPC 302/34 read together", "302"),
+                          ("CrPC 497–98", "497"), ("(PPC 302)", "302"), ("Section 302 PPC", "302")):
+        assert [c.section for c in extract_citations(text)] == [section], text

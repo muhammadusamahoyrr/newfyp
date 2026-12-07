@@ -66,6 +66,16 @@ async function type(input, value) {
 
 const licenseInput = (root) => root.querySelector('input[placeholder="e.g. PBC/12345/2019"]');
 
+async function chooseProvince(root, value = "punjab") {
+    const select = root.querySelector("#ob-prov");
+    assert.ok(select, "Step 3 has no province select");
+    await act(async () => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+}
+
 test.beforeEach(() => {
     api.__reset();
     api.__respond("getMe", { data: { _id: "l1", role: "lawyer" }, error: null });
@@ -77,6 +87,43 @@ test("the Step 1 rule matches the server's bar-number shape and needs a speciali
     assert.match(stepOneProblem({ license: "x!yz", specs: ["civil"] }), /bar license/);
     assert.match(stepOneProblem({ license: "PBC/12345/2019", specs: [] }), /specialization/);
     assert.equal(stepOneProblem({ license: " PBC/12345/2019 ", specs: ["civil"] }), null);
+});
+
+test("experience must be whole years from 0 to 70 (blank is allowed)", () => {
+    const ok = { license: "PBC/12345/2019", specs: ["civil"] };
+    for (const exp of ["", "0", "8", "70"]) assert.equal(stepOneProblem({ ...ok, exp }), null, exp);
+    for (const exp of ["-5", "71", "500", "3.5"]) assert.match(stepOneProblem({ ...ok, exp }), /0 to 70/, exp);
+});
+
+test("Step 3 cannot finish without a province, and the province is saved on the user", async () => {
+    api.__respond("updateMe", { data: {}, error: null, status: 200 });
+    api.__respond("updateLawyerProfile", { data: { _id: "l1", lawyer_profile: { kyc_verified: true } }, error: null, status: 200 });
+    const view = await mount();
+    await type(licenseInput(view.container), "PBC/12345/2019");
+    await click(byText(view.container, "Civil Litigation"));
+    await click(buttonWith(view.container, "Continue"));
+    await click(buttonWith(view.container, "Continue"));
+
+    await click(buttonWith(view.container, "Finish profile"));
+    assert.equal(api.__calls("updateLawyerProfile").length, 0, "finished without a province");
+    assert.match(view.container.querySelector('[role="alert"]')?.textContent || "", /province/i);
+
+    await chooseProvince(view.container, "sindh");
+    await click(buttonWith(view.container, "Finish profile"));
+    const sent = api.__calls("updateMe")[0];
+    assert.ok(sent, "updateMe was not called");
+    assert.equal(JSON.stringify(sent).includes('"province":"sindh"'), true, `province not sent: ${JSON.stringify(sent)}`);
+    await view.unmount();
+});
+
+test("all four practice areas can be chosen", async () => {
+    const view = await mount();
+    for (const area of ["Civil Litigation", "Criminal", "Family", "Constitutional"]) {
+        await click(byText(view.container, area));
+    }
+    const pressed = [...view.container.querySelectorAll('.ob-tile[aria-pressed="true"]')].length;
+    assert.equal(pressed, 4);
+    await view.unmount();
 });
 
 test("Continue on an empty Step 1 is blocked with a visible reason", async () => {
@@ -100,6 +147,7 @@ test("a 422 with an array detail shows a readable message and does not crash", a
     await click(byText(view.container, "Civil Litigation"));
     await click(buttonWith(view.container, "Continue"));       // Step 1 -> 2
     await click(buttonWith(view.container, "Continue"));       // Step 2 -> 3
+    await chooseProvince(view.container);
     await click(buttonWith(view.container, "Finish profile"));
 
     assert.equal(api.__calls("updateLawyerProfile").length, 1, "the profile was never submitted");
@@ -120,6 +168,7 @@ async function finishOnboarding(kycVerified) {
     await click(byText(view.container, "Civil Litigation"));
     await click(buttonWith(view.container, "Continue"));
     await click(buttonWith(view.container, "Continue"));
+    await chooseProvince(view.container);
     await click(buttonWith(view.container, "Finish profile"));
     return view;
 }

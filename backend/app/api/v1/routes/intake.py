@@ -17,7 +17,11 @@ from app.schemas.intake import (
 )
 from app.services import intake_service
 
-router = APIRouter(prefix="/intake", tags=["intake"])
+from app.services.modules import module_guard
+
+# Off for this user when the admin turned the module off (2026-12-06);
+# signed-out callers pass through to the route's own auth.
+router = APIRouter(prefix="/intake", tags=["intake"], dependencies=[Depends(module_guard("intake"))])
 
 # RATE LIMITS, AND WHY THESE NUMBERS.
 #

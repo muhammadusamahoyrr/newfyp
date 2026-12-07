@@ -190,3 +190,30 @@ async def test_with_expiry_off_a_lapsed_request_is_still_answerable(monkeypatch)
     out, by = await _by_id()
     assert [i["client_id"] for i in out["items"]] == ["lc-c1"]
     assert by["lc-c1"]["next_action"] == {"kind": "answer_request", "target_id": "lc-a1"}
+
+
+async def _walk_in(_id, name, phone, status="in_progress", lawyer=L, days_ago=5):
+    await get_cases_col().insert_one({"_id": _id, "client_id": None, "walk_in": True, "lawyer_id": lawyer,
+                                      "client_name": name, "client_phone": phone, "status": status,
+                                      "title": f"Case {_id}", "case_number": f"LC-{_id}", "province": "punjab",
+                                      "created_at": NOW - timedelta(days=days_ago)})
+
+
+async def test_walk_in_clients_are_listed_once_and_cannot_be_messaged():
+    # 2026-12-04: "Add client" opens a walk-in case; its client must show here.
+    await _walk_in("lc-w1", "Aslam  Khan", "+92 300 1234567", days_ago=9)
+    await _walk_in("lc-w2", "M. Aslam Khan", "0300-1234567", status="closed", days_ago=2)  # same phone, name spelt differently
+    await _walk_in("lc-w3", "Bano Bibi", None)                                            # no phone: by name
+    await _walk_in("lc-w4", "Other Lawyer's", "0311 7654321", lawyer=OTHER_L)
+    await _case("lc-k1", "lc-c1", "in_progress")                                         # an account client
+    out, by = await _by_id()
+    walk = {k: v for k, v in by.items() if k.startswith(lc.WALK_IN_PREFIX)}
+    assert sorted(v["name"] for v in walk.values()) == ["Bano Bibi", "M. Aslam Khan"], "one entry per walk-in client (by phone), this lawyer only"
+    aslam = next(v for v in walk.values() if v["name"] == "M. Aslam Khan")
+    assert [c["id"] for c in aslam["cases"]] == ["lc-w2", "lc-w1"]
+    assert aslam["stage"] == lc.ENGAGED and aslam["walk_in"] is True
+    assert aslam["phone"] == "0300-1234567", "the latest case's name and phone"
+    assert aslam["message"] is None and aslam["email"] is None, "a walk-in client has no account to reach"
+    assert aslam["next_action"] == {"kind": "open_case", "target_id": "lc-w1"}
+    assert by["lc-c1"]["walk_in"] is False and by["lc-c1"]["message"] is not None
+    assert out["totals"][lc.ENGAGED] == 3

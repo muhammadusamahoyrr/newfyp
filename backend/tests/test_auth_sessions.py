@@ -317,3 +317,29 @@ async def test_live_socket_gate_rechecks_device_session(monkeypatch):
     )
     assert await gate.allows(force=True) is False
     assert checks == [("sid-1", "u1")]
+
+
+@pytest.mark.asyncio
+async def test_session_count_is_every_active_session_not_the_first_100(monkeypatch):
+    """Settings showed "100 devices" once a lawyer had more than 100."""
+    from app.services import auth_sessions
+
+    class _Counting(_Sessions):
+        async def count_documents(self, query):
+            return sum(1 for row in self.rows.values() if _matches(row, query))
+
+    store = _Counting()
+    for i in range(105):
+        row = _active_row()
+        row["_id"] = f"sid-{i}"
+        store.rows[row["_id"]] = row
+    revoked = dict(_active_row(), _id="sid-revoked", status="revoked")
+    expired = dict(_active_row(), _id="sid-expired",
+                   expires_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+    other = dict(_active_row(), _id="sid-other", user_id="u2")
+    for row in (revoked, expired, other):
+        store.rows[row["_id"]] = row
+    monkeypatch.setattr(auth_sessions, "get_auth_sessions_col", lambda: store)
+
+    assert len(await auth_sessions.list_active("u1", None)) == 100
+    assert await auth_sessions.count_active("u1") == 105

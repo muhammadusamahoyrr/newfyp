@@ -156,6 +156,7 @@ const ICON = {
 const EMPTY = {
     first_name: "", last_name: "", email: "", phone: "", areas: [], bar_number: "",
     experience: "", hourly_rate: "", address: "", bio: "", province: "", availability: true,
+    date_of_birth: "", gender: "",
 };
 
 function Ring({ pct }) {
@@ -196,6 +197,8 @@ function ProfilePage() {
                 bio: lp.bio || "",
                 province: lp.province || data.province || "",
                 availability: lp.availability !== false,
+                date_of_birth: data.date_of_birth || "",
+                gender: data.gender || "",
             };
             setForm(next); setSaved(next);
             setMeta({
@@ -303,7 +306,9 @@ function ProfilePage() {
         setSaving(true);
         const provinceVal = PROVINCES.some(([v]) => v === form.province) ? form.province : null;
         const [r1, r2] = await Promise.all([
-            updateMe({ full_name: fullName, phone: form.phone || null, province: provinceVal }),
+            // Date of birth and gender are private (Module 1): only /users/me returns them.
+            updateMe({ full_name: fullName, phone: form.phone || null, province: provinceVal,
+                date_of_birth: form.date_of_birth || undefined, gender: form.gender || undefined }),
             updateLawyerProfile({
                 bar_number: form.bar_number || null,
                 experience_years: form.experience ? parseInt(form.experience, 10) : null,
@@ -458,6 +463,8 @@ function ProfilePage() {
                                     <div className="pf-hint">Your sign-in email can't be changed here.</div>
                                 </div>
                                 <div className="pf-field"><label htmlFor="pf-phone">Phone</label><input id="pf-phone" className={`pf-in${bad("pf-phone")}`} inputMode="tel" value={form.phone} onChange={f("phone")} placeholder="+92 3XX XXXXXXX" />{err("pf-phone")}</div>
+                                <div className="pf-field"><label htmlFor="pf-dob">Date of birth</label><input id="pf-dob" type="date" className="pf-in" value={form.date_of_birth} onChange={f("date_of_birth")} min="1900-01-01" max={new Date().toISOString().slice(0, 10)} /><div className="pf-hint">Private. Not shown on your public profile.</div></div>
+                                <div className="pf-field"><label htmlFor="pf-gender">Gender</label><select id="pf-gender" className="pf-in" value={form.gender} onChange={f("gender")}><option value="">Not chosen</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="prefer_not_to_say">Prefer not to say</option></select><div className="pf-hint">Private. Not shown on your public profile.</div></div>
                             </div>
                         </section>
 

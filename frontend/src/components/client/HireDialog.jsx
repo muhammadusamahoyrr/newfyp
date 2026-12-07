@@ -80,13 +80,13 @@ export default function HireDialog({ appt, engagement = null, t, onClose, onChan
         setBusy(true);
         if (id === NEW_MATTER) {
             const m = { title: matter.title.trim(), description: matter.description.trim(), case_type: matter.case_type, province: matter.province };
-            const bad = m.title.length < 3 ? "Give the matter a short title."
+            const bad = m.title.length < 3 ? "Give the case a short title."
                 : !m.case_type ? "Choose the area of law."
                 : !m.province ? "Choose the province."
-                : m.description.length < 10 ? "Describe the matter in a sentence or two." : null;
+                : m.description.length < 10 ? "Describe the case in a sentence or two." : null;
             if (bad) { setBusy(false); setError(bad); return; }
             const { data, error: e } = await createCase(m);
-            if (e || !(data?._id || data?.id)) { setBusy(false); setError(e?.message || "Could not create the matter. Try again."); return; }
+            if (e || !(data?._id || data?.id)) { setBusy(false); setError(e?.message || "Could not create the case. Try again."); return; }
             id = data._id || data.id;
             setCaseId(id);          // a retry reuses this matter instead of making another
         } else if (id.startsWith("draft:")) {
@@ -170,7 +170,7 @@ export default function HireDialog({ appt, engagement = null, t, onClose, onChan
                         <select value={caseId} onChange={e => { setCaseId(e.target.value); setError(null); }} data-hire-case style={{ ...field, height: 46 }}>
                             {cases.options.map(c => <option key={c._id || c.id} value={c._id || c.id}>{c.title || "Untitled case"}{c.case_number ? ` · ${c.case_number}` : ""}</option>)}
                             {cases.drafts.map(c => <option key={c._id || c.id} value={`draft:${c._id || c.id}`}>{c.title || "Draft"} — draft, confirmed when sent</option>)}
-                            {!appt.case_id && <option value={NEW_MATTER}>＋ Describe a new matter</option>}
+                            {!appt.case_id && <option value={NEW_MATTER}>＋ Describe a new case</option>}
                         </select>
                     )}
                 </div>
@@ -186,7 +186,7 @@ export default function HireDialog({ appt, engagement = null, t, onClose, onChan
                                 <option value="">Province…</option>{PROVINCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                             </select>
                         </div>
-                        <textarea rows={3} placeholder="Describe the matter in a sentence or two." value={matter.description} maxLength={2000}
+                        <textarea rows={3} placeholder="Describe the case in a sentence or two." value={matter.description} maxLength={2000}
                             onChange={e => setMatter(m => ({ ...m, description: e.target.value }))} style={{ ...field, resize: "vertical" }} />
                     </div>
                 )}

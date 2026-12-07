@@ -130,7 +130,7 @@ export const Modal = ({ open, onClose, title, children, T }) => {
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
-      <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 16, padding: 28, width: "100%", maxWidth: 480, boxShadow: "0 20px 60px rgba(0,0,0,0.25)", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+      <div style={{ background: T.pop || T.card, border: `1px solid ${T.border}`, borderRadius: 16, padding: 28, width: "100%", maxWidth: 480, boxShadow: "0 20px 60px rgba(0,0,0,0.25)", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, color: T.text, fontSize: 15, fontWeight: 600 }}>{title}</h3>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
@@ -194,7 +194,7 @@ export const ActionMenu = ({ actions, T }) => {
         </svg>
       </button>
       {open && (
-        <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: T.card, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "0 8px 28px rgba(0,0,0,0.18)", zIndex: 500, minWidth: 175, overflow: "hidden" }}>
+        <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: T.pop || T.card, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "0 8px 28px rgba(0,0,0,0.18)", zIndex: 500, minWidth: 175, overflow: "hidden" }}>
           {actions.map((a, i) => (
             <button key={i} onClick={() => { a.fn(); setOpen(false); }}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "10px 14px", background: "none", border: "none", borderBottom: i < actions.length - 1 ? `1px solid ${T.border}40` : "none", cursor: "pointer", textAlign: "left", color: a.danger ? T.danger : T.textDim, fontSize: 13, fontWeight: 500, transition: "background 0.12s" }}

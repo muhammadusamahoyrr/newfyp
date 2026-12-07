@@ -106,8 +106,22 @@ async def validation_exception_handler(request, exc) -> JSONResponse:
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"error": "The request was not valid.",
                  "status_code": 422,
-                 "detail": errors},
+                 "detail": [_json_safe_error(e) for e in errors]},
     )
+
+
+def _json_safe_error(e: dict) -> dict:
+    """A pydantic error with its `ctx` made JSON-safe (2026-12-06).
+
+    A `field_validator` that raises ValueError puts the exception object itself
+    in `ctx["error"]`; returning it made the response fail to serialise, so
+    every such validation (a future date of birth, a bad bar number) answered
+    500 instead of 422 with the reason."""
+    out = dict(e)
+    if isinstance(out.get("ctx"), dict):
+        out["ctx"] = {k: (v if isinstance(v, (str, int, float, bool, type(None))) else str(v))
+                      for k, v in out["ctx"].items()}
+    return out
 
 
 async def rate_limit_handler(request: Request, exc: Exception) -> JSONResponse:

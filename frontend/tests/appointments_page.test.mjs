@@ -66,15 +66,17 @@ const click = async el => { await act(async () => { el.dispatchEvent(new dom.win
 const card = { specializations: ["criminal"], experience_years: 19, rating: 4.8, total_reviews: 71,
                 office_address: "Jinnah Avenue, Blue Area, Islamabad", lat: 33.72, lng: 73.08 };
 
-test("the page lists the appointments beside a calendar and the next one, without Tracking's navigation", async () => {
+test("the page shows stat cards and one table of appointments, without Tracking's navigation", async () => {
     api.__respond("listAppointments", { data: { items: [appt({ id: "a-other", lawyer_card: card })] } });
     const ui = await mountPage();
     assert.ok(ui.container.querySelector("[data-appointments-hub]"));
-    assert.ok(ui.container.querySelector("[data-mini-calendar]"));
-    assert.match(ui.container.querySelector("[data-next-appointment]").textContent, /Kamran Aziz Malik · Video call/);
+    const stat = k => ui.container.querySelector(`[data-hub-stat="${k}"]`).textContent;
+    assert.match(stat("total"), /Total\s*1/);
+    assert.match(stat("upcoming"), /Upcoming\s*1/);
+    assert.match(stat("waiting"), /Waiting for lawyer\s*0/);
     assert.equal([...ui.container.querySelectorAll("div")].some(d => d.textContent.trim() === "Case Timeline"), false);
     const row = ui.container.querySelector('[data-hub-row="a-other"]');
-    assert.match(row.textContent, /Kamran Aziz Malik.*Criminal · Jinnah Avenue, Blue Area, Islamabad.*Video consultation.*Confirmed · in \d+ h/s);
+    assert.match(row.textContent, /Kamran Aziz Malik.*Criminal · Jinnah Avenue, Blue Area, Islamabad.*Video call.*Confirmed · in \d+ h/s);
     await ui.unmount();
 });
 
@@ -142,7 +144,7 @@ test("a confirmed phone consultation shows the lawyer's number; no join button",
 });
 
 test("Tracking has no Appointments tab of its own: one list, on /appointments (2026-11-23)", async () => {
-    api.__respond("listAppointments", { data: { items: [appt({ id: "a-up" })] } });
+    api.__respond("listAppointments", { data: { items: [appt({ id: "a-msg" })] } });
     const ui = await mountPage({ standalone: null });
     assert.equal(ui.container.querySelector("[data-appointments-hub]"), null);
     // /tracking opens on My matters (v2): open a case to see its tabs.
@@ -469,5 +471,101 @@ test("the client's row marks a meeting on a case the lawyer handles", async () =
     const row = ui.container.querySelector('[data-hub-row="a-c"]');
     assert.equal(row.querySelector("[data-case-meeting-chip]")?.textContent, "Case meeting · ATT-9");
     assert.equal(ui.container.querySelector('[data-hub-row="a-g"] [data-case-meeting-chip]'), null);
+    await ui.unmount();
+});
+
+/* The table layout (2026-12-04): a Waiting tab, search and filters, pages of
+ * rows, and a message icon that opens the appointment with its thread open. */
+const typeInto = async (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(el, value); el.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+};
+const choose = async (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
+    await act(async () => { setter.call(el, value); el.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+};
+
+test("Waiting lists only the requests a lawyer has not confirmed yet", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: [
+        appt({ id: "a-ok" }),
+        appt({ id: "a-wait", status: "pending", scheduled_at: inHours(30), end_at: inHours(31) }),
+    ] } });
+    const ui = await mountPage();
+    const rows = () => [...ui.container.querySelectorAll("[data-hub-row]")].map(r => r.dataset.hubRow);
+    await click(ui.container.querySelector('[data-hub-tab="waiting"]'));
+    assert.deepEqual(rows(), ["a-wait"]);
+    assert.match(ui.container.querySelector('[data-hub-tab="waiting"]').textContent, /Waiting\s*1/);
+    // The stat card goes to the same list.
+    await click(ui.container.querySelector('[data-hub-tab="upcoming"]'));
+    await click(ui.container.querySelector('[data-hub-stat="waiting"]'));
+    assert.deepEqual(rows(), ["a-wait"]);
+    await ui.unmount();
+});
+
+test("search and the type filter narrow the rows; no match offers Clear filters", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: [
+        appt({ id: "a-k" }),
+        appt({ id: "a-s", lawyer_name: "Sana Tariq", mode: "in_person", scheduled_at: inHours(9), end_at: inHours(10) }),
+    ] } });
+    const ui = await mountPage();
+    const rows = () => [...ui.container.querySelectorAll("[data-hub-row]")].map(r => r.dataset.hubRow);
+    assert.deepEqual(rows(), ["a-k", "a-s"]);
+    await typeInto(ui.container.querySelector("[data-hub-search]"), "sana");
+    assert.deepEqual(rows(), ["a-s"]);
+    await typeInto(ui.container.querySelector("[data-hub-search]"), "");
+    await choose(ui.container.querySelector('[data-hub-filter="type"]'), "video");
+    assert.deepEqual(rows(), ["a-k"]);
+    await typeInto(ui.container.querySelector("[data-hub-search]"), "sana");
+    assert.deepEqual(rows(), []);
+    assert.match(ui.text(), /No appointments match these filters/);
+    const clear = [...ui.container.querySelectorAll("button")].find(b => b.textContent === "Clear filters");
+    await click(clear);
+    assert.deepEqual(rows(), ["a-k", "a-s"]);
+    await ui.unmount();
+});
+
+test("rows come ten to a page with the count and page number", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: Array.from({ length: 12 }, (_, i) =>
+        appt({ id: `a${String(i).padStart(2, "0")}`, scheduled_at: inHours(3 + i), end_at: inHours(4 + i) })) } });
+    const ui = await mountPage();
+    const rows = () => [...ui.container.querySelectorAll("[data-hub-row]")].map(r => r.dataset.hubRow);
+    assert.equal(rows().length, 10);
+    assert.match(ui.container.querySelector("[data-hub-footer]").textContent, /Showing 10 of 12.*Page 1 of 2/s);
+    await click(ui.container.querySelector('[aria-label="Next page"]'));
+    assert.deepEqual(rows(), ["a10", "a11"]);
+    assert.match(ui.container.querySelector("[data-hub-footer]").textContent, /Showing 2 of 12.*Page 2 of 2/s);
+    await ui.unmount();
+});
+
+test("the row's message icon opens that appointment with its messages open", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: [appt({ id: "a-msg" })] } });
+    const ui = await mountPage();
+    await click(ui.container.querySelector('[data-hub-row="a-msg"] [data-row-message]'));
+    assert.ok(ui.container.querySelector('[data-appointment-detail="a-msg"]'));
+    assert.equal(ui.container.querySelector("[data-open-thread]"), null, "the thread was left closed");
+    await ui.unmount();
+});
+
+test("a request whose time passed unconfirmed says Not confirmed under Past, not Waiting", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: [appt({ id: "a-late", status: "pending", scheduled_at: inHours(-30), end_at: inHours(-29) })] } });
+    const ui = await mountPage();
+    await click(ui.container.querySelector('[data-hub-tab="past"]'));
+    const row = ui.container.querySelector('[data-hub-row="a-late"]');
+    assert.match(row.textContent, /Not confirmed/);
+    assert.doesNotMatch(row.textContent, /Waiting for lawyer/);
+    await ui.unmount();
+});
+
+test("clicking anywhere on a row opens that appointment's page; its buttons keep their own job", async () => {
+    api.__respond("listEngagements", { data: [] });
+    api.__respond("listAppointments", { data: { items: [appt({ id: "a-row" })] } });
+    const ui = await mountPage();
+    await click(ui.container.querySelector('[data-hub-row="a-row"] td'));
+    assert.ok(ui.container.querySelector('[data-appointment-detail="a-row"]'), "a row click did not open the appointment");
     await ui.unmount();
 });

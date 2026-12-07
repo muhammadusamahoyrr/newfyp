@@ -369,3 +369,18 @@ def test_a_compound_number_is_read_whole():
     s = ("Section 302 PPC: up to 25 years' imprisonment when qisas is not applicable under Islamic law [1].")
     assert P.periods_in("twenty-five years")[0][0] == (25, "year")
     assert P.unsupported_periods(s, [ppc_302]) == []
+
+
+def test_an_urdu_qatl_period_that_the_cited_section_states_is_kept():
+    # Live 2026-12-03: a research answer's correct PPC 302(c) period was removed
+    # because no Urdu word in the sentence mapped to a subject term.
+    import sys
+    sys.path.insert(0, "tests")
+    from test_punishment_clauses import PPC_302
+    from app.ai.period_support import unsupported_periods
+    ev = [{"id": "3", "kind": "statute", "statute": "PPC 1860", "section": "302", "content": PPC_302}]
+    assert unsupported_periods("قتل عمد کی سزا سزائے موت، عمر قید، یا 25 سال تک قید ہو سکتی ہے۔ [3]", ev) == []
+    assert unsupported_periods("اگر قصاص لاگو نہ ہو تو 25 سال تک قید۔ [3]", ev) == []
+    # still removed: a period the section does not state, or another offence
+    assert unsupported_periods("قتل عمد کی سزا 10 سال قید ہے۔ [3]", ev) == [(10, "year")]
+    assert unsupported_periods("چوری کی سزا 25 سال قید ہے۔ [3]", ev) == [(25, "year")]

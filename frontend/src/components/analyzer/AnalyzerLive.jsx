@@ -640,7 +640,7 @@ function RunView({ t, runId, onBack }) {
 
 /* ── home: warning, upload, history ──────────────────────────────────────── */
 
-export default function AnalyzerLive({ attestation, onShowDemo }) {
+export default function AnalyzerLive({ attestation, onShowDemo, onBack }) {
     const t = useT();
     const fileRef = useRef(null);
     const [attested, setAttested] = useState(false);
@@ -686,68 +686,198 @@ export default function AnalyzerLive({ attestation, onShowDemo }) {
     };
 
     if (openRun) {
-        return <div style={{ padding: 20 }}><RunView t={t} runId={openRun} onBack={() => { setOpenRun(null); loadHistory(); }} /></div>;
+        return (
+            <div data-analyzer-run style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+                <div style={{ maxWidth: 1240, margin: "0 auto", padding: "22px clamp(16px,3.2vw,40px) 48px" }}>
+                    <RunView t={t} runId={openRun} onBack={() => { setOpenRun(null); loadHistory(); }} />
+                </div>
+            </div>
+        );
     }
+    const step = (n, title, body) => (
+        <div className="al-step">
+            <span className="al-num" aria-hidden="true">{n}</span>
+            <div><div className="al-step-t">{title}</div>{body}</div>
+        </div>
+    );
     return (
-        <div data-analyzer-live style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16, maxWidth: 900 }}>
-            <h1 style={{ margin: 0, fontSize: 26 }}>Document analyzer</h1>
-            <Card role="note" data-synthetic-warning style={{ padding: 14, fontSize: 13.5, borderColor: "#e0a100" }}>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>Demo version</div>
-                <div>{attestation.text}</div>
-                <div style={{ marginTop: 6, color: t.textMuted }}>This version runs general drafting checks. Legal checklists run only after a qualified lawyer has approved them.</div>
-            </Card>
-            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13.5 }}>
-                <input type="checkbox" checked={attested} onChange={e => setAttested(e.target.checked)} data-attest />
-                <span>I confirm this document is synthetic (made up for testing) and contains no real client or confidential information.</span>
-            </label>
-            {/* Laid out after the approved analyzer design ("Upload a Legal Document"),
-                with the real limits; no drag & drop, which is not built. */}
-            <Card data-upload-card style={{ padding: 18, display: "flex", gap: 18, flexWrap: "wrap", alignItems: "stretch" }}>
-                <div style={{ flex: "0 0 240px", display: "flex", flexDirection: "column", gap: 8 }}>
-                    <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 11, background: "linear-gradient(135deg, #1f8a5b, #0f7f73)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>{Icon.upload}</span>
-                    <h2 style={{ margin: "4px 0 0", fontSize: 17, fontWeight: 700, color: t.text }}>Upload a legal document</h2>
-                    <p style={{ margin: 0, fontSize: 13, color: t.textMuted, lineHeight: 1.55 }}>A synthetic test document only. Tick the confirmation above first.</p>
-                </div>
-                <div style={{ position: "relative", flex: "1 1 320px", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 18, borderRadius: 12, border: `1.5px dashed ${t.border}`, background: t.inputBg, textAlign: "center" }}>
-                    <input ref={fileRef} type="file" accept={ACCEPT} disabled={!attested} onChange={choose}
-                        aria-label="Choose a synthetic document"
-                        style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden", pointerEvents: "none" }} />
-                    <div data-chosen-file style={{ fontSize: 14.5, fontWeight: 600, color: file ? t.text : t.textMuted, overflowWrap: "anywhere" }}>
-                        {file ? file.name : "No file chosen"}
+        <div data-analyzer-live>
+            <style>{ANALYZER_HOME_CSS}</style>
+            <div className="al-wrap">
+                {onBack
+                    ? <nav className="al-crumbs" aria-label="Breadcrumb"><button type="button" onClick={onBack}>Documents</button> / <b>Document analyzer</b></nav>
+                    : <nav className="al-crumbs" aria-label="Breadcrumb">Documents / <b>Document analyzer</b></nav>}
+                <header className="al-head">
+                    <div>
+                        <h1>Document <span className="al-acc">analyzer</span></h1>
+                        <p>Read a synthetic test document: general drafting checks, plus a summary, risks and obligations when the AI notes are available.</p>
                     </div>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
-                        <Btn disabled={!attested || busy} onClick={() => fileRef.current?.click()}>{file ? "Replace file" : "Select file"}</Btn>
-                        <select aria-label="Your side" value={side} onChange={e => setSide(e.target.value)}
-                            style={{ height: 38, borderRadius: 9, padding: "0 8px", border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}>
-                            <option value="tenant">Tenant</option>
-                            <option value="landlord">Landlord</option>
-                            <option value="neutral">Neutral</option>
-                        </select>
-                        <Btn kind="primary" disabled={!attested || !file || busy} onClick={upload}>{busy ? "Uploading…" : "Read this document"}</Btn>
-                    </div>
-                    <div style={{ fontSize: 12, color: t.textMuted }}>PDF, DOCX, JPG or PNG · up to 10 MB · up to 40 pages · English only</div>
-                </div>
-            </Card>
-            {issue && <div role="alert" style={{ color: t.danger || "#c0392b", fontSize: 13 }}>{issue}</div>}
+                    <button type="button" className="al-btn teal" onClick={onShowDemo}>View the fictional sample</button>
+                </header>
 
-            <section aria-label="Your analyses">
-                <h2 style={{ fontSize: 17 }}>Your analyses</h2>
-                {history === null ? <div style={{ color: t.textMuted }}>Loading…</div>
-                    : history.length === 0 ? <div style={{ color: t.textMuted }} data-history-empty>Nothing yet. Analyses are kept for 7 days.</div>
-                    : history.map(item => (
-                        <div key={item.id} data-history-item style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: `1px solid ${t.border}` }}>
-                            <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 600 }}>{item.file.display_name || "Document"}</div>
-                                <div style={{ fontSize: 12.5, color: t.textMuted }}>{STAGE_LABEL[item.latest_run?.status] || "—"}</div>
+                <div className="al-grid">
+                    {/* Laid out after the approved analyzer design ("Upload a Legal Document"),
+                        with the real limits; no drag & drop, which is not built. */}
+                    <section data-upload-card className="al-card al-upload" aria-label="Read a document">
+                        <div className="al-card-h"><h2>Read a document</h2><span className="al-tag">Demo</span></div>
+                        {step(1, "Confirm it is a test document", (
+                            <label className="al-attest">
+                                <input type="checkbox" checked={attested} onChange={e => setAttested(e.target.checked)} data-attest />
+                                <span>I confirm this document is synthetic (made up for testing) and contains no real client or confidential information.</span>
+                            </label>
+                        ))}
+                        {step(2, "Choose the file", (
+                            <div className="al-file">
+                                <input ref={fileRef} type="file" accept={ACCEPT} disabled={!attested} onChange={choose}
+                                    aria-label="Choose a synthetic document"
+                                    style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden", pointerEvents: "none" }} />
+                                <span className="al-ficon" aria-hidden="true">{Icon.upload}</span>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div data-chosen-file className={file ? "al-fname" : "al-fname none"}>{file ? file.name : "No file chosen"}</div>
+                                    <div className="al-limits">PDF, DOCX, JPG or PNG · up to 10 MB · up to 40 pages · English only</div>
+                                </div>
+                                <button type="button" className="al-btn mint" disabled={!attested || busy}
+                                    title={attested ? undefined : "Tick the confirmation first"}
+                                    onClick={() => fileRef.current?.click()}>{file ? "Replace file" : "Select file"}</button>
                             </div>
-                            {item.latest_run && <Btn onClick={() => setOpenRun(item.latest_run.id)}>Open</Btn>}
-                            <Btn onClick={() => remove(item)} aria-label={`Delete ${item.file.display_name || "document"}`}>Delete</Btn>
+                        ))}
+                        {step(3, "Read it as", (
+                            <div className="al-seg" role="radiogroup" aria-label="Your side">
+                                {[["tenant", "Tenant"], ["landlord", "Landlord"], ["neutral", "Neutral"]].map(([value, label]) => (
+                                    <button key={value} type="button" role="radio" data-side={value} aria-checked={side === value}
+                                        onClick={() => setSide(value)}>{label}</button>
+                                ))}
+                            </div>
+                        ))}
+                        {issue && <div role="alert" className="al-issue">{issue}</div>}
+                        <div className="al-foot">
+                            <button type="button" className="al-btn mint big" disabled={!attested || !file || busy} onClick={upload}>
+                                {busy ? "Uploading…" : "Read this document"}
+                            </button>
                         </div>
-                    ))}
-            </section>
-            <button type="button" onClick={onShowDemo} style={{ alignSelf: "flex-start", background: "none", border: "none", color: t.primary, cursor: "pointer", padding: 0 }}>
-                View the fictional sample instead
-            </button>
+                    </section>
+
+                    <div className="al-side">
+                        <div role="note" data-synthetic-warning className="al-note">
+                            <span className="al-note-i" aria-hidden="true">!</span>
+                            <div>
+                                <b>Demo version</b>
+                                <div style={{ marginTop: 4 }}>{attestation.text}</div>
+                                <div className="al-note-sub">This version runs general drafting checks. Legal checklists run only after a qualified lawyer has approved them.</div>
+                            </div>
+                        </div>
+                        <section className="al-card al-gets" aria-label="What the report holds">
+                            <h2>What the report holds</h2>
+                            <ul>
+                                <li><b>Checks</b><span> · general drafting checks, none a legal requirement</span></li>
+                                <li><b>Summary</b><span> · the main points</span></li>
+                                <li><b>Risks</b><span> · each with why it matters</span></li>
+                                <li><b>Obligations</b><span> · who must do what, and by when</span></li>
+                            </ul>
+                            <div className="al-faint">The summary, risks and obligations are AI drafting notes and appear only when they were produced. Analyses are kept for 7 days.</div>
+                        </section>
+                    </div>
+                </div>
+
+                <section aria-label="Your analyses" className="al-card al-hist">
+                    <div className="al-hist-h">
+                        <h2>Your analyses{history?.length ? <span className="al-count"> · {history.length}</span> : null}</h2>
+                        <div className="al-faint">Kept for 7 days</div>
+                    </div>
+                    {history === null ? <div className="al-empty">Loading…</div>
+                        : history.length === 0 ? (
+                            <div className="al-empty" data-history-empty>
+                                <b>No analyses yet</b>
+                                Read a document above, or view the fictional sample to see a full report.
+                            </div>
+                        ) : (
+                            <div className="al-rows">
+                                <div className="al-row al-row-h" aria-hidden="true"><span>Document</span><span>Status</span><span /></div>
+                                {history.map(item => (
+                                    <div key={item.id} data-history-item className="al-row">
+                                        <span className="al-doc">{item.file.display_name || "Document"}</span>
+                                        <span className="al-status">{STAGE_LABEL[item.latest_run?.status] || "—"}</span>
+                                        <span className="al-acts">
+                                            {item.latest_run && <button type="button" className="al-btn teal sm" onClick={() => setOpenRun(item.latest_run.id)}>Open</button>}
+                                            <button type="button" className="al-btn red sm" onClick={() => remove(item)}
+                                                aria-label={`Delete ${item.file.display_name || "document"}`}>Delete</button>
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                </section>
+            </div>
         </div>
     );
 }
+
+/* The home screen in the lawyer app's document palette (2026-12-03, option A
+ * of the approved preview): breadcrumb, serif title, a three-step upload card
+ * beside the demo notice, and the history as a table. Tokens (--bg, --surface,
+ * --brand-solid ...) come from DRAFTING_TOKENS_CSS, which DocAnalyzerPage
+ * scopes with [data-drafting-theme]; every button is filled. */
+const ANALYZER_HOME_CSS = `[data-analyzer-live]{flex:1;min-height:0;overflow-y:auto;background:radial-gradient(900px 360px at 25% -80px,var(--glow),transparent 70%) no-repeat,var(--bg);color:var(--ink);font:15px/1.5 "Hanken Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+[data-analyzer-live] *{box-sizing:border-box}
+[data-analyzer-live] button,[data-analyzer-live] input{font:inherit}
+[data-analyzer-live] :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[data-analyzer-live] .al-wrap{max-width:1240px;margin:0 auto;padding:22px clamp(16px,3.2vw,40px) 56px;display:grid;gap:20px}
+[data-analyzer-live] .al-crumbs{font-size:13px;color:var(--muted)}
+[data-analyzer-live] .al-crumbs button{border:0;background:none;padding:0;color:var(--muted);cursor:pointer}
+[data-analyzer-live] .al-crumbs button:hover{color:var(--hover-ink)}
+[data-analyzer-live] .al-crumbs b{color:var(--ink);font-weight:600}
+[data-analyzer-live] .al-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px}
+[data-analyzer-live] h1{margin:0;font:600 clamp(28px,3.4vw,38px)/1.1 "Literata",Georgia,serif;letter-spacing:-.01em}
+[data-analyzer-live] .al-acc{background:linear-gradient(90deg,var(--brand-text),var(--teal-ink));-webkit-background-clip:text;background-clip:text;color:transparent}
+[data-analyzer-live] .al-head p{margin:8px 0 0;color:var(--muted)}
+[data-analyzer-live] h2{margin:0;font:600 19px/1.2 "Literata",Georgia,serif}
+[data-analyzer-live] .al-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:11px;border:0;font-weight:700;font-size:14px;white-space:nowrap;cursor:pointer;transition:filter .15s,transform .15s}
+[data-analyzer-live] .al-btn:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
+[data-analyzer-live] .al-btn:disabled{opacity:.5;cursor:not-allowed}
+[data-analyzer-live] .al-btn.mint{background:var(--brand-solid);color:var(--on-brand)}
+[data-analyzer-live] .al-btn.big{height:44px;padding:0 22px;font-size:14.5px;box-shadow:0 10px 24px -12px rgba(46,196,214,.8)}
+[data-analyzer-live] .al-btn.teal{background:var(--teal);color:var(--on-teal)}
+[data-analyzer-live] .al-btn.red{background:var(--danger);color:#2A0A08}
+[data-analyzer-live] .al-btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:9px}
+[data-analyzer-live] .al-card{border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-rest)}
+[data-analyzer-live] .al-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
+[data-analyzer-live] .al-upload{padding:22px;display:grid;gap:20px}
+[data-analyzer-live] .al-card-h{display:flex;justify-content:space-between;align-items:center}
+[data-analyzer-live] .al-tag{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#2A1F04;background:var(--gold);padding:3px 8px;border-radius:6px}
+[data-analyzer-live] .al-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:14px;align-items:start}
+[data-analyzer-live] .al-num{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:var(--brand-soft);color:var(--brand-text);border:1px solid color-mix(in srgb,var(--brand-text) 35%,transparent)}
+[data-analyzer-live] .al-step-t{font-weight:700;margin:4px 0 8px}
+[data-analyzer-live] .al-attest{display:flex;gap:10px;align-items:flex-start;font-size:14px;padding:12px 14px;border-radius:12px;background:var(--input);border:1px solid var(--line-strong);cursor:pointer}
+[data-analyzer-live] .al-attest input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--brand-text);cursor:pointer}
+[data-analyzer-live] .al-file{position:relative;display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;border:1.5px dashed var(--line-strong);background:var(--surface-2)}
+[data-analyzer-live] .al-ficon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--teal-soft);color:var(--teal-ink);flex:none}
+[data-analyzer-live] .al-fname{font-weight:700;overflow-wrap:anywhere}
+[data-analyzer-live] .al-fname.none{color:var(--muted)}
+[data-analyzer-live] .al-limits{font-size:12.5px;color:var(--faint)}
+[data-analyzer-live] .al-seg{display:inline-flex;padding:4px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);gap:4px}
+[data-analyzer-live] .al-seg button{border:0;padding:7px 16px;border-radius:9px;font-weight:600;font-size:13.5px;color:var(--muted);background:var(--chip-n);cursor:pointer}
+[data-analyzer-live] .al-seg button:hover{color:var(--ink);background:var(--hover-tint)}
+[data-analyzer-live] .al-seg button[aria-checked="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A)}
+[data-analyzer-live] .al-issue{color:var(--danger);font-size:13.5px;padding:10px 12px;border-radius:10px;background:var(--danger-soft)}
+[data-analyzer-live] .al-foot{display:flex;justify-content:flex-end;border-top:1px solid var(--line);padding-top:16px}
+[data-analyzer-live] .al-side{display:grid;gap:16px}
+[data-analyzer-live] .al-note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--gold) 9%,transparent);border:1px solid color-mix(in srgb,var(--gold) 38%,transparent);font-size:13.5px}
+[data-analyzer-live] .al-note b{color:var(--gold)}
+[data-analyzer-live] .al-note-i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:color-mix(in srgb,var(--gold) 20%,transparent);color:var(--gold);flex:none;font-weight:800}
+[data-analyzer-live] .al-note-sub{margin-top:6px;color:var(--muted);font-size:13px}
+[data-analyzer-live] .al-gets{padding:18px 20px}
+[data-analyzer-live] .al-gets h2{font-size:17px;margin-bottom:10px}
+[data-analyzer-live] .al-gets ul{margin:0 0 12px;padding:0;list-style:none;display:grid;gap:8px;font-size:14px}
+[data-analyzer-live] .al-gets li::before{content:"✓";color:var(--brand-text);font-weight:800;margin-right:8px}
+[data-analyzer-live] .al-gets li span{color:var(--muted)}
+[data-analyzer-live] .al-faint{font-size:12.5px;color:var(--faint)}
+[data-analyzer-live] .al-hist{overflow:hidden}
+[data-analyzer-live] .al-hist-h{padding:16px 18px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+[data-analyzer-live] .al-count{font:600 15px "Hanken Grotesk",system-ui,sans-serif;color:var(--faint)}
+[data-analyzer-live] .al-empty{padding:26px 18px;text-align:center;color:var(--muted);border-top:1px solid var(--line)}
+[data-analyzer-live] .al-empty b{display:block;font:600 17px "Literata",Georgia,serif;color:var(--ink);margin-bottom:4px}
+[data-analyzer-live] .al-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:16px;align-items:center;padding:12px 18px;border-top:1px solid var(--line);font-size:14px}
+[data-analyzer-live] .al-row-h{background:var(--surface-2);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);padding:10px 18px}
+[data-analyzer-live] .al-doc{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-analyzer-live] .al-status{color:var(--muted)}
+[data-analyzer-live] .al-acts{display:flex;gap:8px;justify-content:flex-end}`;

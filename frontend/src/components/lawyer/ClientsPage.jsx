@@ -16,7 +16,7 @@
  * "Suggest a meeting" only PROPOSES times on the client's case; the client
  * chooses, and only then is anything booked. A prospective client has no
  * case, so they have no such button: their meeting is the request itself. */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "./theme.js";
 import { useCase } from "./theme.js";
 import { Icon, I } from "./icons.jsx";
@@ -24,7 +24,8 @@ import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { avatarBg } from "./utils.js";
 import { listMyClients, listEngagements } from "@/lib/api.js";
 import { formatPkt } from "@/lib/bookingTime.js";
-import { ProposeMeetingModal, useEngagementActions } from "./CasesPage.jsx";
+import { ColumnsChecklist } from "./ColumnsChecklist.jsx";
+import { ProposeMeetingModal, useEngagementActions, NewCaseModal } from "./CasesPage.jsx";
 
 const STAGES = ["Engaged", "Hire request", "Consultation scheduled", "Appointment requested", "Closed", "Consultation completed"];
 // Each stage's colour, from the drafting/Cases tokens (2026-10-20).
@@ -59,7 +60,7 @@ const CLIENTS_CSS = `[data-clients-home]{color:var(--ink);font:15px/1.5 "Hanken 
 [data-clients-home] .cl-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:999px;background:var(--surface);border:1px solid var(--line);width:fit-content;max-width:100%}
 [data-clients-home] .cl-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px;border-radius:999px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
 [data-clients-home] .cl-tab:hover{color:var(--hover-ink)}
-[data-clients-home] .cl-tab[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+[data-clients-home] .cl-tab[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A)}
 [data-clients-home] .cl-tab .n{font-size:13px;font-weight:700;opacity:.85}
 [data-clients-home] .cl-av{width:36px;height:36px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:800;color:#e9fffb;box-shadow:inset 0 0 0 1px var(--line-strong)}
 [data-clients-home] .cl-av.sm{width:30px;height:30px;font-size:11px}
@@ -110,7 +111,78 @@ const CLIENTS_CSS = `[data-clients-home]{color:var(--ink);font:15px/1.5 "Hanken 
 [data-clients-home] .cl-menu-list button{height:34px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
 [data-clients-home] .cl-menu-list button:hover{background:var(--hover-tint);color:var(--hover-ink)}
 [data-clients-home] .cl-note{padding:40px 18px;border-radius:18px;border:1px solid var(--line);background:var(--surface);text-align:center;font-size:14px;color:var(--muted)}
-[data-clients-home] .cl-sent{font-size:13.5px;color:var(--brand-text);font-weight:600}`;
+[data-clients-home] .cl-sent{font-size:13.5px;color:var(--brand-text);font-weight:600}
+[data-clients-home] .cl-find{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:var(--surface)}
+[data-clients-home] .cl-find .cl-search{flex:1;min-width:260px;width:auto;height:40px;background:var(--surface-2);border-color:transparent}
+[data-clients-home] .cl-find .cl-tabs{padding:0;background:transparent;border:0;gap:8px}
+[data-clients-home] .cl-find .cl-tab{height:34px;padding:0 12px 0 14px;border:1px solid var(--line-strong);background:var(--chip-n);color:var(--ink)}
+[data-clients-home] .cl-find .cl-tab[aria-pressed="true"]{background:var(--brand-solid);color:var(--on-brand);border-color:transparent}
+[data-clients-home] .cl-find .cl-tab .n{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--chip-n);font:600 11px "JetBrains Mono",monospace;display:inline-flex;align-items:center;justify-content:center;opacity:1}
+[data-clients-home] .cl-find .cl-tab .n.hot{background:var(--gold);color:#241a05}
+[data-clients-home][data-mode="light"] .cl-find .cl-tab .n.hot{color:#fff}
+[data-clients-home] .cl-find .cl-tab[aria-pressed="true"] .n{background:rgba(4,33,42,.18);color:inherit}
+[data-clients-home] .cl-table{overflow:hidden}
+[data-clients-home] .cl-cols{background:var(--surface-2);border-radius:15px 15px 0 0;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:11px 18px}
+[data-clients-home] .cl-trow{cursor:pointer;box-shadow:inset 3px 0 0 var(--edge,transparent);padding:12px 18px}
+[data-clients-home] .cl-trow.on{background:var(--hover-tint)}
+[data-clients-home] .cl-step{font-size:13px;color:var(--muted);line-height:1.35}
+[data-clients-home] .cl-step.mine{color:var(--ink);font-weight:700}
+[data-clients-home] .cl-acts{justify-content:flex-start}
+[data-clients-home] .cl-b.mint{background:var(--brand-solid);color:var(--on-brand)}
+[data-clients-home] .cl-b.teal{background:var(--teal);border-color:transparent;color:var(--on-teal)}
+[data-clients-home] .cl-b.teal:hover{background:var(--teal-hover)}
+[data-clients-home] .cl-av.lg{width:48px;height:48px;font-size:16px}
+[data-clients-home] .cl-quick{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(420px,92vw);overflow:auto;padding:22px;display:flex;flex-direction:column;gap:16px;background:var(--surface);border-left:1px solid var(--line-strong);box-shadow:-20px 0 40px rgba(0,0,0,.3)}
+[data-clients-home] .cl-q-head{display:flex;gap:12px;align-items:center}
+[data-clients-home] .cl-q-head h2{margin:0;font:600 22px/1.2 "Literata",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-clients-home] .cl-q-head small{font-size:13px;color:var(--faint)}
+[data-clients-home] .cl-x{width:34px;height:34px;border-radius:9px;border:0;background:var(--chip-n);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+[data-clients-home] .cl-x:hover{background:var(--hover-tint)}
+[data-clients-home] .cl-q-acts{display:flex;gap:8px;flex-wrap:wrap}
+[data-clients-home] .cl-q-acts .cl-b{gap:6px}
+[data-clients-home] .cl-q-label{display:block;margin-bottom:6px;font-size:11.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+[data-clients-home] .cl-q-next{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line)}
+[data-clients-home] .cl-q-next.mine{background:color-mix(in srgb,var(--gold) 12%,var(--surface));border-color:color-mix(in srgb,var(--gold) 40%,transparent)}
+[data-clients-home] .cl-q-next b{display:block;font-size:14px}
+[data-clients-home] .cl-q-kv{display:grid;grid-template-columns:120px 1fr;gap:10px 12px;margin:0;font-size:13.5px}
+[data-clients-home] .cl-q-kv dt{color:var(--faint)}
+[data-clients-home] .cl-q-kv dd{margin:0}
+[data-clients-home] .cl-q-case{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+[data-clients-home] .cl-q-case.muted{color:var(--muted);font-size:13.5px}
+[data-clients-home] .cl-q-case .cl-b{height:30px;padding:0 13px;font-size:12.5px}
+[data-clients-home] .cl-head{align-items:flex-end}
+[data-clients-home] .cl-add{height:40px;padding:0 18px;border-radius:999px;border:0;background:var(--brand-solid);color:var(--on-brand);font:inherit;font-size:14px;font-weight:800;display:inline-flex;align-items:center;gap:8px;cursor:pointer;box-shadow:var(--shadow-rest)}
+[data-clients-home] .cl-add:hover{background:var(--brand-solid-hover)}
+[data-clients-home] .cl-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+[data-clients-home] .cl-tile{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:18px;border:1px solid color-mix(in srgb,var(--c) 38%,transparent);background:var(--surface);box-shadow:var(--shadow-rest);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:transform .15s,border-color .15s}
+[data-clients-home] .cl-tile:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--c) 70%,transparent)}
+[data-clients-home] .cl-tile[aria-pressed="true"]{border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,var(--surface))}
+[data-clients-home] .cl-tile-ic{width:42px;height:42px;border-radius:12px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+[data-clients-home] .cl-tile-txt{display:flex;flex-direction:column;min-width:0}
+[data-clients-home] .cl-tile-txt b{font:700 26px/1.1 "Literata",Georgia,serif}
+[data-clients-home] .cl-tile-txt span{font-size:13.5px;font-weight:700;margin-top:2px}
+[data-clients-home] .cl-tile-txt small{font-size:12px;color:var(--faint)}
+[data-clients-home] .cl-find{display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:0;padding:16px 18px 14px}
+[data-clients-home] .cl-find-row{display:grid;grid-template-columns:minmax(240px,1fr) auto auto;gap:12px;align-items:end}
+[data-clients-home] .cl-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+[data-clients-home] .cl-flabel{font-size:12.5px;font-weight:700;color:var(--muted)}
+[data-clients-home] .cl-find .cl-search{flex:none;width:100%;min-width:0;height:40px}
+[data-clients-home] .cl-kbd{font:600 11px "JetBrains Mono",monospace;padding:2px 6px;border-radius:6px;border:1px solid var(--line-strong);color:var(--faint)}
+[data-clients-home] .cl-clear{width:24px;height:24px;border-radius:6px;border:0;background:var(--chip-n);color:var(--ink);cursor:pointer;font-size:15px;line-height:1}
+[data-clients-home] .cl-fieldbtn{height:40px;display:inline-flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid transparent;background:var(--surface-2);color:var(--ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+[data-clients-home] .cl-fieldbtn.sm{height:34px;font-size:13px}
+[data-clients-home] .cl-fieldbtn:hover,[data-clients-home] .cl-fieldbtn[aria-expanded="true"]{border-color:var(--hover-line)}
+[data-clients-home] .cl-find-show{display:flex;align-items:center;gap:10px;margin-top:6px}
+[data-clients-home] .cl-pop{position:absolute;right:0;z-index:30;padding:8px;border-radius:14px;border:1px solid var(--line-strong);background:var(--surface);box-shadow:0 14px 40px rgba(0,0,0,.35)}
+[data-clients-home] .cl-pop-item{display:flex;align-items:center;justify-content:space-between;width:100%;height:38px;padding:0 12px;border-radius:9px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+[data-clients-home] .cl-pop-item[aria-checked="true"]{background:var(--hover-tint);color:var(--ink)}
+[data-clients-home] .cl-pop-item svg{color:var(--teal-ink)}
+[data-clients-home] .cl-pop-check{display:flex;align-items:center;gap:10px;height:30px;padding:0 8px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+[data-clients-home] .cl-pop-check.cl-locked{color:var(--faint);cursor:default}
+[data-clients-home] .cl-pop-check input{accent-color:#3CCFE0;width:16px;height:16px}
+[data-clients-home] .cl-pop-n{margin-left:auto;font:600 11px "JetBrains Mono",monospace;color:var(--faint)}
+[data-clients-home] .cl-pop-foot{display:flex;gap:6px;padding:8px 4px 2px;border-top:1px solid var(--line);margin-top:4px}
+[data-clients-home] .cl-pop-foot .cl-b{flex:1;height:32px}`;
 const OPEN_APPT_KEY = "attorney:lawyer-open-appointment";
 const FOCUS_KEY = "attorney:lawyer-focus-client";
 // The primary step's words, and the chips for the rest of the waiting work.
@@ -124,6 +196,50 @@ const CHIPS = [
     ["answer_request", "appointment_requests", "appointment request"],
 ];
 const CLOSED_CASE = new Set(["closed", "dismissed"]);
+// "Prospective" = not hired yet: asked to hire or meet, or met.
+const PROSPECTIVE = ["Hire request", "Appointment requested", "Consultation scheduled", "Consultation completed"];
+// Columns the lawyer can hide (Client always shows), remembered per browser.
+const CL_COLS_KEY = "aai-lawyer-clients-cols";
+const CL_OPTIONAL_COLS = [["stage", "Stage"], ["cases", "Cases"], ["step", "Next step"], ["action", "Next action"]];
+const CL_COL_WIDTH = { stage: "minmax(150px,.9fr)", cases: "minmax(150px,1.1fr)", step: "minmax(180px,1.3fr)", action: "190px" };
+function readClientCols() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(CL_COLS_KEY) || "null");
+        if (saved && typeof saved === "object") return Object.fromEntries(CL_OPTIONAL_COLS.map(([k]) => [k, saved[k] !== false]));
+    } catch { /* storage off or bad JSON */ }
+    return Object.fromEntries(CL_OPTIONAL_COLS.map(([k]) => [k, true]));
+}
+const CL_SORTS = [["needs", "Needs you first"], ["recent", "Last activity"], ["name", "Name A–Z"]];
+const SORT_ICON = "M4 7h16M7 12h10M10 17h4";
+const FILTER_ICON = "M3 5h18l-7 8v6l-4 2v-8z";
+const COLS_ICON = "M4 5h16v14H4zM10 5v14M15 5v14";
+
+/** A labelled field's button with its menu; closes on outside click or Escape. */
+function FieldMenu({ label, icon, children, width = 220, up = false, small = false, ...rest }) {
+    const [open, setOpen] = useState(false);
+    const box = useRef(null);
+    useEffect(() => {
+        if (!open) return undefined;
+        const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+        const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+        document.addEventListener("mousedown", away);
+        document.addEventListener("keydown", esc);
+        return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+    }, [open]);
+    return (
+        <div ref={box} style={{ position: "relative" }}>
+            <button type="button" className={`cl-fieldbtn${small ? " sm" : ""}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(o => !o)} {...rest}>
+                <Icon d={icon} size={small ? 14 : 15} />{label}<Icon d={I.chevronDown} size={13} />
+            </button>
+            {open && (
+                <div role="menu" aria-label={typeof label === "string" ? label : undefined} className="cl-pop" style={{ width, ...(up ? { bottom: "calc(100% + 6px)" } : { top: "calc(100% + 6px)" }) }}>
+                    {typeof children === "function" ? children(() => setOpen(false)) : children}
+                </div>
+            )}
+        </div>
+    );
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function ClientsPage() {
@@ -134,6 +250,26 @@ function ClientsPage() {
     const [state, setState] = useState({ status: "loading", items: [], totals: {} });
     const [propose, setPropose] = useState(null);       // { client, caseId }
     const [sent, setSent] = useState(null);
+    // Design A (2026-12-04): the client whose quick view is open (client_id).
+    const [quickId, setQuickId] = useState(null);
+    // "Add client" (2026-12-04): a walk-in client, opened with their first case.
+    const [addOpen, setAddOpen] = useState(false);
+    // The find card (2026-12-04): sort, stage filter, columns, Ctrl K.
+    const [sortBy, setSortBy] = useState("needs");
+    const [stages, setStages] = useState(() => new Set());
+    const [cols, setColsState] = useState(readClientCols);
+    const setCols = (next) => {
+        setColsState(next);
+        try { localStorage.setItem(CL_COLS_KEY, JSON.stringify(next)); } catch { /* storage off */ }
+    };
+    const searchRef = useRef(null);
+    useEffect(() => {
+        const key = (e) => {
+            if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); searchRef.current?.focus(); }
+        };
+        document.addEventListener("keydown", key);
+        return () => document.removeEventListener("keydown", key);
+    }, []);
 
     const load = useCallback(() => {
         setState(s => ({ ...s, status: "loading" }));
@@ -202,21 +338,38 @@ function ClientsPage() {
         const safe = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focusId) : String(focusId).replace(/["\\]/g, "\\$&");
         const el = document.querySelector(`[data-client-card="${safe}"]`);
         el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        if (state.items.some(c => c.client_id === focusId)) setQuickId(focusId);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusId, state.status]);
-
-    // A row's ⋯ menu closes on a click anywhere else, and only one is open.
+    // Escape closes the quick view.
     useEffect(() => {
-        const close = (e) => {
-            document.querySelectorAll("[data-clients-home] details[data-client-more][open]").forEach(d => {
-                if (!d.contains(e.target)) d.removeAttribute("open");
-            });
-        };
-        document.addEventListener("mousedown", close);
-        return () => document.removeEventListener("mousedown", close);
-    }, []);
+        if (!quickId) return undefined;
+        const esc = (e) => { if (e.key === "Escape") setQuickId(null); };
+        document.addEventListener("keydown", esc);
+        return () => document.removeEventListener("keydown", esc);
+    }, [quickId]);
+
 
     const q = search.trim().toLowerCase();
-    const shown = state.items.filter(c => (stage === "All" || c.stage === stage) && (!q || c.name.toLowerCase().includes(q)));
+    const NEEDS = new Set(["send_terms", "record_outcome", "answer_request"]);
+    // Views: the pills, plus two the summary blocks open (Waiting, Meetings).
+    const inView = (c) => stage === "All" ? true : stage === "Needs you" ? NEEDS.has(c.next_action?.kind)
+        : stage === "Prospective" ? PROSPECTIVE.includes(c.stage)
+        : stage === "Waiting" ? c.waiting_for_client > 0
+        : stage === "Meetings" ? !!c.next_appointment?.at
+        : c.stage === stage;
+    const inStages = (c) => stages.size === 0 || stages.has(c.stage);
+    const matches = (c) => !q || c.name.toLowerCase().includes(q) || (c.cases || []).some(k => (k.title || "").toLowerCase().includes(q));
+    // Sort: the lawyer's own steps first (then the server's order), the
+    // latest activity first, or by name.
+    const when = (c) => (c.last_activity ? Date.parse(c.last_activity) : 0) || 0;
+    const order = {
+        needs: (a, b) => (NEEDS.has(b[0].next_action?.kind) - NEEDS.has(a[0].next_action?.kind)) || a[1] - b[1],
+        recent: (a, b) => when(b[0]) - when(a[0]) || a[1] - b[1],
+        name: (a, b) => a[0].name.localeCompare(b[0].name) || a[1] - b[1],
+    }[sortBy];
+    const shown = state.items.filter(c => inView(c) && inStages(c) && matches(c))
+        .map((c, i) => [c, i]).sort(order).map(x => x[0]);
     const total = state.items.length;
 
     // The main button: the server's next step, to its exact target. Then
@@ -238,41 +391,27 @@ function ClientsPage() {
         } else if (m?.kind === "appointment") {
             out.push({ key: "message", label: "Message", icon: I.chat, variant: "secondary", run: () => openAppointment(m.target_id, true) });
         }
-        if (c.stage === "Engaged" && c.targets?.case_id) {
+        // A walk-in client has no account: a proposal would reach nobody.
+        if (c.stage === "Engaged" && c.targets?.case_id && !c.walk_in) {
             out.push({ key: "suggest", label: "Suggest a meeting", icon: I.calendar, variant: "secondary", run: () => setPropose({ client: c.name, caseId: c.targets.case_id }) });
         }
         return out;
     };
 
-    const chip = (label, count) => {
-        const on = stage === label;
-        return (
-            <button key={label} type="button" className="cl-tab" data-stage-filter={label} aria-pressed={on} onClick={() => setStage(label)}>
-                {label} <span className="n">{count}</span>
-            </button>
-        );
-    };
     // The page's one-line summary: how many, and how many need the lawyer.
-    const needYou = state.items.filter(c => c.next_action && ["send_terms", "record_outcome", "answer_request"].includes(c.next_action.kind)).length;
+    const needYou = state.items.filter(c => NEEDS.has(c.next_action?.kind)).length;
     const waiting = state.items.filter(c => c.waiting_for_client > 0).length;
-    // Layout D (2026-11-28, as previewed): the clients whose next step is the
-    // lawyer's sit on top under "Needs you", each with the reason in words and
-    // that one step; under them the stage tabs and a quiet table of EVERY
-    // client, each row opening the client's case or appointment. Message and
-    // Suggest a meeting sit in the row's ⋯ menu. Data and handlers unchanged.
-    const NEEDS = new Set(["send_terms", "record_outcome", "answer_request"]);
     const REASON = {
         send_terms: "Asked to hire you — your terms haven't been sent",
         record_outcome: "A consultation is over — its outcome isn't recorded",
         answer_request: "Asked for an appointment — accept it or suggest other times",
     };
-    const attn = shown.filter(c => NEEDS.has(c.next_action?.kind));
     const initials = (name) => name.split(" ").filter(Boolean).map(n => n[0]).join("").toUpperCase().slice(0, 2) || "C";
-    const COLS = "minmax(0,1.4fr) 190px minmax(0,1.6fr) 160px 116px";
     const avatar = (c, size) => {
         const ini = initials(c.name);
         return <span className={`cl-av${size ? ` ${size}` : ""}`} style={{ background: avatarBg(ini) }} aria-hidden="true">{ini}</span>;
     };
+    const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
     const chipsFor = (c) => {
         const chips = CHIPS.filter(([kind, key]) => (c.pending?.[key] || 0) > 0 && kind !== c.next_action?.kind);
         if (!chips.length) return null;
@@ -281,26 +420,68 @@ function ClientsPage() {
                 {chips.map(([kind, key, word]) => (
                     <button key={kind} type="button" className="cl-chip" data-client-chip={kind}
                         style={{ "--c": kind === "answer_request" ? "var(--teal-ink)" : "var(--gold)" }}
-                        onClick={() => go[kind](targetFor(kind, c), c)}>
+                        onClick={stop(() => go[kind](targetFor(kind, c), c))}>
                         {plural(c.pending[key], word)}
                     </button>
                 ))}
             </span>
         );
     };
-    // A row's "Open": its next step when that is just a place to go, else the
-    // client's first case, else their latest or pending appointment.
+    // Where "open" goes when the next step is not the lawyer's: the next step
+    // when that is just a place to go, else the first case, else the latest or
+    // pending appointment. Its words say which.
     const openFor = (c) => {
         const na = c.next_action;
-        if (na && (na.kind === "open_case" || na.kind === "view_appointment")) return () => go[na.kind](na.target_id, c);
-        if (c.cases[0]) return () => openCase(c.cases[0]);
+        if (na && na.kind === "open_case") return { label: "Open case", tone: "mint", run: () => go.open_case(na.target_id, c) };
+        if (na && na.kind === "view_appointment") return { label: "View meeting", tone: "teal", run: () => go.view_appointment(na.target_id, c) };
+        if (c.cases[0]) return { label: "Open case", tone: "mint", run: () => openCase(c.cases[0]) };
         const appt = c.latest_appointment_id || c.targets?.pending_appointment_id;
-        return appt ? () => openAppointment(appt) : null;
+        return appt ? { label: "View consultation", tone: "teal", run: () => openAppointment(appt) } : null;
     };
-    const lastSeen = (c) => {
-        if (c.next_appointment?.at) return `Next: ${formatPkt(c.next_appointment.at, { weekday: "short", day: "numeric", month: "short" })}`;
-        return c.last_activity ? formatPkt(c.last_activity, { day: "numeric", month: "short", year: "numeric" }) : "—";
+    const nextMeeting = (c) => c.next_appointment?.at ? formatPkt(c.next_appointment.at, { weekday: "short", day: "numeric", month: "short" }) : null;
+    const lastSeen = (c) => c.last_activity ? formatPkt(c.last_activity, { day: "numeric", month: "short", year: "numeric" }) : "—";
+    // Next step in words: the lawyer's step, else what the client owes, else
+    // the next meeting, else where things stand.
+    const stepText = (c) => {
+        const k = c.next_action?.kind;
+        if (NEEDS.has(k)) return REASON[k];
+        if (c.waiting_for_client > 0) return "Waiting for the client to answer your terms";
+        if (nextMeeting(c)) return `Meeting on ${nextMeeting(c)}`;
+        if (c.stage === "Closed") return "Nothing to do — closed";
+        if (c.cases.some(k2 => !CLOSED_CASE.has(k2.status))) return "Case in progress";
+        return "Nothing waiting";
     };
+    // The one button for the row and the quick view: the lawyer's step (gold),
+    // else where to go.
+    const nextButton = (c, where) => {
+        const k = c.next_action?.kind;
+        if (NEEDS.has(k)) {
+            return <button type="button" className="cl-b gold" data-client-primary={k} data-where={where}
+                onClick={stop(() => go[k](c.next_action.target_id, c))}>{ACTION_LABEL[k]}</button>;
+        }
+        const o = openFor(c);
+        return o ? <button type="button" className={`cl-b ${o.tone}`} data-client-open data-where={where} onClick={stop(o.run)}>{o.label}</button> : null;
+    };
+    const caseLink = (k) => (
+        <button type="button" className="cl-case" data-client-case={k.id} onClick={stop(() => openCase(k))} title={k.title}>
+            {k.title}{CLOSED_CASE.has(k.status) ? " (closed)" : ""}
+        </button>
+    );
+
+    const prospective = PROSPECTIVE.reduce((n, s) => n + (state.totals[s] || 0), 0);
+    const pills = [["All", total], ["Needs you", needYou], ["Engaged", state.totals.Engaged || 0], ["Prospective", prospective], ["Closed", state.totals.Closed || 0]]
+        .filter(([label, n]) => label === "All" || n > 0);
+    const COLS = ["minmax(200px,1.3fr)", ...CL_OPTIONAL_COLS.filter(([k]) => cols[k]).map(([k]) => CL_COL_WIDTH[k])].join(" ");
+    const meetings = state.items.filter(c => c.next_appointment?.at).length;
+    const engaged = state.totals.Engaged || 0;
+    // The summary blocks under the title; each opens its view (again: All).
+    const tiles = [
+        ["Needs you", needYou, "Need you", "Your step is waiting", I.alert, "var(--gold)"],
+        ["Waiting", waiting, "Waiting for the client", "Terms sent, no answer yet", I.clock, "var(--teal-ink)"],
+        ["Engaged", engaged, "Engaged", "Hired you", I.cases, "var(--brand-text)"],
+        ["Meetings", meetings, "Upcoming meetings", "A meeting is booked", I.calendar, "var(--c-contract, var(--teal-ink))"],
+    ];
+    const quick = quickId ? state.items.find(c => c.client_id === quickId) : null;
 
     return (
         <div data-clients-home data-drafting-theme data-mode={draftingMode(t)} data-lenis-prevent style={{ height: "100%", overflowY: "auto" }}>
@@ -309,7 +490,7 @@ function ClientsPage() {
                 <div>
                     <nav className="cl-crumbs" aria-label="Breadcrumb">Practice / <b>Clients</b></nav>
                     <div className="cl-head">
-                        <div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
                             <h1>Clients</h1>
                             <div className="cl-sum">
                                 {state.status === "loading" ? <span>Loading…</span> : state.status === "error" ? <span>&nbsp;</span> : (<>
@@ -319,14 +500,25 @@ function ClientsPage() {
                                 </>)}
                             </div>
                         </div>
-                        {state.status === "ready" && total > 0 && (
-                            <label className="cl-search">
-                                <Icon d={I.search} size={15} />
-                                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search clients…" aria-label="Search clients" />
-                            </label>
+                        {state.status !== "loading" && (
+                            <button type="button" className="cl-add" data-client-add onClick={() => setAddOpen(true)}>
+                                <Icon d={I.plus} size={16} />Add client
+                            </button>
                         )}
                     </div>
                 </div>
+
+                {state.status === "ready" && total > 0 && (
+                    <div className="cl-tiles" data-clients-tiles>
+                        {tiles.map(([view, n, label, hint, icon, tone]) => (
+                            <button key={view} type="button" className="cl-tile" data-client-tile={view} aria-pressed={stage === view} aria-label={`${label}: ${n}. ${hint}`}
+                                style={{ "--c": tone }} onClick={() => setStage(stage === view ? "All" : view)}>
+                                <span className="cl-tile-ic"><Icon d={icon} size={18} /></span>
+                                <span className="cl-tile-txt"><b>{n}</b><span>{label}</span><small>{hint}</small></span>
+                            </button>
+                        ))}
+                    </div>
+                )}
 
                 {sent && <div role="status" className="cl-sent">{sent}</div>}
 
@@ -338,86 +530,92 @@ function ClientsPage() {
                         <div style={{ marginTop: 12 }}><button type="button" className="cl-b fill" onClick={load}>Try again</button></div>
                     </div>
                 ) : total === 0 ? (
-                    <div className="cl-note">No clients yet. People who request a consultation or hire you appear here.</div>
+                    <div className="cl-note">No clients yet. People who request a consultation or hire you appear here — or use Add client for a walk-in client.</div>
                 ) : (<>
-                    {/* 1. Needs you: the reason and the one step, per client */}
-                    {attn.length > 0 && (
-                        <section className="cl-attn" aria-label="Clients who need you" data-clients-attn>
-                            <div className="cl-attn-h"><span className="dot" aria-hidden="true" /><b>Needs you</b><span className="n">{attn.length}</span></div>
-                            {attn.map(c => {
-                                const acts = actionsFor(c).filter(x => x.primary || x.key === "message");
-                                return (
-                                    <div key={c.client_id} className="cl-arow" data-client-attn={c.client_id}>
-                                        {avatar(c)}
-                                        <span className="cl-who">
-                                            <b className="cl-name">{c.name}</b>
-                                            <small>{REASON[c.next_action.kind]}</small>
-                                            {chipsFor(c)}
-                                        </span>
-                                        <span className="cl-acts">
-                                            {acts.map(x => (
-                                                <button key={x.key} type="button" className={x.primary ? "cl-b gold" : "cl-b teal"}
-                                                    {...(x.primary ? { "data-client-primary": c.next_action.kind } : { "data-client-action": x.key })} onClick={x.run}>
-                                                    {x.label}
-                                                </button>
-                                            ))}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </section>
-                    )}
-
-                    {/* 2. The stage tabs, then every client as one quiet row */}
-                    <div className="cl-tabs" role="group" aria-label="Filter by stage">
-                        {chip("All", total)}
-                        {STAGES.filter(s => state.totals[s]).map(s => chip(s, state.totals[s]))}
-                    </div>
+                    {/* Find a client: search, then the views. "Needs you" is a
+                        view now (those clients also sort first, gold-edged). */}
+                    <section className="cl-find" aria-label="Find a client" data-clients-find>
+                        <div className="cl-find-row">
+                            <div className="cl-field"><span className="cl-flabel">Search</span>
+                                <label className="cl-search">
+                                    <Icon d={I.search} size={16} />
+                                    <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name or case title" aria-label="Search clients" />
+                                    {search
+                                        ? <button type="button" className="cl-clear" aria-label="Clear search" onClick={() => { setSearch(""); searchRef.current?.focus(); }}>×</button>
+                                        : <span className="cl-kbd" aria-hidden="true">Ctrl K</span>}
+                                </label>
+                            </div>
+                            <div className="cl-field"><span className="cl-flabel">Sort by</span>
+                                <FieldMenu label={CL_SORTS.find(x => x[0] === sortBy)[1]} icon={SORT_ICON} width={210} data-clients-sort>
+                                    {(close) => CL_SORTS.map(([id, text]) => (
+                                        <button key={id} type="button" role="menuitemradio" aria-checked={sortBy === id} className="cl-pop-item"
+                                            data-sort={id} onClick={() => { setSortBy(id); close(); }}>
+                                            {text}{sortBy === id && <Icon d={I.check} size={14} />}
+                                        </button>
+                                    ))}
+                                </FieldMenu>
+                            </div>
+                            <div className="cl-field"><span className="cl-flabel">Filter by</span>
+                                <FieldMenu label={stages.size ? `Stage · ${stages.size}` : "Stage"} icon={FILTER_ICON} width={250} data-clients-stage>
+                                    {() => (<>
+                                        {STAGES.map(st => (
+                                            <label key={st} className="cl-pop-check">
+                                                <input type="checkbox" data-stage-pick={st} checked={stages.has(st)}
+                                                    onChange={() => setStages(prev => { const n = new Set(prev); if (n.has(st)) n.delete(st); else n.add(st); return n; })} />
+                                                {st}<span className="cl-pop-n">{state.totals[st] || 0}</span>
+                                            </label>
+                                        ))}
+                                        <div className="cl-pop-foot"><button type="button" className="cl-b fill" data-stage-clear onClick={() => setStages(new Set())}>Clear</button></div>
+                                    </>)}
+                                </FieldMenu>
+                            </div>
+                        </div>
+                        <span className="cl-flabel" style={{ marginTop: 14 }}>Show</span>
+                        <div className="cl-find-show">
+                            <div className="cl-tabs" role="group" aria-label="Filter clients">
+                                {pills.map(([label, n]) => (
+                                    <button key={label} type="button" className="cl-tab" data-stage-filter={label} aria-pressed={stage === label} onClick={() => setStage(label)}>
+                                        {label} <span className={`n${label === "Needs you" && stage !== label ? " hot" : ""}`}>{n}</span>
+                                    </button>
+                                ))}
+                            </div>
+                            <span style={{ flex: 1 }} />
+                            <FieldMenu label="Columns" icon={COLS_ICON} width={170} up small data-clients-cols>
+                                {() => (<div data-cols-menu>
+                                    <ColumnsChecklist before={[["client", "Client"]]} optional={CL_OPTIONAL_COLS} cols={cols} setCols={setCols} />
+                                </div>)}
+                            </FieldMenu>
+                        </div>
+                    </section>
 
                     {shown.length === 0 ? (
                         <div className="cl-note">No clients match.</div>
                     ) : (
                         <section className="cl-table" aria-label="Clients" data-clients-table>
                             <div className="cl-cols" style={{ gridTemplateColumns: COLS }}>
-                                <span>Client</span><span>Stage</span><span>Cases</span><span>Last activity</span><span />
+                                <span>Client</span>{CL_OPTIONAL_COLS.filter(([k]) => cols[k]).map(([k, l]) => <span key={k}>{l}</span>)}
                             </div>
                             {shown.map(c => {
                                 const first = c.cases[0];
-                                const open = openFor(c);
-                                const more = actionsFor(c).filter(x => x.key === "message" || x.key === "suggest");
+                                const mine = NEEDS.has(c.next_action?.kind);
                                 return (
-                                    <div key={c.client_id} className="cl-trow" style={{ gridTemplateColumns: COLS }}
+                                    <div key={c.client_id} className={`cl-trow${quickId === c.client_id ? " on" : ""}`} style={{ gridTemplateColumns: COLS, "--edge": mine ? "var(--gold)" : "transparent" }}
+                                        role="button" tabIndex={0} aria-label={`${c.name} — quick view`}
+                                        onClick={() => setQuickId(id => id === c.client_id ? null : c.client_id)}
+                                        onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setQuickId(c.client_id); } }}
                                         data-client-card={c.client_id} data-stage={c.stage} data-focused={focusId === c.client_id || undefined}>
-                                        <span className="cl-cell-client">{avatar(c, "sm")}<b className="cl-name">{c.name}</b></span>
-                                        <span className="cl-tags">
+                                        <span className="cl-cell-client">{avatar(c, "sm")}<span style={{ minWidth: 0 }}><b className="cl-name">{c.name}</b><small>{lastSeen(c)}</small></span></span>
+                                        {cols.stage && <span className="cl-tags">
                                             <span className="cl-stage" style={{ "--c": STAGE_TONE[c.stage] || "var(--muted)" }}>{c.stage}</span>
                                             {c.waiting_for_client > 0 && <span className="cl-wait" data-client-waiting>Waiting for client</span>}
-                                        </span>
-                                        <span className="cl-cases">
-                                            {first ? (<>
-                                                <button type="button" className="cl-case" data-client-case={first.id} onClick={() => openCase(first)} title={first.title}>
-                                                    {first.title}{CLOSED_CASE.has(first.status) ? " (closed)" : ""}
-                                                </button>
-                                                {c.cases.length > 1 && <span className="cl-more">+{c.cases.length - 1}</span>}
-                                            </>) : <span className="cl-muted">No case yet</span>}
-                                        </span>
-                                        <span className="cl-muted">{lastSeen(c)}</span>
-                                        <span className="cl-acts">
-                                            {open && <button type="button" className="cl-b fill" data-client-open onClick={open}>Open</button>}
-                                            {more.length > 0 && (
-                                                <details className="cl-menu" data-client-more>
-                                                    <summary aria-label={`More for ${c.name}`}>⋯</summary>
-                                                    <div className="cl-menu-list" role="menu">
-                                                        {more.map(x => (
-                                                            <button key={x.key} type="button" role="menuitem" data-client-action={x.key}
-                                                                onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); x.run(); }}>
-                                                                {x.label}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                </details>
-                                            )}
-                                        </span>
+                                            {c.walk_in && <span className="cl-wait" data-client-walkin title="Not on Attorney.AI — added by you">Walk-in</span>}
+                                        </span>}
+                                        {cols.cases && <span className="cl-cases">
+                                            {first ? (<>{caseLink(first)}{c.cases.length > 1 && <span className="cl-more">+{c.cases.length - 1}</span>}</>)
+                                                : <span className="cl-muted">No case yet</span>}
+                                        </span>}
+                                        {cols.step && <span className={`cl-step${mine ? " mine" : ""}`} data-client-step>{stepText(c)}</span>}
+                                        {cols.action && <span className="cl-acts">{nextButton(c, "row")}</span>}
                                     </div>
                                 );
                             })}
@@ -425,6 +623,63 @@ function ClientsPage() {
                     )}
                 </>)}
             </div>
+
+            {/* Quick view (design A): the client at a glance, without leaving the list. */}
+            {quick && (() => {
+                const extra = actionsFor(quick).filter(x => x.key === "message" || x.key === "suggest");
+                const meet = nextMeeting(quick);
+                return (
+                    <aside className="cl-quick" role="dialog" aria-label={`${quick.name} — quick view`} data-client-quick={quick.client_id}>
+                        <div className="cl-q-head">
+                            {avatar(quick, "lg")}
+                            <div style={{ flex: 1, minWidth: 0 }}><h2>{quick.name}</h2><small>Last activity {lastSeen(quick)}</small></div>
+                            <button type="button" className="cl-x" aria-label="Close quick view" onClick={() => setQuickId(null)}><Icon d={I.x} size={18} /></button>
+                        </div>
+                        {extra.length > 0 && (
+                            <div className="cl-q-acts">
+                                {extra.map(x => (
+                                    <button key={x.key} type="button" className="cl-b fill" data-client-action={x.key} onClick={x.run}>
+                                        <Icon d={x.icon} size={14} />{x.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        <div className={`cl-q-next${NEEDS.has(quick.next_action?.kind) ? " mine" : ""}`}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                                <span className="cl-q-label">Next step</span>
+                                <b>{stepText(quick)}</b>
+                                {chipsFor(quick)}
+                            </div>
+                            {nextButton(quick, "quick")}
+                        </div>
+                        <dl className="cl-q-kv">
+                            <dt>Stage</dt><dd><span className="cl-stage" style={{ "--c": STAGE_TONE[quick.stage] || "var(--muted)" }}>{quick.stage}</span></dd>
+                            <dt>Last activity</dt><dd>{lastSeen(quick)}</dd>
+                            <dt>Next meeting</dt><dd>{meet || "—"}</dd>
+                            {quick.waiting_for_client > 0 && (<><dt>Waiting</dt><dd>Your terms are with the client</dd></>)}
+                            {quick.walk_in && (<><dt>Phone</dt><dd>{quick.phone || "—"}</dd>
+                                <dt>Account</dt><dd data-client-walkin-note>Walk-in — not on Attorney.AI, so no in-app messages or meeting proposals</dd></>)}
+                        </dl>
+                        <div>
+                            <span className="cl-q-label">Cases</span>
+                            {quick.cases.length ? quick.cases.map(k => (
+                                <div key={k.id} className="cl-q-case">{caseLink(k)}
+                                    <button type="button" className="cl-b fill" onClick={() => openCase(k)}>Open</button></div>
+                            )) : <div className="cl-q-case muted">No case yet — this client is at “{quick.stage}”.</div>}
+                        </div>
+                    </aside>
+                );
+            })()}
+
+            {addOpen && (
+                <NewCaseModal forClient onClose={() => setAddOpen(false)}
+                    onCreated={(made) => {
+                        setAddOpen(false);
+                        const who = made?.client_name || "The client";
+                        setSent(made?.case_number ? `${who} added — case ${made.case_number} is open.` : `${who} added — their case is open.`);
+                        load();
+                    }} />
+            )}
             {eng.termsModal}
             {propose && (
                 <ProposeMeetingModal client={propose.client} caseId={propose.caseId} onClose={() => setPropose(null)}
@@ -432,5 +687,6 @@ function ClientsPage() {
             )}
         </div>
     );
+
 }
 export { ClientsPage };

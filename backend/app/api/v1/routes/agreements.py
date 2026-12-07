@@ -23,7 +23,11 @@ from app.services import agreement_service
 
 from app.schemas.common import PaginatedResponse, StatusResponse
 
-router = APIRouter(prefix="/agreements", tags=["agreements"])
+from app.services.modules import module_guard
+
+# Off for this user when the admin turned the module off (2026-12-06);
+# signed-out callers pass through to the route's own auth.
+router = APIRouter(prefix="/agreements", tags=["agreements"], dependencies=[Depends(module_guard("agreements"))])
 
 # D6: sends only. See the note on the send route.
 #

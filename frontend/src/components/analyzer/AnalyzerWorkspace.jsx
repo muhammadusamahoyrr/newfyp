@@ -778,6 +778,6 @@ export default function AnalyzerWorkspace(props) {
         return () => { mounted = false; };
     }, []);
     if (live === undefined) return null;
-    if (live && !showDemo) return <AnalyzerLive attestation={live} onShowDemo={() => setShowDemo(true)} />;
+    if (live && !showDemo) return <AnalyzerLive attestation={live} onShowDemo={() => setShowDemo(true)} onBack={props.onBack} />;
     return <FictionalAnalyzer {...props} />;
 }

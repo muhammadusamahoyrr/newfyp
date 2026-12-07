@@ -77,8 +77,14 @@ _YEAR = r"(?:1860|1898|1908|1984|2016|1961|1872|1870|1899|1973)"
 
 # "PPC 302", "PPC s.302", "PPC Section 302", "CrPC 1898 s.154".
 # The marker is OPTIONAL — that is the whole difference from the strict parser.
+# "PPC1860دفعہ 302" (an Urdu answer, 2026-12-03): the year glued to the family
+# name left no word boundary, so PPC 302 was never read as cited.
 _FAMILY_FIRST = re.compile(
-    rf"\b({_FAMILY})\b[\s,]*{_YEAR}?[\s,]*{_MARKER}?\s*{_SECTION}{_SUBSECTION}",
+    # Not after a hyphen: that "PPC" is a case category inside an LHC case
+    # title -- "Crl. Appeal-Against Conviction-PPC 847-19" (2026-12-03) was
+    # parsed as "PPC 847" and withheld as a section not in the PPC. A trailing
+    # "-19" guard would also drop ranges like "CrPC 497-98".
+    rf"(?<![-–—])\b({_FAMILY})(?![A-Za-z])[\s,]*{_YEAR}?[\s,]*{_MARKER}?\s*{_SECTION}{_SUBSECTION}",
     re.I,
 )
 
@@ -99,9 +105,12 @@ _SECTION_FIRST_FAMILY = re.compile(
 # "Punjab Protection of Women against Violence Act 2016" — a real corpus statute
 # — lost its first four words. Both then failed to match their own chunk and
 # were reported unresolved: the safe direction, but still a miss.
+# A name never crosses a line (2026-12-03): an "Applicable Law" list put
+# "Dissolution of Marriage" -- the previous line's title -- in front of
+# "Family Courts Act 1964", and the result was listed as an unresolved statute.
 _NAMED_STATUTE = (
-    r"([A-Z][\w'\-]*(?:\s+(?:[A-Z][\w'\-]*|and|of|the|for|against|to)){0,7}?"
-    r"\s+(?:Act|Ordinance|Order|Code)(?:\s*,?\s*\d{4})?)"
+    r"([A-Z][\w'\-]*(?:[ \t]+(?:[A-Z][\w'\-]*|and|of|the|for|against|to)){0,7}?"
+    r"[ \t]+(?:Act|Ordinance|Order|Code)(?:[ \t]*,?[ \t]*\d{4})?)"
 )
 
 _SECTION_FIRST_NAMED = re.compile(
@@ -202,10 +211,30 @@ def _display_for(raw: str) -> str:
     return _WS.sub(" ", (raw or "").strip().strip(" ,."))
 
 
+# A sentence's lead-in caught by the capitalised-name pattern: "According to
+# the Family Courts Act 1964 Section 7" was listed as a statute named
+# "According to the Family Courts Act 1964", unresolved (2026-12-03).
+_LEAD_IN = re.compile(
+    r"^(?:(?:according|pursuant|subject|further)\s+to|as\s+per|in\s+terms\s+of|under|per|see|by|"
+    r"in|of|from|also|and|whereas|however|thus|hence|therefore)\b[\s,]+(?:the\s+)?"
+    r"|^the\s+", re.IGNORECASE)
+
+
+def _strip_lead_in(name: str) -> str:
+    name = (name or "").strip()
+    for _ in range(3):
+        shorter = _LEAD_IN.sub("", name, count=1).strip()
+        if shorter == name or not re.search(r"\b(?:Act|Ordinance|Order|Code)\b", shorter):
+            break
+        name = shorter
+    return name
+
+
 def _add(out: dict, raw_statute: str, section: str) -> None:
     # Canonical form, shared with citation_verification through
     # corpus_index.canonical_section, so the two parsers cannot disagree about
     # what "489F", "489-F" and "489 F" name.
+    raw_statute = _strip_lead_in(raw_statute)
     section = canonical_section(section)
     key = (normalise_statute(raw_statute), section)
     if not key[0] or not section:

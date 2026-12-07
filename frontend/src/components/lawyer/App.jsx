@@ -1,5 +1,8 @@
 'use client';
 // Lawyer App — paste your code here
+import AnnouncementBanner from "@/components/shared/AnnouncementBanner.jsx";
+import useMyModules from "@/components/shared/useMyModules.js";
+import ModuleOff from "@/components/shared/ModuleOff.jsx";
 import { useState, useEffect, useRef } from "react";
 import { DARK, LIGHT, ThemeCtx, ToggleCtx, CaseCtx, NotifCtx } from "./theme.js";
 import { ToastContainer } from "@/components/lawyer/Toast.jsx";
@@ -64,7 +67,13 @@ const pageOfPath = path => Object.keys(PAGE_PATH).find(p => PAGE_PATH[p] === pat
 // sign, and with the page hidden there was nowhere to sign it.
 export const HIDDEN_PAGES = new Set(["payments"]);
 
+// Names for the "turned off" notice (the keys are the admin's module keys).
+const MODULE_LABEL = { appointments: "Appointments", cases: "Cases", clients: "Clients", causelist: "Cause Lists",
+    "ai-legal": "AI Assistant", documents: "Document Review", "doc-automation": "Legal Drafting", vault: "Vault",
+    agreements: "Agreements", caselaw: "Legal Library", "bail-checker": "Bail Checker", calculators: "Calculators" };
+
 export default function App({ initialPage = "dashboard" }) {
+    const moduleOn = useMyModules();
     const [isDark, setIsDark] = useState(true);
     const t = isDark ? DARK : LIGHT;
     // The chat windows (in the layout) follow this page's light / dark.
@@ -131,8 +140,16 @@ export default function App({ initialPage = "dashboard" }) {
     const [reviewQueueOn, setReviewQueueOn] = useState(false);
     useEffect(() => {
         let alive = true;
+        // Asked once per browser session: while the feature is off the probe
+        // answers 404, and every page load used to repeat it (a red console
+        // line each time).
+        let cached = null;
+        try { cached = sessionStorage.getItem("aai-review-queue-on"); } catch { /* storage blocked */ }
+        if (cached === "0" || cached === "1") { setReviewQueueOn(cached === "1"); return () => { alive = false; }; }
         listReviewInbox({ limit: 1 }).then(res => {
-            if (alive) setReviewQueueOn(Boolean(res && !res.error && res.data));
+            const on = Boolean(res && !res.error && res.data);
+            try { sessionStorage.setItem("aai-review-queue-on", on ? "1" : "0"); } catch { /* storage blocked */ }
+            if (alive) setReviewQueueOn(on);
         }).catch(() => {});
         return () => { alive = false; };
     }, []);
@@ -343,6 +360,7 @@ export default function App({ initialPage = "dashboard" }) {
                             </>
                         )}
                         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0, position: "relative", zIndex: 1 }}>
+                            <AnnouncementBanner />
                             {/* Active case banner — visible on all pages except ai-legal */}
                             {activeCase && !hideTopbar && page !== "ai-legal" && (
                                 <ActiveCaseBanner caseId={activeCase} onClear={() => { setActiveCaseState(null); setOpenCaseId(null); }} />
@@ -354,7 +372,7 @@ export default function App({ initialPage = "dashboard" }) {
                                         try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch {}
                                         setPage("dashboard");
                                     }} />
-                                    : <Page />
+                                    : moduleOn?.[page] === false ? <ModuleOff label={MODULE_LABEL[page] || "This feature"} /> : <Page />
                                 }
                             </main>
                         </div>

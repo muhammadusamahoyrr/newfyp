@@ -153,7 +153,7 @@ test("hire requests belong to the open case only; another case's terms wait on M
     await click(ui.container.querySelector("[data-to-matters]"));
     const b = ui.container.querySelector('[data-matter="C2"]');
     assert.ok(b, "Case B is missing from My matters");
-    assert.match(b.textContent, /Waiting on you/);
+    assert.match(b.textContent, /Needs you/);
     assert.match(b.textContent, /Answer Adv Sana's terms/);
     await ui.unmount();
 });
@@ -390,6 +390,25 @@ test("the case's sections are real tabs, and the open one is marked", async () =
     await ui.unmount();
 });
 
+/* 2026-12-04, option A: underline tabs. Every tab has a plain icon in one
+ * grey; only the open tab's icon is coloured and only it is underlined. */
+test("case tabs are underline tabs: one grey icon each, only the open tab coloured", async () => {
+    const ui = await mountTracking({ case: "C1", tab: "payments" });
+    const icons = () => [...ui.container.querySelectorAll("[data-case-tab] [data-tab-chip]")];
+    assert.equal(icons().length, 5);
+    assert.deepEqual(icons().map(c => c.dataset.tabChip), ["", "", "", "", "on"]);
+    const rest = icons().filter(c => !c.dataset.tabChip).map(c => c.style.color);
+    assert.equal(new Set(rest).size, 1, "the closed tabs' icons are not one grey");
+    assert.notEqual(icons()[4].style.color, rest[0], "the open tab's icon is not coloured");
+    assert.equal(icons().some(c => c.style.background), false, "an icon still sits in a coloured box");
+    const tabs = () => [...ui.container.querySelectorAll("[data-case-tab]")];
+    assert.deepEqual(tabs().map(b => b.classList.contains("on")), [false, false, false, false, true]);
+    await click(ui.container.querySelector('[data-case-tab="timeline"]'));
+    assert.deepEqual(icons().map(c => c.dataset.tabChip), ["", "on", "", "", ""]);
+    assert.deepEqual(tabs().map(b => b.classList.contains("on")), [false, true, false, false, false]);
+    await ui.unmount();
+});
+
 /* ── v2 step B: the status card (2026-11-23) ─────────────────────────────── */
 
 test("the status card leads with the next hearing, not a ring, a bar and the raw id", async () => {
@@ -404,7 +423,8 @@ test("the status card leads with the next hearing, not a ring, a bar and the raw
     assert.ok(hero, "no status card");
     assert.equal(hero.querySelector("[data-hero-headline]").textContent, "Your next hearing is in 5 days");
     assert.match(hero.textContent, /Civil Court, Lahore/);
-    assert.deepEqual([...hero.querySelectorAll("[data-stage]")].map(s => s.getAttribute("data-stage")), ["done", "now"]);
+    // The stage track is in the case header (2026-12-04), shown on every tab.
+    assert.deepEqual([...ui.container.querySelectorAll("[data-case-bar] [data-hero-stages] [data-stage]")].map(s => s.getAttribute("data-stage")), ["done", "now"]);
     assert.doesNotMatch(ui.text(), /CASE ID|\d+% ?done/, "the old card's id box or ring is still there");
     await ui.unmount();
 });
@@ -415,8 +435,9 @@ test("terms on this case lead the card, and Review terms highlights the request 
     assert.equal(hero.getAttribute("data-case-hero"), "warn");
     assert.equal(hero.querySelector("[data-hero-headline]").textContent, "Adv Sana sent you terms");
     assert.equal(ui.container.querySelector("[data-hire-requests]"), null, "the hire box shows before it is asked for (preview: on demand)");
-    assert.equal(hero.querySelectorAll('[data-hero-action="engagement"], [data-person-action="engagement"]').length, 1, "Review terms shown twice on the card");
-    await click(hero.querySelector('[data-person-action="engagement"]'));
+    // Review terms is once on the page: in Your lawyer (right rail), not again in What happens now.
+    assert.equal(ui.container.querySelectorAll('[data-hero-action="engagement"], [data-person-action="engagement"]').length, 1, "Review terms shown twice");
+    await click(ui.container.querySelector('[data-hero-person] [data-person-action="engagement"]'));
     assert.ok(ui.container.querySelector('[data-engagement="E2"]').hasAttribute("data-focused"), "the request was not highlighted");
     const row = ui.container.querySelector('[data-engagement="E2"]');
     assert.match(row.querySelector("[data-eng-decline]").getAttribute("style"), /--danger/, "Decline is not in the danger colour");
@@ -618,7 +639,7 @@ test("no matters yet says so, with a way to start one", async () => {
     api.__respond("listCases", { data: { items: [] } });
     const ui = await mountTracking({});
     assert.ok(ui.container.querySelector("[data-matters-empty]"));
-    assert.match(ui.text(), /No matters yet/);
+    assert.match(ui.text(), /No cases yet/);
     await ui.unmount();
 });
 
@@ -846,7 +867,7 @@ test("All my payments is a history entry, and its back link is a visible button"
     assert.equal(dom.window.location.search, "?view=payments");
     const link = ui.container.querySelector("[data-all-payments] [data-to-matters]");
     assert.equal(link.tagName, "BUTTON");
-    assert.match(link.textContent, /My matters/);
+    assert.match(link.textContent, /My Cases/);
     assert.ok(link.querySelector("svg"), "the back link has no arrow");
     await back();
     assert.ok(ui.container.querySelector("[data-my-matters]"), "Back did not leave All my payments");
@@ -905,8 +926,9 @@ test("My matters and the case bar shorten an intake-question title, keeping it i
     const long = "My name is Imran Ali and I live in Village Chak 45, Tehsil Kasur, District Kasur and my landlord will not give my money back";
     api.__respond("listCases", { data: { items: [{ _id: "C1", title: long, status: "open", case_number: "ATT-1" }, caseRow("C2", "Rent dispute")] } });
     let ui = await mountTracking({});
-    // The card's side panel uses the same theme tint as the case page's status panel.
-    assert.match(ui.container.querySelector('[data-matter="C1"] [data-matter-side]').style.background, /--brand-soft/);
+    // The Next step cell is text only: no status chip repeating the sentence (2026-12-04).
+    assert.equal(ui.container.querySelector('[data-matter="C1"] [data-matter-side] [data-case-badge]'), null, "a status chip is back in Next step");
+    assert.ok(ui.container.querySelector('[data-matter="C1"] [data-matter-side] [data-matter-headline]').textContent.trim());
     const t1 = ui.container.querySelector('[data-matter="C1"] [data-matter-title]');
     assert.ok(t1.textContent.length <= 60 && t1.textContent.endsWith("…"), `card title not shortened: ${t1.textContent}`);
     assert.equal(t1.getAttribute("title"), long);
@@ -933,9 +955,11 @@ test("My matters: a case without milestones shows its 5-stage journey, and no st
 
 test("My matters: terms waiting say 'Review terms' and open the case on that request", async () => {
     const ui = await mountTracking({});
-    const btn = ui.container.querySelector('[data-open-matter="C2"]');
+    const btn = ui.container.querySelector('[data-next-action="C2"]');
     assert.equal(btn.textContent, "Review terms");
-    assert.equal(ui.container.querySelector('[data-open-matter="C1"]').textContent, "Open case");
+    // C1 already has a request out to a lawyer: nothing waits on the client.
+    assert.equal(ui.container.querySelector('[data-next-action="C1"]').textContent, "Open case");
+    assert.equal(ui.container.querySelector('[data-open-matter="C1"]').getAttribute("aria-label"), "Open case");
     await click(btn);
     assert.match(dom.window.location.search, /case=C2.*engagement=E2/, "the address does not name the request");
     const row = ui.container.querySelector('[data-hire-requests] [data-engagement="E2"]');
@@ -953,8 +977,14 @@ test("My matters: a draft shows as 'Not submitted yet' with Continue intake (as 
     assert.match(draft.textContent, /Share in father's house/);
     assert.match(draft.textContent, /Not submitted yet/);
     assert.equal(draft.querySelector("[data-continue-intake]").getAttribute("href"), "/intake");
-    assert.equal(ui.container.querySelector("[data-closed-matters]").textContent, "Closed matters (0)");
-    assert.ok(ui.container.querySelector("[data-closed-matters]").disabled);
+    assert.match(ui.container.querySelector('[data-case-filter="drafts"]').textContent, /Drafts\s*1/);
+    assert.match(ui.container.querySelector('[data-case-filter="closed"]').textContent, /Closed\s*0/);
+    // The Drafts tab lists only drafts; In progress never lists one.
+    await click(ui.container.querySelector('[data-case-filter="drafts"]'));
+    assert.ok(ui.container.querySelector('[data-draft-matter="D1"]'));
+    assert.equal(ui.container.querySelector('[data-matter="C1"]'), null, "a case is under Drafts");
+    await click(ui.container.querySelector('[data-case-filter="progress"]'));
+    assert.equal(ui.container.querySelector('[data-draft-matter="D1"]'), null, "a draft is under In progress");
     await ui.unmount();
 });
 
@@ -968,17 +998,20 @@ test("My matters: the side panel adds the to-do's detail (amount, date) under it
     await ui.unmount();
 });
 
-test("My matters: only the top waiting card gets the solid button (as the preview)", async () => {
+test("My Cases boxes: a card waiting on the client has the gold button, the rest the cyan one (2026-12-03)", async () => {
     api.__respond("listPayments", { data: [{ id: "P1", case_id: "C1", status: "created", amount: 5000, purpose: "peshi_fee" }] });
     const ui = await mountTracking({});
-    // Both C1 (fee) and C2 (terms) wait on the client; only the first card's button is solid.
     const btns = [...ui.container.querySelectorAll("[data-open-matter]")];
-    const solid = btns.filter(b => /brand-solid/.test(b.style.background));
-    assert.equal(solid.length, 1, "more than one solid button competes for attention");
-    assert.equal(solid[0], btns[0], "the solid button is not on the top card");
-    // The others sit on the brand tint: teal filled (user's pick, 2026-11-25),
-    // never a transparent fill that vanishes into the panel.
-    for (const b of btns.slice(1)) assert.match(b.getAttribute("style"), /#8AE7F2|rgb\(138, 231, 242\)/i, "the other cards' button is not the chosen cyan gradient");
+    assert.ok(btns.length >= 2);
+    for (const b of btns) {
+        const waiting = Number(b.closest("[data-matter]").getAttribute("data-waiting")) > 0;
+        const style = b.getAttribute("style");
+        assert.doesNotMatch(style, /brand-solid/, "a card button competes with the page's one mint action");
+        if (waiting) assert.doesNotMatch(style, /#8AE7F2|rgb\(138, 231, 242\)/i, "a waiting card's button is not gold");
+        else assert.match(style, /#8AE7F2|rgb\(138, 231, 242\)/i, "an Open case button is not the chosen cyan gradient");
+    }
+    // What needs the client also leads the page, as a strip with its own gold button.
+    assert.ok(ui.container.querySelector('[data-needs-strip="C1"] [data-needs-open="C1"]'), "no Needs you strip for the fee");
     await ui.unmount();
 });
 
@@ -990,14 +1023,18 @@ test("the case card's lawyer-panel buttons stand apart from the tinted panel", a
     await ui.unmount();
 });
 
-test("My matters: closed matters fold away under 'Closed matters (n)'", async () => {
+test("My matters: closed matters sit under the Closed tab, and the Closed card opens them", async () => {
     api.__respond("listCases", { data: { items: [caseRow("C1", "Newest matter"), { ...caseRow("C9", "Old settled case"), status: "closed" }] } });
     const ui = await mountTracking({});
     assert.equal(ui.container.querySelector('[data-matter="C9"]'), null, "a closed matter is listed with the live ones");
-    const toggle = ui.container.querySelector("[data-closed-matters]");
-    assert.equal(toggle.textContent, "▸ Closed matters (1)");
-    await click(toggle);
+    const tab = ui.container.querySelector('[data-case-filter="closed"]');
+    assert.match(tab.textContent, /Closed\s*1/);
+    await click(tab);
     assert.ok(ui.container.querySelector('[data-matter="C9"]'));
+    assert.equal(ui.container.querySelector('[data-matter="C1"]'), null);
+    await click(ui.container.querySelector('[data-case-filter="all"]'));
+    await click(ui.container.querySelector('[data-pipe-stage="closed"]'));
+    assert.ok(ui.container.querySelector('[data-matter="C9"]'), "the Closed card did not show closed cases");
     await ui.unmount();
 });
 
@@ -1021,7 +1058,7 @@ test("matter agreements: this matter's agreements, in the app's words, each open
     const box = ui.container.querySelector("[data-matter-agreements]");
     assert.ok(box, "no Agreements on this matter section");
     assert.ok(api.__calls("listAgreements").some(c => c.args[0]?.case_id === "C1"), "not asked for this matter only");
-    assert.match(box.textContent, /With Adv Ayesha Khan, your lawyer on this matter/);
+    assert.match(box.textContent, /With Adv Ayesha Khan, your lawyer on this case/);
     const status = id => box.querySelector(`[data-matter-agreement="${id}"] [data-agreement-status]`).textContent;
     assert.equal(status("G1"), "Waiting for Adv Ayesha Khan");
     assert.equal(status("G2"), "Declined by Adv Ayesha Khan");
@@ -1055,7 +1092,7 @@ test("matter agreements: none yet, no lawyer, and a failed read each say so", as
     hiredOnC1();
     api.__respond("listAgreements", { data: { items: [], pages: 1 } });
     let ui = await mountTracking({ case: "C1", tab: "documents" });
-    assert.match(ui.container.querySelector("[data-matter-agreements-empty]").textContent, /No agreements on this matter yet/);
+    assert.match(ui.container.querySelector("[data-matter-agreements-empty]").textContent, /No agreements on this case yet/);
     await ui.unmount();
 
     api.__respond("listEngagements", { data: [] });
@@ -1099,7 +1136,7 @@ test("matter agreements: an ?agreement= that is not on this matter says so", asy
     hiredOnC1();
     api.__respond("listAgreements", { data: { items: [agr("G1", "Rent agreement")], pages: 1 } });
     const ui = await mountTracking({ case: "C1", tab: "documents", agreement: "NOPE" });
-    assert.match(ui.container.querySelector("[data-matter-agreement-missing]").textContent, /not on this matter/);
+    assert.match(ui.container.querySelector("[data-matter-agreement-missing]").textContent, /not on this case/);
     assert.equal(ui.container.querySelector("[data-focused]"), null);
     await ui.unmount();
 });
@@ -1158,8 +1195,11 @@ test("payments: the agreed-fee line counts professional fees only, and only for 
     ] });
     let ui = await mountTracking({ case: "C1", tab: "payments" });
     const line = ui.container.querySelector("[data-agreed-fee]");
-    assert.match(line.textContent, /PKR 3,000 paid of PKR 40,000 agreed/, "a peshi fee was counted toward the agreed fee");
-    assert.match(line.textContent, /PKR 37,000 left/);
+    // Agreed / Paid / Left cells (2026-12-04): a peshi fee does not count toward the agreed fee.
+    assert.match(line.querySelector("[data-fee-agreed]").textContent, /PKR 40,000/);
+    assert.match(line.querySelector("[data-fee-paid]").textContent, /PKR 3,000/, "a peshi fee was counted toward the agreed fee");
+    assert.match(line.querySelector("[data-fee-left]").textContent, /PKR 37,000/);
+    assert.match(line.textContent, /8%/);
     await ui.unmount();
     api.__respond("listEngagements", { data: [{ id: "E9", case_id: "C1", status: "accepted", fee_amount: 3000, fee_type: "per_hearing" }] });
     ui = await mountTracking({ case: "C1", tab: "payments" });
@@ -1324,12 +1364,17 @@ test("terms to answer show once, in the lawyer panel, not again as a to-do card"
 
 /* ── Documents tab layout A (2026-11-25): one column, actions in the header ── */
 
-test("Documents tab: one column, Draft/Vault in the Documents header, agreements after the files", async () => {
+test("Documents tab: one column, Draft/Vault in the Add a file box above the list, agreements after the files", async () => {
     api.__respond("myDocumentsV2", { data: { items: [{ id: "D2", title: "Plaint", review_status: "approved", case_id: "C1", downloadable: true }] } });
     const ui = await mountTracking({ case: "C1", tab: "documents" });
     assert.equal(ui.container.querySelector('aside[aria-label="Need a new document"]'), null, "the side rail is still there");
     const docs = ui.container.querySelector('section[aria-label="All documents"]');
-    assert.ok(docs.querySelector("[data-draft-document]") && docs.querySelector("[data-open-vault]"), "Draft / Vault are not in the Documents header");
+    // 2026-12-04 (cases flow v2): the two ways in sit in "Add a file to this case", above the list.
+    const add = ui.container.querySelector("[data-docs-add]");
+    assert.ok(add.querySelector("[data-draft-document]") && add.querySelector("[data-open-vault]"), "Draft / Vault are not in the Add a file box");
+    assert.ok(add.compareDocumentPosition(docs) & Node.DOCUMENT_POSITION_FOLLOWING, "the Add a file box is not above the list");
+    assert.equal(docs.querySelector("[data-draft-document]"), null, "Draft shown twice");
+    assert.equal(ui.container.querySelector('[data-doc="D2"] [data-doc-type]').textContent, "PDF");
     const agr = ui.container.querySelector("[data-matter-agreements]");
     assert.ok(docs.compareDocumentPosition(agr) & Node.DOCUMENT_POSITION_FOLLOWING, "agreements are not after the files");
     await ui.unmount();
@@ -1354,9 +1399,10 @@ test("My matters reads every card as 'Stage N of 5', even with lawyer milestones
 
 test("colour roles: Open case and All my payments are the teal outline, the case number is teal (2026-11-25)", async () => {
     const ui = await mountTracking({});
-    const open = ui.container.querySelector('[data-matter="C2"] [data-open-matter]') || ui.container.querySelector("[data-open-matter]");
-    const styles = [...ui.container.querySelectorAll("[data-open-matter]")].map(b => b.getAttribute("style"));
-    assert.ok(styles.some(st => /#8AE7F2|rgb\(138, 231, 242\)/i.test(st)), "no Open case button has the chosen cyan gradient");
+    const open = ui.container.querySelector('[data-matter="C2"] [data-open-matter]');
+    // Waiting on the client = gold; Open case = the cyan gradient.
+    assert.doesNotMatch(ui.container.querySelector('[data-next-action="C2"]').getAttribute("style"), /#8AE7F2|rgb\(138, 231, 242\)|brand-solid/i);
+    assert.match(ui.container.querySelector('[data-next-action="C1"]').getAttribute("style"), /#8AE7F2|rgb\(138, 231, 242\)/i);
     assert.match(ui.container.querySelector("[data-open-all-payments]").getAttribute("style"), /--teal-ink/);
     assert.match(ui.container.querySelector("[data-matter-number]").getAttribute("style"), /--teal-ink/);
     assert.ok(open);
@@ -1393,5 +1439,335 @@ test("Open Vault wears the same cyan gradient as Open case (2026-11-25)", async 
     api.__respond("myDocumentsV2", { data: { items: [{ id: "D2", title: "Plaint", review_status: "approved", case_id: "C1", downloadable: true }] } });
     const ui = await mountTracking({ case: "C1", tab: "documents" });
     assert.match(ui.container.querySelector("[data-open-vault]").getAttribute("style"), /#8AE7F2|rgb\(138, 231, 242\)/i);
+    await ui.unmount();
+});
+
+/* ── My Cases board: filter tabs, search, Boxes/Table (2026-12-03) ───────── */
+test("My Cases: the Needs you tab lists only cases waiting on the client, with the count", async () => {
+    // Default fixtures: C2 has terms waiting, C1 does not.
+    const ui = await mountTracking({});
+    const tab = ui.container.querySelector('[data-case-filter="needs"]');
+    assert.match(tab.textContent, /Needs you\s*1/);
+    await click(tab);
+    assert.ok(ui.container.querySelector('[data-matter="C2"]'), "the waiting case is missing");
+    assert.equal(ui.container.querySelector('[data-matter="C1"]'), null, "a case with nothing waiting is under Needs you");
+    await ui.unmount();
+});
+
+const typeInInput = async (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+    await act(async () => { setter.call(el, value); el.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+};
+test("My Cases: search narrows the cases by title, and says so when nothing matches", async () => {
+    const ui = await mountTracking({});
+    const input = ui.container.querySelector("[data-case-search]");
+    await typeInInput(input, "rent");
+    assert.ok(ui.container.querySelector('[data-matter="C2"]'), "Rent dispute was filtered out");
+    assert.equal(ui.container.querySelector('[data-matter="C1"]'), null, "a case that does not match stayed");
+    await typeInInput(input, "zzzz");
+    assert.match(ui.container.querySelector("[data-cases-none]").textContent, /No case matches "zzzz"/);
+    await ui.unmount();
+});
+
+const heads = (ui) => [...ui.container.querySelectorAll("[data-cases-table] thead th")].map(th => th.textContent);
+test("My Cases: filters are their own labelled card, apart from the table; the whole table scrolls sideways together", async () => {
+    dom.window.localStorage.removeItem("aai-mycases-cols");
+    const ui = await mountTracking({});
+    const filters = ui.container.querySelector("[data-case-filters]");
+    const panel = ui.container.querySelector("[data-cases-panel]");
+    assert.ok(filters && panel);
+    assert.equal(panel.contains(filters) || filters.contains(panel), false, "filters and table share one card");
+    assert.ok(filters.querySelector("[data-case-search]") && filters.querySelector('[data-case-filter="drafts"]'));
+    assert.deepEqual([...filters.querySelectorAll("label")].map(l => l.firstChild.textContent.trim()), ["Search", "Case type", "Lawyer", "Sort by"]);
+    assert.ok(filters.contains(ui.container.querySelector("[data-cols-toggle]")), "Columns is not in the filter card, on the Show row");
+    // Nothing is pinned: the whole table scrolls sideways together, so no cell hides behind another.
+    assert.equal(ui.container.querySelector('[data-cases-scroll]').style.overflowX, "auto");
+    assert.ok(ui.container.querySelector('[data-cases-scroll] > table[data-cases-table]'));
+    assert.equal([...ui.container.querySelectorAll("[data-cases-table] th, [data-cases-table] td")].some(c => c.style.position === "sticky"), false, "a cell is pinned");
+    await ui.unmount();
+});
+
+test("My Cases: the Columns menu hides a column, is remembered, and Case/Actions always stay (2026-12-04)", async () => {
+    dom.window.localStorage.removeItem("aai-mycases-cols");
+    let ui = await mountTracking({});
+    assert.deepEqual(heads(ui), ["Case", "Lawyer", "Stage", "Next step", "Next action", "Actions"]);
+    assert.ok(ui.container.querySelector('[data-cases-table] tr[data-matter="C1"] [data-open-matter="C1"]'));
+    await click(ui.container.querySelector("[data-cols-toggle]"));
+    await click(ui.container.querySelector('[data-cols-menu] input[data-col="lawyer"]'));
+    assert.deepEqual(heads(ui), ["Case", "Stage", "Next step", "Next action", "Actions"]);
+    assert.equal(ui.container.querySelector('tr[data-matter="C1"] [data-matter-lawyer]'), null, "the hidden column's cells stayed");
+    await ui.unmount();
+    ui = await mountTracking({});
+    assert.deepEqual(heads(ui), ["Case", "Stage", "Next step", "Next action", "Actions"], "the column choice was not remembered");
+    await click(ui.container.querySelector("[data-cols-toggle]"));
+    await click(ui.container.querySelector('[data-cols="none"]'));
+    assert.deepEqual(heads(ui), ["Case", "Actions"]);
+    await click(ui.container.querySelector('[data-cols="all"]'));
+    assert.deepEqual(heads(ui), ["Case", "Lawyer", "Stage", "Next step", "Next action", "Actions"]);
+    dom.window.localStorage.removeItem("aai-mycases-cols");
+    await ui.unmount();
+});
+
+test("My Cases: a stage card filters the list to that stage, and clicking it again clears it (2026-12-04)", async () => {
+    api.__respond("listEngagements", { data: [{ id: "E9", case_id: "C2", status: "accepted", lawyer_name: "Test Lawyer", lawyer_id: "L1" }] });
+    const ui = await mountTracking({});
+    const card = ui.container.querySelector('[data-pipe-stage="2"]');
+    assert.equal(card.querySelector("[data-pipe-count]").textContent, "1", "Choosing a lawyer should count only C1");
+    await click(card);
+    assert.ok(ui.container.querySelector('[data-matter="C1"]'));
+    assert.equal(ui.container.querySelector('[data-matter="C2"]'), null, "a hired case is under Choosing a lawyer");
+    await click(ui.container.querySelector('[data-pipe-stage="2"]'));
+    assert.ok(ui.container.querySelector('[data-matter="C2"]'), "clicking the card again did not clear the filter");
+    await ui.unmount();
+});
+
+test("My Cases: message and meeting icons are faded and explained until there is a lawyer (2026-12-04)", async () => {
+    api.__respond("listEngagements", { data: [{ id: "E9", case_id: "C2", status: "accepted", lawyer_name: "Test Lawyer", lawyer_id: "L1" }] });
+    const ui = await mountTracking({});
+    const msg1 = ui.container.querySelector('[data-case-message="C1"]');
+    assert.equal(msg1.getAttribute("aria-disabled"), "true");
+    assert.equal(msg1.getAttribute("title"), "No lawyer yet to message");
+    // No lawyer and no request: the next action is the mint Find a lawyer link.
+    const find = ui.container.querySelector('[data-next-action="C1"]');
+    assert.equal(find.textContent, "Find a lawyer");
+    assert.equal(find.getAttribute("href"), "/lawyers");
+    assert.match(find.getAttribute("style"), /brand-solid/);
+    await click(msg1);
+    assert.ok(ui.container.querySelector("[data-my-matters]"), "a faded icon still did something");
+    const book2 = ui.container.querySelector('[data-case-book="C2"]');
+    assert.equal(book2.tagName, "A");
+    assert.match(book2.getAttribute("href"), /book/);
+    assert.equal(ui.container.querySelector('[data-case-message="C2"]').getAttribute("aria-disabled"), null);
+    await ui.unmount();
+});
+
+test("My Cases: 10 rows a page, with Next page, and the type filter narrows the list (2026-12-04)", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...caseRow(`K${i}`, `Case number ${i}`), case_type: i === 11 ? "family" : "civil" }));
+    api.__respond("listCases", { data: { items: many } });
+    const ui = await mountTracking({});
+    assert.equal(ui.container.querySelectorAll("[data-cases-table] tbody tr").length, 10);
+    assert.match(ui.container.querySelector("[data-cases-footer]").textContent, /Showing 10 of 12.*Page 1 of 2/);
+    await click(ui.container.querySelector('[aria-label="Next page"]'));
+    assert.equal(ui.container.querySelectorAll("[data-cases-table] tbody tr").length, 2);
+    const sel = ui.container.querySelector("[data-case-type]");
+    await act(async () => { sel.value = "family"; sel.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+    const rows = [...ui.container.querySelectorAll("[data-cases-table] tbody tr")];
+    assert.deepEqual(rows.map(r => r.getAttribute("data-matter")), ["K11"]);
+    await ui.unmount();
+});
+
+test("My Cases: the Needs you strip's button opens what it names (a fee opens Payments)", async () => {
+    api.__respond("listPayments", { data: [{ id: "P1", case_id: "C1", status: "created", amount: 5000, purpose: "peshi_fee" }] });
+    const ui = await mountTracking({});
+    const btn = ui.container.querySelector('[data-needs-open="C1"]');
+    assert.match(btn.textContent, /Pay now/);
+    await click(btn);
+    assert.match(dom.window.location.search, /case=C1.*tab=payments/, "the fee strip did not open the case's payments");
+    await ui.unmount();
+});
+
+/* ── My Cases: Edit and Delete in the Actions column (2026-12-04) ─────────── */
+const noLawyerC1 = () => api.__respond("listEngagements", { data: [{ id: "E2", case_id: "C2", status: "accepted", lawyer_name: "Test Lawyer", lawyer_id: "L1" }] });
+const setVal = async (el, v) => {
+    const proto = el.tagName === "SELECT" ? dom.window.HTMLSelectElement.prototype : dom.window.HTMLInputElement.prototype;
+    await act(async () => { Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+        el.dispatchEvent(new dom.window.Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
+};
+
+test("My Cases: Delete asks first, then deletes the bare case and reads the list again", async () => {
+    noLawyerC1();
+    api.__respond("deleteCase", { data: { deleted: true, id: "C1" } });
+    const ui = await mountTracking({});
+    const reads = api.__calls("listCases").length;
+    await click(ui.container.querySelector('[data-case-delete="C1"]'));
+    const dlg = ui.container.querySelector("[data-case-dialog]");
+    assert.ok(dlg, "no confirmation before deleting");
+    assert.match(dlg.textContent, /can't be undone/);
+    assert.equal(api.__calls("deleteCase").length, 0, "deleted before the client confirmed");
+    await click(dlg.querySelector("[data-delete-confirm]"));
+    assert.deepEqual(api.__calls("deleteCase").map(c => c.args[0]), ["C1"]);
+    assert.ok(api.__calls("listCases").length > reads, "the list was not read again");
+    assert.equal(ui.container.querySelector("[data-case-dialog]"), null);
+    await ui.unmount();
+});
+
+test("My Cases: Delete is faded with the reason when a lawyer is on the case, and the server's refusal is shown", async () => {
+    noLawyerC1();
+    api.__respond("deleteCase", { data: null, error: { message: "This case has meetings linked to it, so it can't be deleted." }, status: 409 });
+    const ui = await mountTracking({});
+    const d2 = ui.container.querySelector('[data-case-delete="C2"]');
+    assert.equal(d2.getAttribute("aria-disabled"), "true");
+    assert.match(d2.getAttribute("title"), /lawyer is working/);
+    await click(d2);
+    assert.equal(ui.container.querySelector("[data-case-dialog]"), null, "a faded Delete opened the dialog");
+    await click(ui.container.querySelector('[data-case-delete="C1"]'));
+    await click(ui.container.querySelector("[data-delete-confirm]"));
+    assert.match(ui.container.querySelector("[data-delete-error]").textContent, /meetings linked/);
+    await ui.unmount();
+});
+
+test("My Cases: a draft can be deleted from its row too", async () => {
+    api.__respond("listCases", { data: { items: [caseRow("C1", "Newest matter"), { ...caseRow("D1", "Share in father's house"), status: "draft" }] } });
+    api.__respond("deleteCase", { data: { deleted: true, id: "D1" } });
+    const ui = await mountTracking({});
+    await click(ui.container.querySelector('[data-draft-matter="D1"] [data-case-delete="D1"]'));
+    assert.match(ui.container.querySelector("[data-case-dialog]").textContent, /Delete this draft\?/);
+    await click(ui.container.querySelector("[data-delete-confirm]"));
+    assert.deepEqual(api.__calls("deleteCase").map(c => c.args[0]), ["D1"]);
+    await ui.unmount();
+});
+
+test("My Cases: Edit renames the case and changes its type when no lawyer is on it", async () => {
+    noLawyerC1();
+    api.__respond("updateCase", { data: { _id: "C1" } });
+    const ui = await mountTracking({});
+    await click(ui.container.querySelector('[data-case-edit="C1"]'));
+    const dlg = ui.container.querySelector("[data-case-dialog]");
+    assert.equal(dlg.querySelector("[data-edit-title]").value, "Newest matter");
+    await setVal(dlg.querySelector("[data-edit-title]"), "  Loan to my partner  ");
+    await setVal(dlg.querySelector("[data-edit-type]"), "family");
+    await click(dlg.querySelector("[data-edit-save]"));
+    const calls = api.__calls("updateCase");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].args[0], "C1");
+    assert.deepEqual(calls[0].args[1], { title: "Loan to my partner", case_type: "family" });
+    assert.equal(ui.container.querySelector("[data-case-dialog]"), null);
+    await ui.unmount();
+});
+
+test("My Cases: with a lawyer on the case, Edit keeps the type locked and sends only the name", async () => {
+    noLawyerC1();
+    api.__respond("updateCase", { data: { _id: "C2" } });
+    const ui = await mountTracking({});
+    await click(ui.container.querySelector('[data-case-edit="C2"]'));
+    const dlg = ui.container.querySelector("[data-case-dialog]");
+    assert.ok(dlg.querySelector("[data-edit-type]").disabled, "the type is editable with a lawyer on the case");
+    await setVal(dlg.querySelector("[data-edit-title]"), "");
+    await click(dlg.querySelector("[data-edit-save]"));
+    assert.match(ui.container.querySelector("[data-edit-error]").textContent, /Give the case a name/);
+    assert.equal(api.__calls("updateCase").length, 0, "an empty name was sent");
+    await setVal(dlg.querySelector("[data-edit-title]"), "Rent arrears");
+    await click(dlg.querySelector("[data-edit-save]"));
+    assert.deepEqual(api.__calls("updateCase")[0].args[1], { title: "Rent arrears" });
+    await ui.unmount();
+});
+
+/* ── Case pages, cases flow v2 (2026-12-04) ──────────────────────────────── */
+const hired = () => api.__respond("listEngagements", { data: [
+    { id: "E1", case_id: "C1", status: "accepted", lawyer_name: "Test Lawyer", lawyer_id: "L1", accepted_at: "2026-11-25T09:00:00Z", fee_amount: 40000, fee_type: "fixed" }] });
+
+test("case header: on every tab it shows the stage track, the lawyer, and Message / Book a meeting", async () => {
+    hired();
+    for (const tab of ["summary", "timeline", "documents", "messages", "payments"]) {
+        const ui = await mountTracking({ case: "C1", tab });
+        const bar = ui.container.querySelector("[data-case-bar]");
+        assert.equal(bar.querySelectorAll("[data-hero-stages] [data-stage]").length, 5, `no stage track on ${tab}`);
+        assert.match(bar.textContent, /with Test Lawyer since/);
+        assert.ok(bar.querySelector("[data-header-message]"), `no Message on ${tab}`);
+        assert.match(bar.querySelector("[data-header-book]").getAttribute("href"), /book/);
+        await ui.unmount();
+    }
+    const ui = await mountTracking({ case: "C1", tab: "summary" });
+    await click(ui.container.querySelector("[data-header-message]"));
+    assert.equal(ui.container.querySelector('[data-case-tab="communication"]').getAttribute("aria-current"), "page", "Message did not open Messages");
+    await ui.unmount();
+});
+
+test("case header: with no lawyer and no request it offers Find a lawyer instead of Message", async () => {
+    api.__respond("listEngagements", { data: [] });
+    const ui = await mountTracking({ case: "C1" });
+    const bar = ui.container.querySelector("[data-case-bar]");
+    assert.equal(bar.querySelector("[data-header-message]"), null);
+    assert.equal(bar.querySelector("[data-header-find]").getAttribute("href"), "/lawyers");
+    await ui.unmount();
+});
+
+test("overview: the rail (Your lawyer, to-do, case facts) is only on Overview, and the four cards open their tabs", async () => {
+    hired();
+    let ui = await mountTracking({ case: "C1" });
+    assert.ok(ui.container.querySelector("[data-hero-person]") && ui.container.querySelector("[data-case-todos]") && ui.container.querySelector("[data-case-details]"));
+    const cards = [...ui.container.querySelectorAll("[data-case-quick] [data-quick]")].map(b => b.getAttribute("data-quick"));
+    assert.deepEqual(cards, ["meeting", "documents", "messages", "fee"]);
+    await click(ui.container.querySelector('[data-quick="documents"]'));
+    assert.equal(ui.container.querySelector('[data-case-tab="documents"]').getAttribute("aria-current"), "page");
+    assert.equal(ui.container.querySelector("[data-hero-person]"), null, "the lawyer rail followed to Documents");
+    assert.equal(ui.container.querySelector("[data-case-todos]"), null, "the to-do followed to Documents");
+    await ui.unmount();
+    ui = await mountTracking({ case: "C1" });
+    await click(ui.container.querySelector('[data-quick="fee"]'));
+    assert.equal(ui.container.querySelector('[data-case-tab="payments"]').getAttribute("aria-current"), "page");
+    await ui.unmount();
+});
+
+test("timeline: filter chips narrow by kind, and the Next hearing card names the real date and court", async () => {
+    const { pktToday } = await import("../src/lib/bookingTime.js");
+    const d = new Date(`${pktToday()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 5);
+    api.__respond("getCaseTimeline", { data: { milestones: [{ title: "Notice sent", date: "2026-11-01T10:00:00Z", completed: true }],
+        hearing_dates: [{ _id: "h1", date: d.toISOString(), time: "10:00", court: "Civil Court, Lahore", outcome: null }] } });
+    const ui = await mountTracking({ case: "C1", tab: "timeline" });
+    const kinds = () => [...ui.container.querySelectorAll("[data-tl-event]")].map(e => e.getAttribute("data-tl-event")).sort();
+    assert.deepEqual(kinds(), ["hearing", "milestone"]);
+    await click(ui.container.querySelector('[data-tl-filter="hearings"]'));
+    assert.deepEqual(kinds(), ["hearing"]);
+    await click(ui.container.querySelector('[data-tl-filter="milestones"]'));
+    assert.deepEqual(kinds(), ["milestone"]);
+    const next = ui.container.querySelector("[data-tl-next-hearing]");
+    assert.match(next.textContent, /Civil Court, Lahore/);
+    assert.match(next.textContent, /10:00/);
+    assert.match(ui.container.querySelector("[data-tl-progress]").textContent, /Milestones done\s*1 of 1/);
+    await ui.unmount();
+});
+
+test("messages: date separators, bubbles by sender, and a quick reply fills the box (not sent)", async () => {
+    hired();
+    api.__respond("getCase", { data: { ...caseRow("C1", "Newest matter"), lawyer_id: "L1" } });
+    api.__respond("listCases", { data: { items: [{ ...caseRow("C1", "Newest matter"), lawyer_id: "L1" }, caseRow("C2", "Rent dispute")] } });
+    api.__respond("listMessages", { data: [
+        { _id: "m1", sender_role: "lawyer", sender_name: "Test Lawyer", text: "I filed the suit.", created_at: "2026-11-25T10:00:00Z" },
+        { _id: "m2", sender_role: "client", text: "JazakAllah", created_at: "2026-11-25T11:00:00Z" },
+        { _id: "m3", sender_role: "lawyer", sender_name: "Test Lawyer", text: "Upload the fard.", created_at: "2026-11-26T05:00:00Z" },
+    ] });
+    const ui = await mountTracking({ case: "C1", tab: "messages" });
+    const chat = ui.container.querySelector("[data-case-chat]");
+    assert.deepEqual([...chat.querySelectorAll("[data-chat-msg]")].map(m => m.getAttribute("data-chat-msg")), ["lawyer", "client", "lawyer"]);
+    assert.match(chat.textContent, /25 Nov 2026[\s\S]*JazakAllah[\s\S]*26 Nov 2026/);
+    const sends = api.__calls("sendMessage").length;
+    await click(chat.querySelector("[data-quick-reply]"));
+    assert.equal(chat.querySelector('input[placeholder^="Ask your lawyer"]').value, "Thank you");
+    assert.equal(api.__calls("sendMessage").length, sends, "a quick reply sent without the client pressing Send");
+    await ui.unmount();
+});
+
+test("payments tab of a case explains how paying works; All my payments does not", async () => {
+    const ui = await mountTracking({ case: "C1", tab: "payments" });
+    assert.match(ui.container.querySelector("[data-how-paying]").textContent, /Request[\s\S]*Pay[\s\S]*Receipt/);
+    await ui.unmount();
+});
+
+/* ── Case summary PDF (Module 2, 2026-12-05) ─────────────────────────────── */
+test("case header: Summary PDF downloads this case's summary, and a refusal is shown", async () => {
+    hired();
+    api.__respond("listCases", { data: { items: [{ ...caseRow("C1", "Newest matter"), case_number: "ATT-1" }, caseRow("C2", "Rent dispute")] } });
+    api.__respond("downloadCaseSummaryPdf", { ok: true });
+    const ui = await mountTracking({ case: "C1", tab: "summary" });
+    const btn = ui.container.querySelector("[data-case-bar] [data-header-summary-pdf]");
+    assert.ok(btn, "no Summary PDF button");
+    assert.notEqual(getComputedStyle(btn).backgroundColor, "transparent");
+    await click(btn);
+    const call = api.__calls("downloadCaseSummaryPdf").at(-1);
+    assert.equal(call.args[0], "C1", "the case id, not its number");
+    assert.equal(call.args[1], "case-summary-ATT-1.pdf");
+    assert.equal(ui.container.querySelector("[data-summary-pdf-error]"), null);
+
+    api.__respond("downloadCaseSummaryPdf", { error: "This case has no summary yet." });
+    await click(ui.container.querySelector("[data-header-summary-pdf]"));
+    assert.match(ui.container.querySelector("[data-summary-pdf-error]").textContent, /no summary yet/);
+    await ui.unmount();
+});
+
+test("case header: Summary PDF is offered even before a lawyer is hired", async () => {
+    api.__respond("listEngagements", { data: [] });
+    const ui = await mountTracking({ case: "C1" });
+    assert.ok(ui.container.querySelector("[data-case-bar] [data-header-summary-pdf]"));
     await ui.unmount();
 });

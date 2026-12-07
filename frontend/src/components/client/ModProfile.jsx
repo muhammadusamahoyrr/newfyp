@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext.jsx";
 import { CaseCtx } from "@/components/shared/CaseContext.jsx";
 import SessionsPanel from "@/components/shared/SessionsPanel.jsx";
 import { updateMe, changePassword, closeAccount, myDocumentsV2 } from "@/lib/api.js";
+import NotificationSettings from "@/components/shared/NotificationSettings.jsx";
 import { useLang } from "@/lib/i18n.jsx";
 import { ThemedInput, ConfirmDialog } from "@/components/shared/shared.jsx";
 import { DOCS_FONT } from "./documents/ui.jsx";
@@ -33,9 +34,9 @@ const PROFILE_CSS = `[data-profile-c]{display:flex;flex-direction:column;gap:18p
 [data-profile-c] .pc-ring{width:58px;height:58px;flex:none;border-radius:50%;display:grid;place-items:center}
 [data-profile-c] .pc-ring span{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--surface-2);font-weight:800;font-size:14px;color:var(--ink)}
 [data-profile-c] .pc-tabs{display:flex;gap:6px;padding:5px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);flex:none}
-[data-profile-c] .pc-tab{height:40px;padding:0 18px;border-radius:999px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .2s,color .2s}
+[data-profile-c] .pc-tab{height:40px;padding:0 18px;border-radius:999px;border:0;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .2s,color .2s}
 [data-profile-c] .pc-tab:hover{color:var(--ink);background:var(--hover-tint)}
-[data-profile-c] .pc-tab[aria-selected="true"]{background:var(--chip-on-bg,#F3F2F4);color:var(--chip-on-ink,#2A282C)}
+[data-profile-c] .pc-tab[aria-selected="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A);font-weight:700}
 [data-profile-c] .pc-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
 [data-profile-c] .pc-sec-head{padding:18px 22px 14px;border-bottom:1px solid var(--line)}
 [data-profile-c] .pc-sec-head p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
@@ -121,6 +122,15 @@ const PROVINCES = [
     ["balochistan", "Balochistan"], ["federal", "Islamabad (Federal)"],
 ];
 const provinceName = (v) => (PROVINCES.find(p => p[0] === v) || [null, ""])[1];
+// Module 1 (2026-12-05): date of birth and gender, private to the user.
+const GENDERS = [["female", "Female"], ["male", "Male"], ["other", "Other"], ["prefer_not_to_say", "Prefer not to say"]];
+const genderName = (v) => (GENDERS.find(g => g[0] === v) || [null, ""])[1];
+const dobText = (v) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return "";
+    const [y, m, d] = v.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+};
+const todayIso = () => new Date().toISOString().slice(0, 10);
 
 const Svg = ({ d, s = 16, w = 2 }) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
@@ -129,6 +139,7 @@ const I = {
     user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
     mail: "M4 6h16v12H4zM4 7l8 6 8-6",
     phone: "M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.7 2.8-1.8 2.4a16 16 0 0 0 6 6l2.4-1.8 2.8.7a2 2 0 0 1 1.7 2z",
+    cal: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     pin: "M12 21s6.5-5.6 6.5-11a6.5 6.5 0 1 0-13 0c0 5.4 6.5 11 6.5 11zM12 12.3a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z",
     lang: "M4 5h7M8 3v2M5 9c1.5 3 4 5 6 6M11 5c-1 4-3 7-6 9M13 21l4-10 4 10M14.5 17h5",
     pen: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
@@ -253,6 +264,8 @@ const ModProfile = () => {
         { key: "email", k: "Email", v: user?.email || "", icon: I.mail, c: "#6addeb", empty: "Not added", why: "Used to sign in · change it in Security" },
         { key: "phone", k: "Phone", v: user?.phone || "", icon: I.phone, c: "var(--gold)", type: "tel", empty: "Not added", why: "So your lawyer can call you" },
         { key: "province", k: "Province", v: provinceName(user?.province), icon: I.pin, c: "#5ad69a", empty: "Not chosen", why: "Sets the laws and lawyers we suggest" },
+        { key: "date_of_birth", k: "Date of birth", v: dobText(user?.date_of_birth), icon: I.cal, c: "#b9a6f2", empty: "Not added", why: "Only you can see this" },
+        { key: "gender", k: "Gender", v: genderName(user?.gender), icon: I.user, c: "#f2a6c8", empty: "Not chosen", why: "Only you can see this" },
     ];
 
     return (
@@ -281,12 +294,19 @@ const ModProfile = () => {
                     </div>
                 </div>
                 <div className="pc-tabs" role="tablist" aria-label="Profile sections">
-                    {[["personal", "Personal"], ["security", "Security"]].map(([id, label]) => (
+                    {[["personal", "Personal"], ["notifications", "Notifications"], ["security", "Security"]].map(([id, label]) => (
                         <button key={id} type="button" role="tab" className="pc-tab" aria-selected={tab === id}
                             onClick={() => { setTab(id); setEditing(null); setPwdMode(false); }}>{label}</button>
                     ))}
                 </div>
             </section>
+
+            {tab === "notifications" && (
+                <div data-profile-notifications style={{ marginTop: 16 }}>
+                    <NotificationSettings cases={cases}
+                        classes={{ card: "pc-card", input: "pc-input", btn: "pc-btn nt", btnGo: "pc-btn go", btnQuiet: "pc-btn nt" }} />
+                </div>
+            )}
 
             {tab === "personal" && (
                 <div className="pc-grid">
@@ -302,7 +322,19 @@ const ModProfile = () => {
                                     <span className="pc-k">{r.k}</span>
                                     {editing === r.key ? (
                                         <span className="pc-val">
-                                            {r.key === "province" ? (
+                                            {r.key === "gender" ? (
+                                                <select className="pc-input" data-gender-select aria-label="Gender" value={draft || ""} autoFocus
+                                                    onChange={e => setDraft(e.target.value)}
+                                                    onKeyDown={e => { if (e.key === "Escape") setEditing(null); }}>
+                                                    <option value="" disabled>Choose</option>
+                                                    {GENDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                                                </select>
+                                            ) : r.key === "date_of_birth" ? (
+                                                <input className="pc-input" type="date" data-dob-input aria-label="Date of birth" value={draft || ""} autoFocus
+                                                    min="1900-01-01" max={todayIso()}
+                                                    onChange={e => setDraft(e.target.value)}
+                                                    onKeyDown={e => { if (e.key === "Enter" && draft) saveField(r.key, draft); if (e.key === "Escape") setEditing(null); }} />
+                                            ) : r.key === "province" ? (
                                                 <select className="pc-input" data-province-select aria-label="Province" value={draft || ""} autoFocus
                                                     onChange={e => setDraft(e.target.value)}
                                                     onKeyDown={e => { if (e.key === "Escape") setEditing(null); }}>
@@ -324,7 +356,7 @@ const ModProfile = () => {
                                     )}
                                     <span className="pc-act">
                                         {editing === r.key ? (<>
-                                            <button type="button" className="pc-btn go" disabled={saving || (r.key === "province" && !draft)} onClick={() => saveField(r.key, draft)}>{saving ? "Saving…" : "Save"}</button>
+                                            <button type="button" className="pc-btn go" disabled={saving || (["province", "gender", "date_of_birth"].includes(r.key) && !draft)} onClick={() => saveField(r.key, draft)}>{saving ? "Saving…" : "Save"}</button>
                                             <button type="button" className="pc-btn nt" onClick={() => setEditing(null)}>Cancel</button>
                                         </>) : r.key === "email" ? (
                                             <button type="button" className="pc-btn" style={{ "--a": "#6addeb" }} onClick={() => setTab("security")}>Manage</button>

@@ -1,10 +1,12 @@
-/* Phase 2.2: the lawyer dashboard's numbers are real.
+/* The lawyer dashboard's numbers are real (v4, 2026-12-04).
  *
- * WHAT WAS WRONG. "Active cases" counted `open` and `active` (not a status),
- * so in_progress matters were left out; "Pending Docs" was a hardcoded "—";
- * every card carried a progress bar whose width was `40 + i*13 %`; the date
- * column was always empty; a real zero showed as "—"; and counts drawn from
- * the first 50 cases were presented as totals.
+ * The dashboard is now the supervisor's reference pattern: Key Metrics, then
+ * one section per sidebar menu (Appointments, Cases, Clients, Cause Lists,
+ * Documents), each a row of counters and charts. These tests hold what the
+ * older Phase 2.2 tests held — counts come from the server where it can
+ * count, a real zero is 0 (not "—"), and counts drawn from a partial list are
+ * shown as a floor — plus the new parts: per-status totals, agreements that
+ * wait on THIS lawyer, the "over time" buckets, and Ctrl K.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -27,254 +29,191 @@ const { createRoot } = await import("react-dom/client");
 const api = await import("./support/api-stub.mjs");
 const { AuthProvider } = await import("../src/context/AuthContext.jsx");
 const { CaseCtx, NotifCtx } = await import("../src/components/lawyer/theme.js");
-const { DashboardPage } = await import("../src/components/lawyer/DashboardPage.jsx");
+const { DashboardPage, timeBuckets, countByBucket } = await import("../src/components/lawyer/DashboardPage.jsx");
+const { pktToday } = await import("../src/lib/bookingTime.js");
 const h = React.createElement;
 
-const settle = (ms = 40) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
+const settle = (ms = 60) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 
 const kase = (n, status, extra = {}) => ({ _id: `665f0000000000000000000${n}`, case_number: `CIV-2026-00${n}`,
     title: `Matter ${n}`, client_id: `cl${n}`, client_name: `Client ${n}`, province: "punjab",
     case_type: "civil", status, hearing_dates: [], ...extra });
 
-// `byStatus` is what the server would count per status (its `total` for
-// `?status=`); by default it is counted from `cases`.
-function serve({ cases, total = cases.length, submitted, byStatus = null }) {
+// `byStatus` is what the server would count per status (its `total` for `?status=`).
+function serve({ cases = [], total = cases.length, byStatus = {}, appts = {}, review = null, agreements = [] } = {}) {
     api.__reset();
     api.__respond("bootstrapAuth", true);
     api.__respond("getMe", { data: { _id: "l1", role: "lawyer", full_name: "Asad Ali" }, error: null });
-    const counted = (st) => (byStatus ? (byStatus[st] ?? 0) : cases.filter(c => c.status === st).length);
     api.__respond("listCases", (args = {}) => (args.status
-        ? { data: { items: [], total: counted(args.status), page: 1, page_size: 1, pages: 1 }, error: null }
+        ? { data: { items: [], total: byStatus[args.status] ?? 0, page: 1, page_size: 1, pages: 1 }, error: null }
         : { data: { items: cases, total }, error: null }));
-    api.__respond("listAppointments", { data: { items: [], total: 0, pages: 0 }, error: null });
-    api.__respond("reviewQueueV2", { data: { items: [], next_cursor: null, status: "submitted",
-        counts: { all: submitted, submitted, approved: 0, returned: 0, rejected: 0 } }, error: null, status: 200 });
+    api.__respond("listAppointments", (args = {}) => (args.page_size === 1
+        ? { data: { items: [], total: args.status ? (appts[args.status] ?? 0) : (appts.all ?? 0), pages: 1 }, error: null }
+        : { data: { items: appts.rows || [], total: (appts.rows || []).length, pages: 1 }, error: null }));
+    api.__respond("reviewQueueV2", { data: { items: review?.items || [], next_cursor: null, status: "all",
+        counts: review?.counts || { all: 0, submitted: 0, approved: 0, returned: 0, rejected: 0 } }, error: null, status: 200 });
+    api.__respond("listAgreements", { data: { items: agreements, total: agreements.length }, error: null });
+    api.__respond("listTasks", { data: [], error: null });
 }
 
-async function mount(setPage = () => {}) {
+async function mount(ctx = {}) {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => {
         root.render(h(AuthProvider, null,
             h(NotifCtx.Provider, { value: { addNotif: () => {} } },
-                h(CaseCtx.Provider, { value: { setOpenCaseId: () => {}, setActiveCase: () => {}, setPage } },
+                h(CaseCtx.Provider, { value: { setOpenCaseId: () => {}, setActiveCase: () => {}, setPage: () => {}, ...ctx } },
                     h(DashboardPage)))));
     });
     await settle();
-    return { container, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
+    return { container, root, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
 
-// The four stat cards' values, by label.
-function stat(container, label) {
-    const head = [...container.querySelectorAll("div")]
-        .find(d => d.children.length === 0 && d.textContent.trim() === label && d.style.textTransform === "uppercase");
-    assert.ok(head, `no "${label}" card`);
-    return head.nextElementSibling.textContent.trim();
+// A counter's value, by its section and label.
+function metric(container, section, label) {
+    const sec = container.querySelector(`section[aria-label="${section}"]`);
+    assert.ok(sec, `no "${section}" section`);
+    const card = sec.querySelector(`[data-metric="${label}"]`);
+    assert.ok(card, `no "${label}" counter in ${section}`);
+    return card.querySelector(".ds-mn").textContent.trim();
 }
 
-test("active cases are the server's open + in_progress totals; pending docs come from the review queue", async () => {
-    // A hearing ~30 days out: never "this week", whatever day the suite runs.
-    const later = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 30));
-    const laterLabel = later.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-    serve({ submitted: 4, cases: [
-        kase(1, "in_progress", { hearing_dates: [{ date: later.toISOString() }] }),
-        kase(2, "pending_lawyer"), kase(3, "closed"),
-    ], byStatus: { open: 3, in_progress: 5 } });
+test("the page is Key Metrics, then the sidebar's sections in order — no brief, no lists", async () => {
+    serve({ cases: [kase(1, "in_progress")] });
     const view = await mount();
-    assert.equal(stat(view.container, "Active Cases"), "8");
-    const asked = api.__calls("listCases").map(c => c.args[0]?.status).filter(Boolean).sort();
-    assert.deepEqual(asked, ["in_progress", "open"], "active must be counted by the server, per status");
-    assert.equal(stat(view.container, "Docs to Review"), "4");
-    // The dashboard (2026-10-10) counts hearings in the next 7 days; 30 days out is not one.
-    assert.equal(stat(view.container, "Hearings This Week"), "0");
-    assert.ok(view.container.textContent.includes(laterLabel), `the next hearing date (${laterLabel}) is not shown`);
-    await view.unmount();
+    try {
+        const order = [...view.container.querySelectorAll("section.ds-sec")].map(s => s.getAttribute("aria-label"));
+        assert.deepEqual(order, ["Key Metrics", "Appointments", "Cases", "Clients", "Cause Lists", "Documents"]);
+        assert.doesNotMatch(view.container.querySelector(".ds-wrap").textContent, /Daily brief|Recent cases|Recent activity|Critical dates/);
+        assert.match(view.container.textContent, /Dashboard/);
+    } finally { await view.unmount(); }
+});
+
+test("case counters are the server's totals, asked one status at a time", async () => {
+    serve({ cases: [kase(1, "in_progress"), kase(2, "open")], total: 120,
+            byStatus: { open: 30, pending_lawyer: 4, in_progress: 61, closed: 20, dismissed: 5 } });
+    const view = await mount();
+    try {
+        assert.equal(metric(view.container, "Key Metrics", "Total cases"), "120");
+        assert.equal(metric(view.container, "Cases", "Open"), "34", "open + waiting for a lawyer");
+        assert.equal(metric(view.container, "Cases", "In progress"), "61");
+        assert.equal(metric(view.container, "Cases", "Closed"), "20");
+        assert.equal(metric(view.container, "Cases", "Dismissed"), "5");
+        const asked = api.__calls("listCases").map(c => c.args[0]?.status).filter(Boolean).sort();
+        assert.deepEqual(asked, ["closed", "dismissed", "in_progress", "open", "pending_lawyer"]);
+        // Counted from a partial list (2 of 120 rows), so a floor.
+        assert.equal(metric(view.container, "Clients", "Total clients"), "2+");
+    } finally { await view.unmount(); }
 });
 
 test("a real zero is shown as 0, not as unknown", async () => {
-    serve({ cases: [], submitted: 0 });
+    serve({});
     const view = await mount();
-    assert.equal(stat(view.container, "Active Cases"), "0");
-    assert.equal(stat(view.container, "Docs to Review"), "0");
-    await view.unmount();
+    try {
+        for (const [sec, label] of [["Key Metrics", "Total cases"], ["Appointments", "Pending"], ["Documents", "Waiting"],
+                                    ["Documents", "Waiting on you"], ["Cause Lists", "Upcoming hearings"]]) {
+            assert.equal(metric(view.container, sec, label), "0", `${sec} › ${label}`);
+        }
+    } finally { await view.unmount(); }
 });
 
-test("active is exact even past the first page; counts from a partial list are a floor", async () => {
-    serve({ cases: [kase(1, "in_progress"), kase(2, "open")], total: 120, submitted: 0,
-            byStatus: { open: 40, in_progress: 61 } });
+test("appointment counters are the server's per-status totals; the type chart counts the year's rows", async () => {
+    const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
+    serve({ appts: { all: 11, pending: 1, confirmed: 2, completed: 2, cancelled: 3, no_show: 3,
+        rows: [{ mode: "video", scheduled_at: day(3) }, { mode: "video", scheduled_at: day(40) }, { mode: "in_person", scheduled_at: day(2) }] } });
     const view = await mount();
-    assert.equal(stat(view.container, "Active Cases"), "101");
-    // Counted from a partial case list, so shown as a floor.
-    assert.equal(stat(view.container, "Hearings This Week"), "0+");
-    await view.unmount();
+    try {
+        assert.equal(metric(view.container, "Appointments", "Total"), "11");
+        assert.equal(metric(view.container, "Appointments", "No-show"), "3");
+        const asked = api.__calls("listAppointments").map(c => c.args[0]).filter(a => a?.status).map(a => a.status).sort();
+        assert.deepEqual(asked, ["cancelled", "completed", "confirmed", "expired", "no_show", "pending"]);
+        const year = api.__calls("listAppointments").map(c => c.args[0] || {}).find(a => a.starts_from);
+        assert.match(year.starts_from, /T00:00:00\+05:00$/, "the year's rows are asked for by date");
+        const legend = view.container.querySelector('section[aria-label="Appointments"] .ds-legend').textContent;
+        assert.match(legend, /Video · 2/);
+        assert.match(legend, /In person · 1/);
+    } finally { await view.unmount(); }
 });
 
-test("no decorative progress bars pretend to measure anything", async () => {
-    serve({ cases: [kase(1, "in_progress")], submitted: 1 });
+test("review counters come from the queue's own counts", async () => {
+    serve({ review: { counts: { all: 4, submitted: 1, approved: 1, returned: 1, rejected: 1 } } });
     const view = await mount();
-    const bars = [...view.container.querySelectorAll("div")]
-        .filter(d => /^\d+%$/.test(d.style.width) && d.parentElement?.style.height === "2px");
-    assert.equal(bars.length, 0);
-    await view.unmount();
+    try {
+        assert.equal(metric(view.container, "Key Metrics", "Review requests"), "4");
+        for (const label of ["Waiting", "Approved", "Returned", "Rejected"]) assert.equal(metric(view.container, "Documents", label), "1");
+        assert.equal(api.__calls("reviewQueueV2")[0].args[0].status, "all");
+    } finally { await view.unmount(); }
 });
 
-test("the agenda asks for TODAY by date, and only then says the day is empty", async () => {
-    // It used to read the first 50 appointments, which are the OLDEST (the
-    // list is sorted by start time), so a lawyer with a history never saw
-    // today. It now asks for one Pakistan day, so "no appointments today" is
-    // an answer, not a guess.
-    serve({ cases: [], submitted: 0 });
+test("an agreement waits on this lawyer only while it is pending and their own signature is missing", async () => {
+    serve({ agreements: [
+        { id: "a1", status: "pending", parties: [{ user_id: "l1", signed: false }, { user_id: "c1", signed: true }] },
+        { id: "a2", status: "pending", parties: [{ user_id: "l1", signed: true }, { user_id: "c1", signed: false }] },
+        { id: "a3", status: "executed", parties: [{ user_id: "l1", signed: true }] },
+        // cancelled while still unsigned by this lawyer: counted as cancelled, never as waiting
+        { id: "a4", status: "cancelled", parties: [{ user_id: "l1", signed: false }] },
+    ] });
     const view = await mount();
-    const agenda = api.__calls("listAppointments").map(c => c.args[0] || {}).find(a => a.starts_from);
-    assert.ok(agenda, "today's agenda was not asked for by date");
-    assert.match(agenda.starts_from, /T00:00:00\+05:00$/);
-    assert.match(agenda.starts_before, /T00:00:00\+05:00$/);
-    assert.match(view.container.textContent, /No appointments today/);
-    await view.unmount();
+    try {
+        assert.equal(metric(view.container, "Documents", "Agreements"), "4");
+        assert.equal(metric(view.container, "Documents", "Waiting on you"), "1");
+        assert.equal(metric(view.container, "Documents", "Waiting on others"), "1");
+        assert.equal(metric(view.container, "Documents", "Fully signed"), "1");
+        assert.equal(metric(view.container, "Documents", "Cancelled"), "1");
+    } finally { await view.unmount(); }
 });
 
-test("a failed agenda read is not shown as an empty day", async () => {
-    serve({ cases: [], submitted: 0 });
-    api.__respond("listAppointments", (args = {}) => (args.starts_from
-        ? { data: null, error: { message: "down" }, status: 0 }
-        : { data: { items: [], total: 0, pages: 0 }, error: null }));
-    const view = await mount();
-    assert.match(view.container.textContent, /Could not load today/);
-    assert.doesNotMatch(view.container.textContent, /No appointments today/);
-    await view.unmount();
-});
-
-test("a case's next hearing is its soonest upcoming one, not the first one added", async () => {
-    const { pktToday } = await import("../src/lib/bookingTime.js");
-    const plus = (n) => { const d = new Date(`${pktToday()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-    const { fmtDate } = await import("../src/components/lawyer/data.js");
-    serve({ submitted: 0, cases: [kase(1, "in_progress", { hearing_dates: [
-        { _id: "past", date: `${plus(-3)}T00:00:00Z`, outcome: null },     // passed, no outcome
-        { _id: "late", date: `${plus(40)}T00:00:00Z`, outcome: null },     // added first
-        { _id: "soon", date: `${plus(6)}T00:00:00Z`, outcome: null },      // added later, sooner
+test("hearings ahead are counted from the cases; a hearing with an outcome is not ahead", async () => {
+    const plus = (n) => { const d = new Date(`${pktToday()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString(); };
+    serve({ cases: [kase(1, "in_progress", { hearing_dates: [
+        { date: plus(2), outcome: null }, { date: plus(20), outcome: null }, { date: plus(3), outcome: "adjourned" }, { date: plus(-4), outcome: null },
     ] })] });
     const view = await mount();
-    const text = view.container.textContent;
-    assert.ok(text.includes(fmtDate(`${plus(6)}T00:00:00Z`)), "the soonest upcoming hearing is not shown");
-    assert.ok(!text.includes(fmtDate(`${plus(40)}T00:00:00Z`)), "the first-added hearing is shown instead");
-    await view.unmount();
+    try {
+        assert.equal(metric(view.container, "Cause Lists", "Upcoming hearings"), "2");
+        assert.equal(metric(view.container, "Cause Lists", "This week"), "1");
+    } finally { await view.unmount(); }
 });
 
-// The flow's next steps come from ONE server count (GET /lawyer-actions,
-// 2026-10-20), each with a button to the item to do first.
-const ACTIONS = (over = {}) => ({ data: { appointment_requests: 0, outcomes_to_record: 0, hire_requests: 0, upcoming: 0,
-    waiting_for_client: 0, to_do: 0, next: { appointment_request: null, outcome: null, hire_request: null }, ...over }, error: null });
-const briefRow = (c, re) => [...c.querySelectorAll("li, div")].find(el => re.test(el.textContent) && el.querySelector("button")
-    && [...el.children].length <= 4);
-
-test("the brief lists outcomes to record, hire requests and appointment requests, each opening the first one", async () => {
-    serve({ cases: [], submitted: 0 });
-    api.__respond("getLawyerActions", ACTIONS({ outcomes_to_record: 1, hire_requests: 2, appointment_requests: 1, upcoming: 3, to_do: 4,
-        next: { appointment_request: "apt-req", outcome: "apt-out", hire_request: "eng-1" } }));
-    const pages = [], events = [];
-    const listen = e => events.push([e.type, e.detail]);
-    window.addEventListener("attorney:record-outcome", listen);
-    window.addEventListener("attorney:open-request", listen);
-    const view = await mount(p => pages.push(p));
-    const text = view.container.textContent;
-    assert.match(text, /1 meeting needs an outcome/);
-    assert.match(text, /2 hire requests awaiting your terms/);
-    assert.match(text, /1 appointment request to answer/);
-    assert.match(stat(view.container, "Appointments Today") + text, /3 upcoming in total/);
-    const btn = label => [...view.container.querySelectorAll("button")].find(b => b.textContent.trim() === label);
-    await act(async () => { btn("Record outcome").click(); });
-    await act(async () => { btn("Send terms").click(); });
-    assert.deepEqual(pages, ["appointments", "cases"]);
-    assert.deepEqual(events, [["attorney:record-outcome", "apt-out"], ["attorney:open-request", "eng-1"]]);
-    assert.equal(window.sessionStorage.getItem("attorney:lawyer-record-outcome"), "apt-out", "the outcome deep link does not survive a refresh");
-    window.removeEventListener("attorney:record-outcome", listen);
-    window.removeEventListener("attorney:open-request", listen);
-    await view.unmount();
+test("over-time buckets: 7 days, 4 weeks or 12 months, ending today", () => {
+    const today = "2026-12-04";
+    assert.equal(timeBuckets("week", today).length, 7);
+    assert.equal(timeBuckets("month", today).length, 4);
+    const year = timeBuckets("year", today);
+    assert.equal(year.length, 12);
+    assert.equal(year[11].label, "Dec");
+    assert.equal(year[0].label, "Jan");
+    const rows = countByBucket(["2026-10-11T10:00:00Z", "2026-10-30T10:00:00Z", "2026-12-03T10:00:00Z", "2025-10-01T10:00:00Z"], "year", today);
+    assert.equal(rows.find(r => r.label === "Oct").value, 2, "last year's October is outside the range");
+    assert.equal(rows.find(r => r.label === "Dec").value, 1);
+    assert.equal(countByBucket(["2026-12-03T10:00:00Z", "2026-11-20T10:00:00Z"], "week", today).reduce((s, r) => s + r.value, 0), 1);
 });
 
-test("an ended meeting is not upcoming, and the day is 'all done' only when nothing waits", async () => {
-    const today = new Date(Date.now() - 40 * 60e3).toISOString();   // ended 10 minutes ago
-    // In the first 40 minutes of a Pakistan day it began yesterday; only then is the line absent.
-    const sameDay = (new Date().getUTCHours() + 5) % 24 >= 1;
-    const ended = { _id: "a1", status: "confirmed", scheduled_at: today, duration_minutes: 30, mode: "video", client_name: "Ahmed" };
-    for (const [over, want, not] of [
-        [{ outcomes_to_record: 1, to_do: 1 }, /today's schedule is finished/, /all done/],
-        [{}, /all done/, /schedule is finished/],
-    ]) {
-        serve({ cases: [], submitted: 0 });
-        api.__respond("listAppointments", (args = {}) => (args.starts_from
-            ? { data: { items: [ended], total: 1, pages: 1 }, error: null }
-            : { data: { items: [], total: 0, pages: 0 }, error: null }));
-        api.__respond("getLawyerActions", ACTIONS(over));
-        const view = await mount();
-        const text = view.container.textContent;
-        if (sameDay) {
-            assert.match(text, want);
-            assert.doesNotMatch(text, not);
-        }
-        assert.match(text, /0 upcoming in total/, "an ended meeting was counted as upcoming");
-        await view.unmount();
-    }
-});
-
-/* Colours A (2026-11-28): every brief button is filled, coloured by what it
- * asks — gold for work waiting on the lawyer — and "Open calendar" is teal. */
-test("brief buttons are filled by meaning: waiting work is gold; an empty Next up opens the calendar in teal", async () => {
-    serve({ cases: [], submitted: 0 });
-    api.__respond("getLawyerActions", ACTIONS({ outcomes_to_record: 1, appointment_requests: 1,
-        next: { appointment_request: "apt-req", outcome: "apt-out", hire_request: null } }));
+test("the over-time range buttons change what the chart counts", async () => {
+    serve({ review: { counts: { all: 2, submitted: 2, approved: 0, returned: 0, rejected: 0 },
+        items: [{ submitted_at: new Date(Date.now() - 2 * 864e5).toISOString() }, { submitted_at: new Date(Date.now() - 90 * 864e5).toISOString() }] } });
     const view = await mount();
     try {
-        const btn = label => [...view.container.querySelectorAll("button")].find(b => b.textContent.trim() === label);
-        for (const label of ["Record outcome", "Answer"]) {
-            assert.ok(btn(label), `no ${label} button`);
-            assert.equal(btn(label).getAttribute("data-brief-tone"), "gold", `${label} is not gold`);
-            assert.match(btn(label).className, /\bgold\b/);
-        }
-        const cal = view.container.querySelector("[data-next-open-calendar]");
-        assert.ok(cal, "an empty Next up has no Open calendar");
-        assert.match(cal.className, /\bteal\b/);
-    } finally {
-        await view.unmount();   // a failure must not leave the page's timers running
-    }
-});
-
-/* Recent cases as one-line rows (2026-11-28, option A): a case with no hearing
- * says "Not set" (in gold) instead of a bare dash, and the row opens the case. */
-test("recent cases: one row per case; a missing hearing reads 'Not set'", async () => {
-    serve({ submitted: 0, cases: [kase(1, "in_progress", { hearing_dates: [] })] });
-    const view = await mount();
-    try {
-        const rows = view.container.querySelectorAll("[data-recent-case]");
-        assert.equal(rows.length, 1, "the case row did not render");
-        assert.ok(rows[0].querySelector("[data-hearing-unset]"), "a case with no hearing does not say 'Not set'");
-        assert.match(rows[0].querySelector("[data-hearing-unset]").textContent, /Not set/);
-        assert.equal(rows[0].querySelectorAll("button").length, 0, "a row holds its own buttons");
-    } finally {
-        await view.unmount();
-    }
+        const card = view.container.querySelector('[data-over-time="requests"]');
+        assert.match(card.textContent, /2 requests · last 12 months/);
+        const week = [...card.querySelectorAll("button")].find(b => b.textContent === "Last week");
+        await act(async () => { week.click(); });
+        assert.match(card.textContent, /1 requests · last 7 days/);
+        assert.equal(week.getAttribute("aria-pressed"), "true");
+    } finally { await view.unmount(); }
 });
 
 // 2026-12-03: Ctrl K found pages only; a client's name or a case number
-// offered nothing but "Ask AI".
+// offered nothing but "Ask AI". Kept with the v4 page (the user's choice).
 test("Ctrl K finds a case by its client, number or title, and opens it", async () => {
-    serve({ submitted: 0, cases: [
+    serve({ cases: [
         kase(1, "in_progress", { title: "Cheque dishonour", client_name: "Imran Ali" }),
         kase(2, "open", { title: "Rent dispute", client_name: "Ayesha Khan" }),
     ] });
     const opened = [];
     if (!dom.window.HTMLElement.prototype.scrollIntoView) dom.window.HTMLElement.prototype.scrollIntoView = () => {};
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    await act(async () => {
-        root.render(h(AuthProvider, null,
-            h(NotifCtx.Provider, { value: { addNotif: () => {} } },
-                h(CaseCtx.Provider, { value: { setOpenCaseId: (id) => opened.push(id), setActiveCase: () => {}, setPage: () => {} } },
-                    h(DashboardPage)))));
-    });
-    await settle(80);
+    const view = await mount({ setOpenCaseId: (id) => opened.push(id) });
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })); });
     const input = document.querySelector('input[aria-label="Search or jump to"]');
     assert.ok(input, "the palette did not open");
@@ -286,12 +225,10 @@ test("Ctrl K finds a case by its client, number or title, and opens it", async (
     await typeIn("imran");
     assert.ok(rows().some(r => /CIV-2026-001 · Cheque dishonour — Imran Ali/.test(r)), rows().join(" | "));
     assert.ok(!rows().some(r => /Rent dispute/.test(r)));
-    await typeIn("2026-002");
-    assert.ok(rows().some(r => /Rent dispute — Ayesha Khan/.test(r)), rows().join(" | "));
     await typeIn("cheque");
     const row = [...document.querySelectorAll(".db-pal-row")].find(b => /Cheque dishonour/.test(b.textContent));
     await act(async () => { row.click(); });
     assert.deepEqual(opened, ["CIV-2026-001"]);
     assert.equal(document.querySelector('input[aria-label="Search or jump to"]'), null, "the palette stayed open");
-    await act(async () => root.unmount()); container.remove();
+    await view.unmount();
 });

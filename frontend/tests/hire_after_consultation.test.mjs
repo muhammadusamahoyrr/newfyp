@@ -341,7 +341,7 @@ test("with no case to send, a new matter is created and then named by the reques
     await ui.click("Send Hire Request");
     assert.equal(api.__calls("createCase").length, 0, "an empty matter was created");
 
-    await typeInto(form.querySelector('[aria-label="Matter title"]'), "Security deposit not returned");
+    await typeInto(form.querySelector('[aria-label="Case title"]'), "Security deposit not returned");
     await typeInto(form.querySelector('[aria-label="Area of law"]'), "civil");
     await typeInto(form.querySelector('[aria-label="Province"]'), "punjab");
     await typeInto(form.querySelector('[aria-label="What the lawyer should handle"]'), "My landlord kept the deposit after I moved out.");
@@ -376,7 +376,7 @@ test("a consultation booked for a case offers no new matter", async () => {
     const ui = await mountLawyersFromLink([consult("A1", { case_id: "C2" })],
         { hire: "L1", hire_name: "Adv Ayesha Khan", appointment: "A1" });
     assert.deepEqual(caseOptions(ui), ["C2"]);
-    assert.ok(!/Describe a new matter/.test(ui.text()));
+    assert.ok(!/Describe a new case/.test(ui.text()));
     await ui.unmount();
 });
 

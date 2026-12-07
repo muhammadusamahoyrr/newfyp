@@ -260,6 +260,26 @@ async def finalizer_node(state: AgentState) -> dict:
             clean, silenced = visible_authority.whole_act_silence(clean, question, state.get("province"), urdu)
             clean, withheld = visible_authority.authorities(clean, question, urdu, research=True,
                                                             evidence=state.get("generation_evidence") or [])
+            # A cited punishment provision's lettered alternative the answer
+            # left out (PPC 302(c), 25 years) is quoted from the evidence the
+            # model saw -- never paraphrased (ai/punishment_clauses.py).
+            from app.ai import punishment_clauses
+            clean, gaps = punishment_clauses.add_missing(
+                clean, answer_safeguards.citation_text(clean, state), question,
+                state.get("generation_evidence") or [], urdu=urdu)
+            # A qisas-only proof provision (PPC 304) stated as a requirement for
+            # every punishment is replaced by its own heading, quoted.
+            clean, scoped = punishment_clauses.scope_qisas_proof(
+                clean, state.get("generation_evidence") or [], urdu=urdu)
+            if scoped:
+                logger.info("finalizer: replaced %d over-broad qisas-proof sentence(s)", len(scoped))
+                claims = _mark_removed(claims, clean)
+                tool_conflicts += [{"tool": None, "resolution": "qisas_proof_scoped", "text": s[:200]}
+                                   for s in scoped]
+            if gaps:
+                logger.info("finalizer: quoted %d omitted punishment clause(s)", len(gaps))
+                tool_conflicts += [{"tool": None, "resolution": "punishment_clause_quoted",
+                                    "text": f"{g['statute']} {g['section']}({g['letter']})"} for g in gaps]
             # Last: the notice must describe the text as it is finally shown
             # (eval V4 -- a sentence carrying the period was replaced AFTER the
             # notice had been worded "the period shown here").

@@ -69,7 +69,14 @@ async function mount(items, totals = {}) {
         window.removeEventListener("attorney:record-outcome", listen);
         await act(async () => root.unmount()); container.remove(); sessionStorage.clear();
     };
-    return { container, opened, pages, events, button, click, done };
+    const open = async (id = null) => {
+        const row = id ? container.querySelector(`[data-client-card="${id}"]`) : container.querySelector("[data-client-card]");
+        assert.ok(row, "no client row");
+        await act(async () => { row.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+        await settle();
+        assert.ok(document.querySelector("[data-client-quick]"), "the quick view did not open");
+    };
+    return { container, opened, pages, events, button, click, open, done };
 }
 
 const CASE = { id: "665f00000000000000000001", case_number: "CIV-2026-001", title: "Rent dispute", status: "in_progress" };
@@ -79,6 +86,7 @@ const engaged = (over = {}) => client({ cases: [CASE], counts: counts({ open_cas
 
 test("Engaged: Message opens the case on its Messages tab, by case number", async () => {
     const v = await mount([engaged()]);
+    await v.open();
     await v.click("Message");
     assert.deepEqual(v.opened, ["CIV-2026-001"]);
     assert.deepEqual(v.pages, ["cases"]);
@@ -88,6 +96,7 @@ test("Engaged: Message opens the case on its Messages tab, by case number", asyn
 
 test("Message falls back to the database id when there is no case number", async () => {
     const v = await mount([engaged({ cases: [{ ...CASE, case_number: null }], message: { kind: "case", target_id: CASE.id, case_number: null } })]);
+    await v.open();
     await v.click("Message");
     assert.deepEqual(v.opened, ["665f00000000000000000001"]);
     await v.done();
@@ -96,6 +105,7 @@ test("Message falls back to the database id when there is no case number", async
 test("a prospective client's Message opens that appointment's chat", async () => {
     const v = await mount([client({ stage: "Consultation scheduled", next_action: { kind: "view_appointment", target_id: "ap-5" },
         targets: { next_appointment_id: "ap-5" }, message: { kind: "appointment", target_id: "ap-5" } })]);
+    await v.open();
     await v.click("Message");
     assert.equal(sessionStorage.getItem("attorney:lawyer-open-appointment"), "ap-5");
     assert.equal(sessionStorage.getItem("attorney:lawyer-open-appointment-thread"), "ap-5");
@@ -106,6 +116,7 @@ test("a prospective client's Message opens that appointment's chat", async () =>
 
 test("Suggest a meeting opens the proposal dialog for that client's case; it books nothing", async () => {
     const v = await mount([engaged()]);
+    await v.open();
     await v.click("Suggest a meeting");
     assert.ok(document.querySelector("[data-propose-meeting]"), "proposal dialog did not open");
     assert.equal(api.__calls("proposeMeeting").length, 0);
@@ -117,6 +128,7 @@ test("a requested client: Answer appointment request opens that request; no Mess
     const v = await mount([client({ stage: "Appointment requested", pending_request_id: "ap-9", counts: counts({ requests: 1 }),
         next_action: { kind: "answer_request", target_id: "ap-9" }, pending: { hire_requests: 0, outcomes: 0, appointment_requests: 1 },
         targets: { pending_appointment_id: "ap-9" } })]);
+    await v.open();
     assert.equal(v.button("Message"), undefined);
     assert.equal(v.button("Suggest a meeting"), undefined);
     await v.click("Answer appointment request");
@@ -133,8 +145,9 @@ test("combined state: Send terms is the main button; the outcome and the request
         pending: { hire_requests: 1, outcomes: 1, appointment_requests: 1 }, counts: counts({ requests: 1, consultations: 1 }),
         targets: { engagement_id: "eng-1", outcome_appointment_id: "ap-out", pending_appointment_id: "ap-req" },
         message: { kind: "appointment", target_id: "ap-out" } })]);
-    // Layout D: the lawyer's step and the other waiting work sit in the "Needs you" row.
-    const card = v.container.querySelector('[data-client-attn="ahmed"]');
+    // Design A: the quick view holds the lawyer's step and the other waiting work.
+    await v.open("ahmed");
+    const card = document.querySelector('[data-client-quick="ahmed"]');
     const primary = card.querySelector("[data-client-primary]");
     assert.equal(primary.textContent.trim(), "Send terms");
     const chips = [...card.querySelectorAll("[data-client-chip]")].map(b => b.getAttribute("data-client-chip"));
@@ -163,9 +176,11 @@ test("an engaged client who owes an outcome: Record outcome leads, the stage sta
         targets: { case_id: CASE.id, outcome_appointment_id: "ap-7" } })]);
     const card = v.container.querySelector("[data-client-card]");
     assert.equal(card.getAttribute("data-stage"), "Engaged");
-    const row = v.container.querySelector("[data-client-attn]");
-    assert.equal(row.querySelector("[data-client-primary]").textContent.trim(), "Record outcome");
-    assert.equal(row.querySelector("[data-client-chips]"), null, "the primary action was repeated as a chip");
+    assert.equal(card.querySelector("[data-client-primary]").textContent.trim(), "Record outcome");
+    await v.open();
+    const quick = document.querySelector("[data-client-quick]");
+    assert.equal(quick.querySelector("[data-client-primary]").textContent.trim(), "Record outcome");
+    assert.equal(quick.querySelector("[data-client-chips]"), null, "the primary action was repeated as a chip");
     await v.done();
 });
 
@@ -198,6 +213,7 @@ test("arriving from a case's Profile, that client's card is marked", async () =>
     sessionStorage.setItem("attorney:lawyer-focus-client", "b");
     const v = await mount([client({ client_id: "a", name: "A One" }), client({ client_id: "b", name: "B Two" })]);
     assert.ok(v.container.querySelector('[data-client-card="b"][data-focused]'), "the client was not marked");
+    assert.ok(document.querySelector('[data-client-quick="b"]'), "the client's quick view did not open");
     assert.equal(v.container.querySelector('[data-client-card="a"][data-focused]'), null);
     assert.equal(sessionStorage.getItem("attorney:lawyer-focus-client"), null, "the focus was kept for the next visit");
     await v.done();
@@ -256,23 +272,124 @@ test("Send terms on a request no longer waiting says so instead of opening an em
     await v.done();
 });
 
-/* 2026-11-28 (layout D): clients whose next step is the lawyer's sit under
- * "Needs you" with the reason in words; the table under them lists every
- * client once, as the preview does, and a row's Open goes to the case. */
-test("layout D: 'Needs you' holds only the lawyer's steps, with the reason; the table lists every client once", async () => {
+/* 2026-12-04 (design A): no separate "Needs you" box. The lawyer's steps are a
+ * view (pill) and sort first; each row says the next step in words and has one
+ * button; clicking a row opens a quick view, Escape closes it. */
+test("design A: lawyer's steps first, 'Needs you' is a view, a row opens its quick view", async () => {
     const v = await mount([
+        engaged({ client_id: "calm", name: "Calm Client" }),
         client({ client_id: "owes", name: "Owes Outcome", next_action: { kind: "record_outcome", target_id: "ap-1" },
             targets: { outcome_appointment_id: "ap-1" }, pending: { hire_requests: 0, outcomes: 1, appointment_requests: 0 } }),
-        engaged({ client_id: "calm", name: "Calm Client" }),
     ]);
-    const attn = v.container.querySelector("[data-clients-attn]");
-    const table = v.container.querySelector("[data-clients-table]");
-    assert.ok(attn && table, "both sections should show");
-    assert.deepEqual([...attn.querySelectorAll("[data-client-attn]")].map(e => e.getAttribute("data-client-attn")), ["owes"]);
-    assert.match(attn.textContent, /its outcome isn't recorded/);
-    assert.deepEqual([...table.querySelectorAll("[data-client-card]")].map(e => e.getAttribute("data-client-card")), ["owes", "calm"]);
-    // A row's Open goes to the client's case.
-    await act(async () => { table.querySelector('[data-client-card="calm"] [data-client-open]').dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    assert.equal(v.container.querySelector("[data-clients-attn]"), null, "the old Needs you box is back");
+    const ids = () => [...v.container.querySelectorAll("[data-client-card]")].map(e => e.getAttribute("data-client-card"));
+    assert.deepEqual(ids(), ["owes", "calm"], "the client who needs the lawyer is not first");
+    assert.match(v.container.querySelector('[data-client-card="owes"] [data-client-step]').textContent, /its outcome isn't recorded/);
+    // The calm client's one button opens their case, without opening the quick view.
+    await act(async () => { v.container.querySelector('[data-client-card="calm"] [data-client-open]').dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     assert.deepEqual(v.opened, ["CIV-2026-001"]);
+    assert.equal(document.querySelector("[data-client-quick]"), null, "a row button also opened the quick view");
+    // "Needs you" view.
+    await act(async () => { v.container.querySelector('[data-stage-filter="Needs you"]').dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    assert.deepEqual(ids(), ["owes"]);
+    // Row -> quick view; Escape closes it.
+    await v.open("owes");
+    assert.match(document.querySelector('[data-client-quick="owes"]').textContent, /Next step/);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    assert.equal(document.querySelector("[data-client-quick]"), null, "Escape did not close the quick view");
+    await v.done();
+});
+
+/* 2026-12-04: the find card (Search with Ctrl K, Sort by, Filter by stage, the
+ * Show pills, Columns) and the summary blocks under the title. */
+test("find card and summary blocks: blocks open their view, sort, stage filter, columns remembered", async () => {
+    localStorage.removeItem("aai-lawyer-clients-cols");
+    const v = await mount([
+        engaged({ client_id: "zed", name: "Zed Engaged", last_activity: "2026-12-03T10:00:00Z" }),
+        client({ client_id: "amy", name: "Amy Waiting", stage: "Hire request", waiting_for_client: 1, latest_appointment_id: "x", last_activity: "2026-12-01T10:00:00Z" }),
+        client({ client_id: "bob", name: "Bob Meeting", stage: "Consultation scheduled", next_appointment: { at: "2026-12-20T05:00:00Z" },
+            next_action: { kind: "view_appointment", target_id: "ap-3" }, last_activity: "2026-12-05T10:00:00Z" }),
+    ], { "Engaged": 1, "Hire request": 1, "Consultation scheduled": 1 });
+    const ids = () => [...v.container.querySelectorAll("[data-client-card]")].map(e => e.getAttribute("data-client-card"));
+    const press = async (el) => { assert.ok(el); await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); };
+    // Blocks: counts, and each opens its view; pressing again goes back to All.
+    const tile = (k) => v.container.querySelector(`[data-client-tile="${k}"]`);
+    assert.match(tile("Waiting").getAttribute("aria-label"), /^Waiting for the client: 1./);
+    assert.match(tile("Meetings").getAttribute("aria-label"), /^Upcoming meetings: 1./);
+    await press(tile("Waiting"));
+    assert.deepEqual(ids(), ["amy"]);
+    await press(tile("Meetings"));
+    assert.deepEqual(ids(), ["bob"]);
+    await press(tile("Meetings"));
+    assert.equal(ids().length, 3);
+    // Sort by name, then by last activity.
+    await press(v.container.querySelector("[data-clients-sort]"));
+    await press(document.querySelector('[data-sort="name"]'));
+    assert.deepEqual(ids(), ["amy", "bob", "zed"]);
+    await press(v.container.querySelector("[data-clients-sort]"));
+    await press(document.querySelector('[data-sort="recent"]'));
+    assert.deepEqual(ids(), ["bob", "zed", "amy"], "not latest activity first");
+    // Filter by stage.
+    await press(v.container.querySelector("[data-clients-stage]"));
+    await press(document.querySelector('[data-stage-pick="Engaged"]'));
+    assert.deepEqual(ids(), ["zed"]);
+    await press(document.querySelector("[data-stage-clear]"));
+    assert.equal(ids().length, 3);
+    // Columns: hide Cases; remembered for next time.
+    await press(v.container.querySelector("[data-clients-cols]"));
+    await press(document.querySelector('[data-cols-menu] input[data-col="cases"]'));
+    const heads = () => [...v.container.querySelectorAll(".cl-cols span")].map(s => s.textContent);
+    assert.deepEqual(heads(), ["Client", "Stage", "Next step", "Next action"]);
+    assert.equal(v.container.querySelector("[data-client-card] .cl-cases"), null, "a hidden column's cells stayed");
+    assert.equal(JSON.parse(localStorage.getItem("aai-lawyer-clients-cols")).cases, false);
+    // Ctrl K puts the cursor in the search.
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })); });
+    assert.equal(document.activeElement, v.container.querySelector('input[aria-label="Search clients"]'));
+    localStorage.removeItem("aai-lawyer-clients-cols");
+    await v.done();
+});
+
+/* 2026-12-04: walk-in clients (no account) are listed with a "Walk-in" label;
+ * nothing can reach them in the app, so no Message and no meeting proposal.
+ * "Add client" opens the walk-in form, creates the case, and re-reads the list. */
+test("walk-in client: labelled, phone shown, no Message or Suggest a meeting", async () => {
+    const v = await mount([engaged({ client_id: "walk-in:tel:3001234567", name: "Aslam Khan", walk_in: true, phone: "0300 1234567", message: null })]);
+    const row = v.container.querySelector("[data-client-card]");
+    assert.ok(row.querySelector("[data-client-walkin]"), "no Walk-in label");
+    await v.open();
+    const quick = document.querySelector("[data-client-quick]");
+    assert.match(quick.textContent, /0300 1234567/);
+    assert.ok(quick.querySelector("[data-client-walkin-note]"));
+    assert.equal(v.button("Message"), undefined, "a walk-in client can be messaged");
+    assert.equal(v.button("Suggest a meeting"), undefined, "a meeting can be proposed to someone with no account");
+    await v.done();
+});
+
+test("Add client opens the walk-in form, creates the case and re-reads the clients", async () => {
+    const v = await mount([engaged()]);
+    await act(async () => { v.container.querySelector("[data-client-add]").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await settle();
+    assert.match(document.body.textContent, /Someone who is not on Attorney.AI/);
+    const typeInto = async (placeholder, value) => {
+        const el = [...document.querySelectorAll("input")].find(i => i.placeholder === placeholder);
+        assert.ok(el, `no "${placeholder}" field`);
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(el, value);
+        await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await typeInto("Full name", "Aslam Khan");
+    await typeInto("+92 300 1234567", "0300 1234567");
+    await typeInto("e.g. Rent recovery — Mr. Aslam", "Rent recovery");
+    api.__respond("createWalkInCase", { data: { _id: "k9", case_number: "ATT-9", client_name: "Aslam Khan" }, error: null });
+    const before = api.__calls("listMyClients").length;
+    const submit = [...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Add client" && !b.hasAttribute("data-client-add"));
+    assert.ok(submit, "no Add client submit button");
+    await act(async () => { submit.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await settle(60);
+    const call = api.__calls("createWalkInCase")[0];
+    assert.ok(call, "the walk-in case was not created");
+    assert.equal(call.args[0].client_name, "Aslam Khan");
+    assert.equal(call.args[0].client_phone, "0300 1234567");
+    assert.ok(api.__calls("listMyClients").length > before, "the clients were not re-read");
+    assert.match(v.container.textContent, /Aslam Khan added — case ATT-9 is open./);
     await v.done();
 });

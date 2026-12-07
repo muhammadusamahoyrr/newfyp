@@ -68,6 +68,8 @@ class UserRepository(BaseRepository):
             "role": "lawyer",
             "lawyer_profile.kyc_verified": True,
             "is_active": True,
+            # Not an admin-made account its owner has not activated yet.
+            "activation_pending": {"$ne": True},
             # Profile completeness. With LAWYER_AUTO_APPROVE an account is
             # approved at sign-up, before onboarding, so approval alone no
             # longer means there is a profile to show. Kept under `$and` so

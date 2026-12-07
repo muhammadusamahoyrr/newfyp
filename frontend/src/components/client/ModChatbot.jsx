@@ -11,7 +11,7 @@ import {
     getToken, rateAnswer, getWsTicket, websocketUrl, openSourceDocument, cancelClientTurn,
     searchConversations,
     listConversations, createConversation, getConversation,
-    renameConversation, deleteConversation,
+    renameConversation, deleteConversation, getChatUsage,
 } from "@/lib/api.js";
 /* Rehydration lives in a pure module so it can be tested directly: a
    reloaded answer must be qualified exactly as it was when first given, and
@@ -154,6 +154,11 @@ const ModChatbot = () => {
     /* ── UI state ─────────────────────────────────────────────────────── */
     const [msgs, setMsgs] = useState([]);
     const [inp, setInp] = useState("");
+    // The admin's free daily limit (2026-12-06): { limit, used, remaining, resets_at };
+    // limit null = not counted. Read on open and after every answer.
+    const [usage, setUsage] = useState(null);
+    const loadUsage = () => Promise.resolve(getChatUsage()).then(r => { if (r?.data) setUsage(r.data); }).catch(() => {});
+    useEffect(() => { loadUsage(); }, []);
     const inpRef = useRef(null);
     // The box fits its text on every change — typing, a starter question,
     // voice, or the clear after sending — up to MAX_INPUT_HEIGHT, then scrolls.
@@ -496,6 +501,10 @@ const ModChatbot = () => {
                            "error", 3000);
 
             } else if (msg.type === "final") {
+                // The daily limit refused this question: the box gives way to the
+                // limit card at once; any other answer re-reads what is left.
+                if (msg.arbitration_source === "limits:daily") setUsage(u => ({ ...(u || {}), limit: (u && u.limit) || 1, remaining: 0 }));
+                else loadUsage();
                 clearTimeout(deadlineRef.current);
                 clearTimeout(resumePollRef.current);
                 attemptRef.current = null;
@@ -530,7 +539,10 @@ const ModChatbot = () => {
                     // The turn ran and this answer is real, but it was not
                     // filed. Shown, because a refresh will lose it and the
                     // user is entitled to know that before they rely on it.
-                    historySaved: msg.history_saved !== false,
+                    // A refusal before any work (daily limit, too long, busy)
+                    // is not an answer: there is nothing to lose on a refresh,
+                    // so no "could not be saved" warning (2026-12-06).
+                    historySaved: msg.history_saved !== false || msg.convergence_status === "rejected",
                     // Whether this turn reached the audit trail. Identical
                     // wording to the restored path, so a live answer and the
                     // same answer after a reload cannot report different
@@ -974,7 +986,10 @@ const ModChatbot = () => {
 
     /* The input box, built once: under the greeting on an empty chat, at the
        bottom once the chat has messages (2026-11-23). */
-    const composer = (
+    const limitReached = Boolean(usage?.limit) && usage.remaining === 0;
+    const limitCard = <ChatLimitCard usage={usage} t={t} />;
+    const leftLine = <ChatLeftLine usage={usage} t={t} />;
+    const composer = limitReached ? limitCard : (
         <>
             <style>{CHAT_BOX_CSS}</style>
                     <div data-chat-box>
@@ -1051,6 +1066,7 @@ const ModChatbot = () => {
                             </div>
                         </div>
                     </div>
+                    {leftLine}
         </>
     );
     const disclaimer = (
@@ -1803,5 +1819,36 @@ const ModChatbot = () => {
         </div>
     );
 };
+
+/* The admin's free daily limit in the chat (2026-12-06). */
+export function ChatLimitCard({ usage, t }) {
+    const resetText = usage?.resets_at
+        ? new Date(usage.resets_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" })
+        : "midnight";
+    // Like ChatGPT's limit notice: the box gives way to a card that says when
+    // asking opens again and what the client can do meanwhile.
+    return (
+        <div data-chat-limit-card role="status" style={{ border: `1px solid ${t.border}`, borderRadius: 18, padding: "18px 20px",
+            background: "color-mix(in srgb, #F2C35E 10%, transparent)" }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: t.text }}>You've reached today's free limit</div>
+            <div style={{ fontSize: 13.5, color: t.textMuted, marginTop: 4, lineHeight: 1.5 }}>
+                You have asked {usage?.limit} AI question{usage?.limit === 1 ? "" : "s"} today. You can ask again after {resetText} (Pakistan time).
+                Meanwhile you can talk to a lawyer or keep working on your cases.</div>
+            <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+                <a href="/lawyers" data-limit-find style={{ display: "inline-flex", alignItems: "center", height: 38, padding: "0 16px", borderRadius: 999,
+                    background: "linear-gradient(135deg,#3EE0A1,#2EC4D6)", color: "#04212A", fontWeight: 700, fontSize: 13.5, textDecoration: "none" }}>Talk to a lawyer</a>
+                <a href="/tracking" data-limit-cases style={{ display: "inline-flex", alignItems: "center", height: 38, padding: "0 16px", borderRadius: 999,
+                    background: "color-mix(in srgb, #6ADDEB 18%, transparent)", color: "#6ADDEB", fontWeight: 700, fontSize: 13.5, textDecoration: "none" }}>My cases</a>
+            </div>
+        </div>
+    );
+}
+
+export function ChatLeftLine({ usage, t }) {
+    return usage?.limit && usage.remaining > 0 && usage.remaining <= 3 ? (
+        <div data-chat-left style={{ marginTop: 6, fontSize: 12, color: t.textMuted, textAlign: "center" }}>
+            {usage.remaining} free question{usage.remaining === 1 ? "" : "s"} left today</div>
+    ) : null;
+}
 
 export default ModChatbot;

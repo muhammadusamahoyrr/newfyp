@@ -33,8 +33,30 @@ import RevealText from "@/components/shared/RevealText.jsx";
    court PDF here was an unclickable label there. */
 import {
     CITATION_GROUPS, REPEALED, normaliseCitations, citationsInGroup,
-    repealNote, auditNotice,
+    repealNote, auditNotice, isNotCheckable,
 } from "@/lib/trust.js";
+
+/* The lawyer's citation groups: the shared ones, with an unresolved citation
+   whose section NUMBER the Act uses for several provisions shown on its own
+   (2026-12-03). Under "NOT in retrieved sources" it contradicted the same
+   section listed under "Retrieved but not cited". The client chat is unchanged. */
+const NOT_CHECKABLE_CAPTION = "Cited by this answer · this Act files several provisions under this number, "
+    + "so the retrieved text could not be matched to it — verify independently";
+export function lawyerCitationGroups(citations) {
+    const list = citations || [];
+    return CITATION_GROUPS.flatMap(({ key, lawyer }) => {
+        if (key !== "unresolved") return [{ key, caption: lawyer, items: citationsInGroup(list, key) }];
+        const all = citationsInGroup(list, key);
+        return [
+            { key: "unchecked", caption: NOT_CHECKABLE_CAPTION, items: all.filter(isNotCheckable) },
+            { key, caption: lawyer, items: all.filter(c => !isNotCheckable(c)) },
+        ];
+    }).filter(g => g.items.length);
+}
+export function lawyerCitationCaption(c) {
+    if (isNotCheckable(c)) return NOT_CHECKABLE_CAPTION;
+    return CITATION_GROUPS.find(g => g.key === (c.status || "retrieved"))?.lawyer || "";
+}
 
 /* About eight lines of 15px text; longer questions scroll inside the box. */
 const MAX_QUERY_HEIGHT = 200;
@@ -1886,13 +1908,13 @@ function AILegalScreen() {
                                             })()}
                                             {m.role === "assistant" && !m.streaming && m.citations?.length > 0 && (
                                                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${t.border}` }}>
-                                                    {CITATION_GROUPS.map(({ key, lawyer: caption }) => {
+                                                    {lawyerCitationGroups(m.citations).map(({ key: groupKey, caption, items: group }) => {
+                                                        // "unchecked" looks like unresolved: both say verify.
+                                                        const key = groupKey === "unchecked" ? "unresolved" : groupKey;
                                                         const tone = key === "matched" ? t.primary
                                                             : key === "unresolved" ? "#f59e0b" : t.textFaint;
-                                                        const group = citationsInGroup(m.citations, key);
-                                                        if (!group.length) return null;
                                                         return (
-                                                            <div key={key} style={{ marginBottom: 8 }}>
+                                                            <div key={groupKey} style={{ marginBottom: 8 }}>
                                                                 <div style={{ fontSize: 10, color: tone, marginBottom: 4, fontWeight: key === "unresolved" ? 700 : 500 }}>
                                                                     {caption}
                                                                 </div>
@@ -2126,7 +2148,7 @@ function AILegalScreen() {
                         {srcPanel.list.map((c, i) => {
                             const dead = c.currency === REPEALED;
                             const where = [c.province, c.source].filter(Boolean).join(" · ");
-                            const status = CITATION_GROUPS.find(g => g.key === (c.status || "retrieved"));
+                            const statusText = lawyerCitationCaption(c);
                             return (
                                 <div key={i} className={`src${srcPanel.focus === c ? " hl" : ""}`}
                                     ref={el => { if (el && srcPanel.focus === c) el.scrollIntoView({ block: "nearest" }); }}>
@@ -2136,7 +2158,7 @@ function AILegalScreen() {
                                         {dead && <span className="dead">Repealed</span>}
                                     </div>
                                     <b>{c.label}</b>
-                                    {status && <p>{status.lawyer}</p>}
+                                    {statusText && <p>{statusText}</p>}
                                     {dead && repealNote(c) && <p className="dead-note">{repealNote(c)}</p>}
                                     {where && <p className="where">{where}</p>}
                                     <div className="src-acts">

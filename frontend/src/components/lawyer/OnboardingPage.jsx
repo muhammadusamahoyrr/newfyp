@@ -30,12 +30,29 @@ export function isLawyerOnboarded(me) {
 // a value the server will 422 — or with a blank that it silently drops, which
 // finishes the wizard into a profile isLawyerOnboarded then rejects.
 const BAR_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9\-/ .]*[A-Za-z0-9]$/;
-export function stepOneProblem({ license, specs }) {
+// Same bound as the Profile page and LawyerProfileUpdate.experience_years.
+export const MAX_EXPERIENCE = 70;
+export function stepOneProblem({ license, specs, exp = "" }) {
   const bar = (license || "").trim();
   if (bar.length < 4 || bar.length > 64 || !BAR_NUMBER_RE.test(bar)) {
     return "Enter your bar license number (at least 4 letters or digits, e.g. PBC/12345/2019).";
   }
   if (!specs?.length) return "Select at least one specialization.";
+  const e = String(exp ?? "").trim();
+  if (e && (!/^\d+$/.test(e) || Number(e) > MAX_EXPERIENCE)) {
+    return `Years of experience must be a whole number from 0 to ${MAX_EXPERIENCE}.`;
+  }
+  return null;
+}
+
+// Province drives the directory filter and 17% of the match score
+// (lawyer_service._WEIGHTS), so Step 3 cannot finish without one. Values are
+// app.core.constants.Province; it is saved on the user, as the Profile page does.
+export const PROVINCES = [["punjab", "Punjab"], ["sindh", "Sindh"], ["kpk", "Khyber Pakhtunkhwa"],
+  ["balochistan", "Balochistan"], ["federal", "Islamabad (Federal)"]];
+export const MAX_FEE = 50000;
+export function stepThreeProblem({ province }) {
+  if (!PROVINCES.some(([v]) => v === province)) return "Choose the province where you practise.";
   return null;
 }
 
@@ -215,6 +232,12 @@ const CSS = `@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotes
 .ob-tl .tc{width:32px;height:32px}
 .ob-tl b{font-size:15px}
 .ob-tl small{font-size:13px}
+.ob-pill select{all:unset;flex:1;min-width:0;align-self:center;padding:10px 14px;line-height:1.4;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.ob-pill select option{color:#1E1C21;background:#fff}
+.ob-pill.bad{border-color:var(--danger)}
+.ob-feerow{display:flex;align-items:center;gap:16px}
+.ob-feerow .ob-range{flex:1}
+.ob-feerow .ob-pill{width:170px;flex:none}
 .ob-pvwrap{position:relative}
 .ob-chip{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
 .ob-chip:hover{border-color:var(--line-strong)}
@@ -309,7 +332,13 @@ const SPECS_CORE = [
 ];
 const SPEC_VALUE = { "Civil Litigation": "civil", Criminal: "criminal", Family: "family", Constitutional: "constitutional" };
 
-const EMPTY_FORM = { name: "", exp: "", license: "", specLabels: [], address: "", city: "", phone: "", minFee: 5000, bio: "" };
+const EMPTY_FORM = { name: "", exp: "", license: "", specLabels: [], address: "", city: "", province: "", phone: "", minFee: 5000, bio: "" };
+
+// "Lahore, Punjab" / "Punjab" / "Location not set" for the preview cards.
+const placeOf = (form) => {
+  const prov = (PROVINCES.find(([v]) => v === form.province) || [])[1];
+  return [form.city.trim(), prov].filter(Boolean).join(", ") || "Location not set";
+};
 
 const initialsOf = (name) => (name || "").replace(/^adv\.?\s*/i, "").trim().split(/\s+/).filter(Boolean)
   .slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
@@ -390,7 +419,7 @@ function PreviewCard({ form, step, submitted, live }) {
             <div>
               <b>{name}</b>
               <small>
-                {form.exp ? `${form.exp} years` : "Experience not set"} · {form.city.trim() || "City not set"}
+                {form.exp ? `${form.exp} years` : "Experience not set"} · {placeOf(form)}
                 {showFee ? ` · From PKR ${Number(form.minFee).toLocaleString("en-US")}` : ""}
               </small>
             </div>
@@ -430,17 +459,18 @@ function StepProfessional({ form, set, onNext }) {
     getMe().then(({ data }) => {
       if (data?.full_name) set("name", prev => prev || data.full_name);
       if (data?.lawyer_profile?.bar_number) set("license", prev => prev || data.lawyer_profile.bar_number);
+      if (PROVINCES.some(([v]) => v === data?.province)) set("province", prev => prev || data.province);
     }).catch(() => { });
   }, []);
 
   const cont = () => {
     const specs = form.specLabels.map(s => SPEC_VALUE[s]).filter(Boolean);
-    const p = stepOneProblem({ license: form.license, specs });
+    const p = stepOneProblem({ license: form.license, specs, exp: form.exp });
     setProblem(p);
     if (!p) onNext();
   };
-  const togCore = (s) => set("specLabels", p => p.includes(s) ? p.filter(x => x !== s) : p.length < 3 ? [...p, s] : p);
-  const full = form.specLabels.length >= 3;
+  // All four practice areas may be chosen: they are the platform's only case types.
+  const togCore = (s) => set("specLabels", p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]);
 
   return (
     <StepFrame eyebrow="Step 1 of 4" title="Your professional profile"
@@ -465,7 +495,7 @@ function StepProfessional({ form, set, onNext }) {
         </div>
         <div className="ob-fl">
           <label htmlFor="ob-exp">Years of experience</label>
-          <Pill icon={Ic.clock()} id="ob-exp" type="number" min="0" max="60" placeholder="e.g. 8"
+          <Pill icon={Ic.clock()} id="ob-exp" type="number" min="0" max={MAX_EXPERIENCE} step="1" placeholder="e.g. 8"
             value={form.exp} onChange={v => set("exp", v)} />
         </div>
         <div className="ob-fl ob-full">
@@ -475,7 +505,7 @@ function StepProfessional({ form, set, onNext }) {
           <div className="ob-hint">{Ic.info()}Shown to clients on your profile. Attorney.AI does not check it with the Bar Council.</div>
         </div>
         <div className="ob-fl ob-full">
-          <div className="ob-lab"><span style={{ color: "var(--ink)", fontWeight: 600 }}>Practice areas</span><span>{form.specLabels.length} of 3 chosen</span></div>
+          <div className="ob-lab"><span style={{ color: "var(--ink)", fontWeight: 600 }}>Practice areas</span><span>{form.specLabels.length} chosen</span></div>
           <div className="ob-tiles" role="group" aria-label="Practice areas">
             {SPECS_CORE.map(([label, sub]) => {
               const on = form.specLabels.includes(label);
@@ -487,7 +517,7 @@ function StepProfessional({ form, set, onNext }) {
               );
             })}
           </div>
-          <div className="ob-hint">{Ic.info()}{full ? "You can choose up to 3. Remove one to pick another." : "Clients are matched to you by these practice areas."}</div>
+          <div className="ob-hint">{Ic.info()}Choose every area you take cases in. Clients are matched to you by these.</div>
         </div>
       </div>
     </StepFrame>
@@ -601,25 +631,48 @@ function StepCredentials({ onNext, onBack }) {
 
 // ─── Step 3: Office & Fees ────────────────────────────────────────────────────
 function StepOffice({ form, set, onNext, onBack, saving, error }) {
+  const [problem, setProblem] = useState(null);
+  const finish = () => {
+    if (saving) return;
+    const p = stepThreeProblem({ province: form.province });
+    setProblem(p);
+    if (!p) onNext();
+  };
+  // Typed fee: digits only, clamped to the slider's range.
+  const typeFee = (v) => {
+    const n = parseInt(String(v).replace(/[^0-9]/g, ""), 10);
+    set("minFee", Number.isFinite(n) ? Math.min(Math.max(n, 0), MAX_FEE) : 0);
+  };
   return (
     <StepFrame eyebrow="Step 3 of 4" title="Office and fees"
       lead="Where clients can meet you, and what a first consultation costs. Working hours are set later in Appointments."
       foot={<>
         <button type="button" className="ob-ghost" onClick={onBack}>{Ic.back()}Back</button>
         <div className="r">
-          {error && <span role="alert" className="ob-err">{error}</span>}
-          <button type="button" className="ob-btn" disabled={saving} onClick={() => !saving && onNext()}>
+          {(problem || error) && <span role="alert" className="ob-err">{problem || error}</span>}
+          <button type="button" className="ob-btn" disabled={saving} onClick={finish}>
             {saving ? <><span className="ob-spin" aria-hidden="true" />Saving…</> : <>Finish profile {Ic.arrow()}</>}
           </button>
         </div>
       </>}>
       <div className="ob-grid">
         <div className="ob-fl">
-          <label htmlFor="ob-city">City <span>e.g. Lahore, 54000</span></label>
-          <Pill icon={Ic.pin()} id="ob-city" placeholder="Lahore, 54000" autoComplete="address-level2"
-            value={form.city} onChange={v => set("city", v)} />
+          <label htmlFor="ob-prov">Province <span>Required</span></label>
+          <div className={`ob-pill${problem && !form.province ? " bad" : ""}`}>
+            <span className="ic">{Ic.pin()}</span>
+            <select id="ob-prov" value={form.province} aria-required="true"
+              onChange={e => { set("province", e.target.value); setProblem(null); }}>
+              <option value="">Choose province</option>
+              {PROVINCES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+          </div>
         </div>
         <div className="ob-fl">
+          <label htmlFor="ob-city">City <span>Optional</span></label>
+          <Pill icon={Ic.pin()} id="ob-city" placeholder="e.g. Lahore" autoComplete="address-level2"
+            value={form.city} onChange={v => set("city", v)} />
+        </div>
+        <div className="ob-fl ob-full">
           <label htmlFor="ob-phone">Office phone <span>Optional</span></label>
           <Pill prefix="+92" id="ob-phone" type="tel" placeholder="42 1234567" autoComplete="tel-national"
             value={form.phone} onChange={v => set("phone", v)} />
@@ -630,10 +683,14 @@ function StepOffice({ form, set, onNext, onBack, saving, error }) {
             value={form.address} onChange={v => set("address", v)} />
         </div>
         <div className="ob-fl ob-full">
-          <div className="ob-lab"><span style={{ color: "var(--ink)", fontWeight: 600 }}>Starting consultation fee</span><span>PKR 0 – 50,000</span></div>
+          <div className="ob-lab"><span style={{ color: "var(--ink)", fontWeight: 600 }}>Starting consultation fee</span><span>PKR 0 – 50,000 · slide or type it</span></div>
           <div className="ob-fee" aria-live="polite">PKR {Number(form.minFee).toLocaleString("en-US")}</div>
-          <input className="ob-range" type="range" min="0" max="50000" step="1000" value={form.minFee}
-            aria-label="Starting consultation fee in PKR" onChange={e => set("minFee", +e.target.value)} />
+          <div className="ob-feerow">
+            <input className="ob-range" type="range" min="0" max={MAX_FEE} step="500" value={form.minFee}
+              aria-label="Starting consultation fee in PKR" onChange={e => set("minFee", +e.target.value)} />
+            <Pill prefix="PKR" id="ob-fee" inputMode="numeric" aria-label="Type the fee in PKR"
+              value={String(form.minFee)} onChange={typeFee} />
+          </div>
         </div>
         <div className="ob-fl ob-full">
           <label htmlFor="ob-bio">Explain your fees <span>Optional</span></label>
@@ -651,7 +708,7 @@ function StepSubmitted({ live, form, onBack, onComplete }) {
   // promise: with LAWYER_AUTO_APPROVE off the account still waits for an admin.
   const next = live
     ? [["ok", "Profile saved", "Your name, Bar license number and practice areas."],
-       ["ok", "Listed in the directory", "Clients find you by practice area and city."],
+       ["ok", "Listed in the directory", "Clients find you by practice area and province."],
        ["now", "Set your working hours", "In Appointments, so clients can book a time."]]
     : [["ok", "Profile saved", "Your name, Bar license number and practice areas."],
        ["now", "Admin approval", "An admin approves the account."],
@@ -693,7 +750,7 @@ function StepSubmitted({ live, form, onBack, onComplete }) {
               <div>
                 <b>{form.name.trim() || "Your name"}</b>
                 <small>
-                  {form.exp ? `${form.exp} years` : "Experience not set"} · {form.city.trim() || "City not set"}
+                  {form.exp ? `${form.exp} years` : "Experience not set"} · {placeOf(form)}
                   {form.minFee > 0 ? ` · From PKR ${Number(form.minFee).toLocaleString("en-US")}` : ""}
                 </small>
               </div>
@@ -728,6 +785,8 @@ export function OnboardingPage({ onComplete, t }) {
       updateMe({
         full_name: f.name.trim() || null,
         phone: toPkPhone(f.phone),
+        // Top-level user field (not lawyer_profile): matching and the directory filter read it there.
+        province: PROVINCES.some(([v]) => v === f.province) ? f.province : null,
       }),
       updateLawyerProfile({
         bar_number: f.license.trim() || null,

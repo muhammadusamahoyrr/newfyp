@@ -259,3 +259,39 @@ async def test_english_rewrite_is_appended_bounded_and_failure_safe(monkeypatch)
     replies["text"] = "theft"
     await rn._expand_query("chori")
     assert "in English" not in replies["system"], "research / intake prompt unchanged"
+
+
+# ── lawyer research, safeguards on (2026-12-03) ──────────────────────────────
+# Live: "قتل عمد کی سزا کیا ہے؟" -- triage's transliteration came back corrupt,
+# the Urdu words were searched, PPC 302 was not found, and the lawyer got
+# "general guidance, not from the library".
+
+@pytest.fixture
+def research_on(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "research_answer_safeguards", True)
+
+
+@pytest.mark.parametrize("q,expected", [
+    ("قتل عمد کی سزا کیا ہے؟", "punishment of qatl-i-amd punishment"),
+    ("قتل کی سزا کیا ہے؟", "punishment murder qatl"),
+    ("qatl e amd ki saza kya hai?", "murder qatl e qatl-i-amd punishment"),
+    ("خلع کیا ہے؟", "khula dissolution of marriage"),
+])
+def test_research_urdu_and_roman_questions_get_the_english_query(research_on, q, expected):
+    assert rq.for_state({"surface": "research", "query": q}) == expected
+
+
+def test_an_english_research_question_keeps_its_path(research_on):
+    assert rq.for_state({"surface": "research", "query": "Briefly, what is khula?"}) is None
+
+
+def test_research_with_safeguards_off_keeps_its_path():
+    assert rq.for_state({"surface": "research", "query": "قتل عمد کی سزا کیا ہے؟"}) is None
+
+
+async def test_research_urdu_question_is_searched_in_english(monkeypatch, research_on):
+    out, queries, seen = await _run(monkeypatch, {"query": "قتل عمد کی سزا کیا ہے؟", "surface": "research"})
+    assert queries[0] == "punishment of qatl-i-amd punishment"
+    assert out["retrieval_query"] == "punishment of qatl-i-amd punishment"
+    assert "query" not in out, "the lawyer's words are never replaced"

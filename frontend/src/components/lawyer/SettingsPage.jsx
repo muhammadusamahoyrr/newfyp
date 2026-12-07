@@ -11,6 +11,7 @@ import { useToast } from "@/components/lawyer/Toast.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import SessionsPanel from "./SessionsPanel.jsx";
+import NotificationSettings from "@/components/shared/NotificationSettings.jsx";
 import {
     changePassword, mySubscription, billingPlans, subscribePlan, cancelSubscription, mockPay, closeAccount,
     getMe, listMyKycDocuments, uploadKycDocument, resubmitKyc, listSessions,
@@ -19,6 +20,7 @@ import {
 
 /* ── icons ── */
 const P = {
+    bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.94 1.94 0 0 0 3.4 0"],
     grid: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"],
     shield: ["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z", "m9 12 2 2 4-4"],
     lock: ["M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z", "M8 11V7a4 4 0 0 1 8 0v4"],
@@ -51,6 +53,7 @@ const NAV = [
     { id: "password", label: "Password", icon: "lock", keys: "change password security" },
     { id: "devices", label: "Devices & activity", icon: "monitor", keys: "sessions sign out signed in" },
     { group: "Preferences" },
+    { id: "notifications", label: "Notifications", icon: "bell", keys: "notifications reminders alerts mute" },
     { id: "appearance", label: "Appearance", icon: "sun", keys: "theme dark light" },
     { group: "Billing" },
     { id: "plan", label: "Plan & usage", icon: "card", keys: "subscription upgrade professional firm price" },
@@ -252,6 +255,7 @@ function SettingsPage() {
     const findRef = useRef(null);
     const [me, setMe] = useState(null);
     const [sessions, setSessions] = useState(null);
+    const [sessionsTotal, setSessionsTotal] = useState(null);
     const [pwd, setPwd] = useState({ current: "", newPwd: "", confirm: "" });
     const [pwdIssue, setPwdIssue] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -278,7 +282,7 @@ function SettingsPage() {
             setKyc(k => ({ ...k, status: lp.kyc_status || (lp.kyc_verified ? "approved" : "none"), reason: lp.kyc_rejection_reason || null }));
         });
         listMyKycDocuments().then(({ data }) => { if (data && typeof data === "object") setKyc(k => ({ ...k, docs: data })); });
-        listSessions().then(({ data }) => { if (data?.items) setSessions(data.items); });
+        listSessions().then(({ data }) => { if (data?.items) { setSessions(data.items); setSessionsTotal(typeof data.total === "number" ? data.total : data.items.length); } });
         Promise.resolve(getReviewOffer()).then(({ data } = {}) => {
             if (data) setOffer({ enabled: !!data.enabled, fee: data.fee_pkr == null ? "" : String(data.fee_pkr), hours: data.turnaround_hours || 24 });
         }).catch(() => {});
@@ -442,11 +446,13 @@ function SettingsPage() {
     const paid = !!sub && tier !== "free" && (sub.status === "active"
         || (subCancelled && !!sub.current_period_end && new Date(sub.current_period_end) > new Date()));
     const dark = t.mode === "dark";
-    const nSessions = sessions ? sessions.length : null;
+    // The server's total: the list it sends stops at 100.
+    const nSessions = sessions ? (sessionsTotal ?? sessions.length) : null;
+    const verifiedNoDocs = kyc.status === "approved" && docCount < KYC_DOCS.length;
     const profileFields = [me?.phone, lp.bar_number, lp.experience_years, lp.hourly_rate, province, lp.address, (lp.bio || "").trim().length >= 40, (lp.specializations || []).length];
     const profileDone = profileFields.filter(Boolean).length;
     const checklist = [
-        { id: "kyc", title: "Upload verification documents", sub: `${docCount} of ${KYC_DOCS.length} documents uploaded`, done: kyc.status === "approved" || docCount === KYC_DOCS.length, go: () => go("verification") },
+        { id: "kyc", title: "Upload verification documents", sub: verifiedNoDocs ? "Verified by Attorney.AI" : `${docCount} of ${KYC_DOCS.length} documents uploaded`, done: kyc.status === "approved" || docCount === KYC_DOCS.length, go: () => go("verification") },
         { id: "profile", title: "Complete your public profile", sub: `${profileDone} of ${profileFields.length} details added — clients choose on these`, done: profileDone === profileFields.length, go: () => setPage?.("profile") },
         { id: "devices", title: "Review signed-in devices", sub: nSessions == null ? "Checking…" : `${nSessions} active session${nSessions === 1 ? "" : "s"}`, done: nSessions === 1, go: () => go("devices") },
     ];
@@ -478,7 +484,7 @@ function SettingsPage() {
             </div>
             <div className="st-tiles">
                 {[
-                    ["verification", "shield", kycTone === "good" ? "" : kycTone, "Verification", `${kycLabel} · ${docCount} of ${KYC_DOCS.length} documents`],
+                    ["verification", "shield", kycTone === "good" ? "" : kycTone, "Verification", verifiedNoDocs ? kycLabel : `${kycLabel} · ${docCount} of ${KYC_DOCS.length} documents`],
                     ["password", "lock", "", "Password", "Change it, and sign out everywhere"],
                     ["devices", "monitor", "", "Devices & activity", nSessions == null ? "Signed-in devices" : `${nSessions} signed-in device${nSessions === 1 ? "" : "s"}`],
                     ["appearance", "sun", "", "Appearance", `${dark ? "Dark" : "Light"} theme`],
@@ -726,7 +732,14 @@ function SettingsPage() {
         </section>
     );
 
-    const body = { overview, verification, review, password, devices, appearance, plan, account }[section] || overview;
+    // Notification preferences and reminders (Module 7, 2026-12-05).
+    const notifications = (
+        <section className="st-sec" aria-label="Notifications">
+            {head("Notifications", "What you are notified about, and reminders you set for yourself.")}
+            <NotificationSettings classes={{ card: "st-card", input: "st-in", btn: "st-btn ghost sm", btnGo: "st-btn", btnQuiet: "st-btn ghost sm" }} />
+        </section>
+    );
+    const body = { overview, verification, review, password, devices, notifications, appearance, plan, account }[section] || overview;
 
     return (
         <div data-settings-ws data-drafting-theme data-mode={draftingMode(t)}>
@@ -747,7 +760,7 @@ function SettingsPage() {
                         {setPage && <button type="button" className="st-link" onClick={() => setPage("profile")}>Edit profile on your Profile page →</button>}
                     </div>
                     <div className="st-chips">
-                        <button type="button" className={`st-chip ${kycTone}`} onClick={() => go("verification")}><span className="st-dot" />Verification {docCount}/{KYC_DOCS.length}</button>
+                        <button type="button" className={`st-chip ${kycTone}`} onClick={() => go("verification")}><span className="st-dot" />{verifiedNoDocs ? "Verified" : `Verification ${docCount}/${KYC_DOCS.length}`}</button>
                         <button type="button" className="st-chip" onClick={() => go("devices")}><span className="st-dot good" />{nSessions == null ? "Devices" : `${nSessions} device${nSessions === 1 ? "" : "s"}`}</button>
                         <button type="button" className={`st-chip ${paid ? "good" : ""}`} onClick={() => go("plan")}><span className="st-dot" /><span style={{ textTransform: "capitalize" }}>{tier}</span> plan</button>
                     </div>

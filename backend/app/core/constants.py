@@ -338,6 +338,7 @@ class NotificationType(str, Enum):
     POA_EXPIRING = "poa_expiring"
     DISPUTE_TRIAGE = "dispute_triage"   # a property dispute was held for lawyer triage
     DISPUTE_ASSIGNED = "dispute_assigned"  # a property-dispute case brief was sent to a lawyer
+    REMINDER_DUE = "reminder_due"  # a reminder the user set for themselves (Module 7)
 
 
 class AppointmentStatus(str, Enum):

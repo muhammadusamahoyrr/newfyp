@@ -127,6 +127,25 @@ async def _hearing_reminder_scheduler():
         await asyncio.sleep(interval)
 
 
+async def _reminder_scheduler():
+    """Send due reminders every minute (Module 7). Each reminder is claimed
+    atomically before it is sent, so overlapping workers cannot double-send."""
+    import asyncio
+    import logging
+    from app.services.reminders import send_due
+    log = logging.getLogger(__name__)
+    while True:
+        try:
+            n = await send_due()
+            if n:
+                log.info("reminders_sent %s", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Reminder sweep failed")
+        await asyncio.sleep(60)
+
+
 async def _lawyer_index_reconciler():
     """Reconcile `lawyers_collection` against MongoDB on an interval (default 6h).
 
@@ -159,6 +178,38 @@ async def _lawyer_index_reconciler():
         except Exception:
             logging.getLogger(__name__).exception(
                 "Lawyer index reconciliation sweep failed")
+
+
+async def _support_cancellation_reconciler():
+    """Backstop for support cancellations (2026-12-05 cross-actor review).
+
+    Deleting an account closes it and THEN cancels the appointments still
+    ahead of it; a process that dies between the two leaves a confirmed
+    appointment with someone who is gone. Every decision path is replay-safe,
+    and this is what replays them: each cycle cancels open appointments whose
+    lawyer or client support has taken off the platform, or whose case support
+    ended. A re-run writes nothing and the notices are deduplicated by event
+    id, so the period-lock only saves work. Runs first, then sleeps.
+    """
+    import asyncio
+    import logging
+    from app.core.redis_client import acquire_period_lock
+
+    interval = 15 * 60
+    log = logging.getLogger(__name__)
+    while True:
+        try:
+            if await acquire_period_lock("lock:scheduler:support_cancellations",
+                                         ttl_seconds=int(interval * 0.8)):
+                from app.services.support_cancellations import reconcile
+                counts = await reconcile()
+                if counts.get("cancelled"):
+                    log.warning("support_cancellations_reconciled %s", counts)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Support cancellation reconciliation failed")
+        await asyncio.sleep(interval)
 
 
 async def _review_request_sweep():
@@ -529,6 +580,10 @@ async def lifespan(app: FastAPI):
             _asyncio.create_task(_lawyer_index_reconciler()),
             # Same reason: KYC erasure retry is not lease-guarded.
             _asyncio.create_task(_kyc_erasure_retry()),
+            # Finishes support cancellations a crash left half-done.
+            _asyncio.create_task(_support_cancellation_reconciler()),
+            # Reminders users set for themselves (each one claimed before it is sent).
+            _asyncio.create_task(_reminder_scheduler()),
         ]
         # No task at all unless switched on: it messages real people.
         if settings.hearing_reminders_enabled:
@@ -670,6 +725,10 @@ API_PREFIX = "/api/v1"
 app.include_router(ai.router, prefix=API_PREFIX)
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(users.router, prefix=API_PREFIX)
+from app.api.v1.routes import public_settings as _public_settings  # noqa: E402
+app.include_router(_public_settings.router, prefix=API_PREFIX)
+from app.api.v1.routes import shared_documents as _shared_documents  # noqa: E402
+app.include_router(_shared_documents.router, prefix=API_PREFIX)
 app.include_router(cases.router, prefix=API_PREFIX)
 app.include_router(case_files.router, prefix=API_PREFIX)  # a lawyer's private files on a case
 app.include_router(case_consultations.router, prefix=API_PREFIX)  # a case's originating + linked consultations

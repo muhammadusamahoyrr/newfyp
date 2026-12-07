@@ -254,7 +254,7 @@ test("from a matter: the For bar names it, and its lawyer is a required signer",
         const bar = host => host.querySelector("[data-agreement-matter]");
         assert.ok(bar(ui.host), "no For bar");
         assert.match(bar(ui.host).textContent, /^Rent dispute with landlord · ATT-0142/);
-        assert.match(bar(ui.host).getAttribute("title"), /Adv Ayesha Khan, your lawyer on this matter, signs it too/);   // one-line chip: the lawyer is in its tooltip
+        assert.match(bar(ui.host).getAttribute("title"), /Adv Ayesha Khan, your lawyer on this case, signs it too/);   // one-line chip: the lawyer is in its tooltip
 
         const paper = ui.host.querySelector("[data-ag-paper]");
         await act(async () => { paper.innerHTML = "<p>Rent is due on the 5th.</p>"; paper.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
@@ -319,12 +319,12 @@ test("For: lists only live matters with a lawyer, and says which were left out",
     await ui.openCreate();
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
     const opts = [...ui.host.querySelectorAll("[data-agreement-for-select] option")].map(o => o.textContent);
-    assert.equal(opts[0], "Not linked to a matter");
+    assert.equal(opts[0], "Not linked to a case");
     assert.equal(opts.length, 3, "a matter without a lawyer, or a closed one, was offered");
     assert.match(opts[1], /Rent dispute with landlord · ATT-0142 — Adv Ayesha Khan signs too/);
     // A COUNT, never the titles: a matter's title is often the client's whole intake question.
     const help = ui.host.querySelector("[data-agreement-for-help]").textContent;
-    assert.match(help, /1 matter without a lawyer isn't listed\./);
+    assert.match(help, /1 case without a lawyer isn't listed\./);
     assert.doesNotMatch(help, /Khula/);
 });
 
@@ -338,7 +338,7 @@ test("For: on step 1 the select sits in the header; later steps show a chip with
     assert.equal(ui.host.querySelector("[data-agreement-for-select]"), null, "the select stays on every step");
     const chip = ui.host.querySelector("[data-agreement-unlinked]");
     assert.ok(chip, "no compact chip on step 2");
-    assert.match(chip.textContent, /^Not linked to a matter/);
+    assert.match(chip.textContent, /^Not linked to a case/);
     assert.doesNotMatch(chip.textContent, /standalone/, "the chip is one line now (the standalone note is its tooltip)");
     // Change and Done stand apart from the dark card: the soft brand tint.
     const change = chip.querySelector("[data-agreement-matter-change]");
@@ -504,7 +504,7 @@ test("Change matter: back to Not linked asks too, and says the link goes", async
     await pick("");
     const d = dialog();
     assert.ok(d);
-    assert.match(d.textContent, /Send it without a matter\?/);
+    assert.match(d.textContent, /Send it without a case\?/);
     assert.match(d.querySelector("[data-change-removed]").textContent, /Adv Ayesha Khan is removed/);
     assert.equal(d.querySelector("[data-change-added]"), null);
     await confirmChange();
@@ -729,7 +729,7 @@ test("each row shows its matter by name, or Not linked — never a raw id", asyn
     const chip = id => ui.host.querySelector(`[data-agreement="${id}"] [data-matter-chip]`).textContent;
     assert.equal(chip("A1"), "Rent dispute with landlord");
     assert.equal(chip("A2"), "Not linked");
-    assert.equal(chip("A3"), "On a matter", "an unknown matter must not show its raw id");
+    assert.equal(chip("A3"), "On a case", "an unknown matter must not show its raw id");
     assert.doesNotMatch(ui.text(), /ZZZ-raw-id/);
 });
 
@@ -742,7 +742,7 @@ test("the Matter filter asks the server for that matter only", async () => {
     const sel = ui.host.querySelector("[data-matter-filter]");
     assert.ok(sel, "no Matter filter");
     const names = [...sel.querySelectorAll("option")].map(o => o.textContent);
-    assert.equal(names[0], "All matters");
+    assert.equal(names[0], "All cases");
     assert.ok(names.includes("Rent dispute with landlord"));
     const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
     await act(async () => { setter.call(sel, "K1"); sel.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
@@ -755,8 +755,8 @@ test("the Matter filter asks the server for that matter only", async () => {
     assert.equal(__calls("listAgreements").at(-1).args[0].case_id, null);
     assert.equal(__calls("listAgreements").at(-1).args[0].unlinked, undefined);
 
-    // "Not linked to a matter": the server's unlinked filter, never a fake case id.
-    assert.equal(names[1], "Not linked to a matter");
+    // "Not linked to a case": the server's unlinked filter, never a fake case id.
+    assert.equal(names[1], "Not linked to a case");
     const notLinked = sel.querySelectorAll("option")[1].value;
     await act(async () => { setter.call(sel, notLinked); sel.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });

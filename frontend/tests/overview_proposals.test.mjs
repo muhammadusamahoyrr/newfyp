@@ -56,6 +56,10 @@ test.beforeEach(() => {
     api.__respond("listCases", { data: { items: [] } });
     api.__respond("getNotifications", { data: [] });
     api.__respond("listEngagements", { data: [] });
+    // The other things that can wait on the client (2026-12-05): none here.
+    api.__respond("listPayments", { data: [] });
+    api.__respond("myDocumentsV2", { data: { items: [], has_more: false } });
+    api.__respond("listAgreements", { data: { items: [], pages: 1 } });
 });
 test.after(() => dom.window.close());
 

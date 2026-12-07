@@ -8,10 +8,11 @@
 import { useState } from 'react';
 import { changePassword } from '@/lib/api.js';
 import { useAuth } from '@/context/AuthContext.jsx';
-import { Btn, Input } from '@/components/admin/AdminComponent.jsx';
+import { Btn, Input, Avatar } from '@/components/admin/AdminComponent.jsx';
+import { PageHeader } from '@/components/admin/adminKit.jsx';
 
 export function AccountSettings({ T }) {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const [pwd, setPwd] = useState({ current: '', next: '', confirm: '' });
   const [issue, setIssue] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -33,18 +34,25 @@ export function AccountSettings({ T }) {
   };
 
   return (
-    <div className="admin-page-enter" style={{ maxWidth: 520 }}>
-      <h2 style={{ color: T.text, fontSize: 20, fontWeight: 700, margin: '0 0 6px' }}>Account</h2>
-      <p style={{ color: T.textMuted, fontSize: 13, margin: '0 0 20px' }}>
-        Change your admin password. You will be signed out on every device and asked to sign in again.
-      </p>
-      <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 14, padding: 22 }}>
+    <div data-admin-account>
+      <PageHeader title="Account" sub="Your admin sign-in. Changing the password signs you out on every device." />
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 16, alignItems: 'start', maxWidth: 1040 }}>
+      <div className="ak-card" style={{ padding: 22 }}>
+        <b style={{ fontSize: 16 }}>Signed in as</b>
+        <div className="ak-nm" style={{ marginTop: 14 }}>
+          <Avatar name={user?.full_name || user?.email || 'Admin'} size={40} />
+          <span style={{ minWidth: 0 }}><b>{user?.full_name || 'Admin'}</b><small>{user?.email} · Admin</small></span>
+        </div>
+      </div>
+      <div className="ak-card" style={{ padding: 22 }}>
+        <b style={{ fontSize: 16, display: 'block', marginBottom: 14 }}>Change password</b>
         <Input T={T} label="Current password" type="password" value={pwd.current} onChange={set('current')} />
         <Input T={T} label="New password" type="password" value={pwd.next} onChange={set('next')}
           placeholder="8+ characters, a number and an uppercase letter" />
         <Input T={T} label="Confirm new password" type="password" value={pwd.confirm} onChange={set('confirm')} />
         {issue && <div role="alert" style={{ color: T.danger, fontSize: 12.5, margin: '0 0 12px' }}>{issue}</div>}
         <Btn T={T} onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Change password'}</Btn>
+      </div>
       </div>
     </div>
   );

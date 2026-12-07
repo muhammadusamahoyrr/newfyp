@@ -192,3 +192,27 @@ test("claims withdrawn from the answer are counted, not listed as if the answer 
     assert.doesNotMatch(text, /It is compoundable/);
     await view.unmount();
 });
+
+// 2026-12-03: "Transfer of Property Act 1882 §113" was listed under "NOT in
+// retrieved sources" and, in the same answer, under "Retrieved but not cited".
+// It was unresolved because the Act files several provisions under 113.
+test("a section whose number the Act shares is not called 'NOT in retrieved sources'", async () => {
+    serve({ turn: { data: { answer: "Section 113 of the Transfer of Property Act 1882 applies.", claims: [], citations: [
+        { statute: "Transfer of Property Act 1882", section: "113", status: "unresolved", reason: "section_not_checkable" },
+        { statute: "PPC 1860", section: "302", status: "unresolved" },
+        { statute: "Transfer of Property Act 1882", section: "113", status: "retrieved", chunk_id: "tpa-113" },
+    ] }, error: null, status: 200 } });
+    const view = await mount();
+    await type(view.container, "Relief against forfeiture for unpaid rent?");
+    await enter(view.container);
+    const text = view.container.textContent;
+    const shared = text.indexOf("files several provisions under this number");
+    const missing = text.indexOf("NOT in retrieved sources");
+    assert.ok(shared >= 0, "no caption for a shared section number");
+    assert.ok(missing >= 0, "a truly unresolved citation lost its caption");
+    // TPA 113 sits under the shared-number caption; PPC 302 under "NOT in retrieved".
+    const tpa = text.indexOf("Transfer of Property Act 1882 §113");
+    const ppc = text.indexOf("PPC 1860 §302");
+    assert.ok(shared < tpa && tpa < missing && missing < ppc, text.slice(shared - 20, ppc + 30));
+    await view.unmount();
+});

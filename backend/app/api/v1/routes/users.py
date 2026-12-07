@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import BaseModel
 
@@ -7,6 +9,7 @@ from app.dependencies import get_current_user, require_admin, require_lawyer
 from app.schemas.user import (
     LawyerProfileUpdate,
     MessageResponse,
+    MyProfileResponse,
     PasswordChange,
     UserProfileResponse,
     UserUpdate,
@@ -16,17 +19,77 @@ from app.services import kyc_documents, user_service
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("/me", response_model=UserProfileResponse)
+# ── Notification preferences and reminders (Module 7, 2026-12-05) ──────────
+class NotificationPrefsIn(BaseModel):
+    muted: list[str]
+
+
+class ReminderIn(BaseModel):
+    title: str
+    remind_at: datetime
+    note: str = ""
+    case_id: str | None = None
+
+
+@router.get("/me/notification-preferences")
+async def my_notification_prefs(current_user: dict = Depends(get_current_user)):
+    from app.services import notification_prefs
+    return await notification_prefs.get_prefs(current_user["_id"])
+
+
+@router.put("/me/notification-preferences")
+async def set_my_notification_prefs(body: NotificationPrefsIn, current_user: dict = Depends(get_current_user)):
+    from app.services import notification_prefs
+    return await notification_prefs.set_muted(current_user["_id"], body.muted)
+
+
+@router.get("/me/modules")
+async def my_modules(current_user: dict = Depends(get_current_user)):
+    """Which sidebar modules are on for this user (admin defaults + overrides)."""
+    from app.services import modules
+    return {"role": current_user.get("role"), "modules": await modules.for_user(current_user)}
+
+
+@router.get("/me/chat-usage")
+async def my_chat_usage(current_user: dict = Depends(get_current_user)):
+    """Today's AI questions against the admin's free daily limit (Module 9)."""
+    from app.services import platform_settings
+    return await platform_settings.chat_usage(str(current_user["_id"]))
+
+
+@router.get("/me/reminders")
+async def my_reminders(current_user: dict = Depends(get_current_user)):
+    from app.services import reminders
+    return {"items": await reminders.list_mine(current_user["_id"])}
+
+
+@router.post("/me/reminders")
+async def add_reminder(body: ReminderIn, current_user: dict = Depends(get_current_user)):
+    from app.services import reminders
+    return await reminders.create(current_user["_id"], current_user["role"], body.title, body.remind_at,
+                                  body.note, body.case_id)
+
+
+@router.delete("/me/reminders/{reminder_id}")
+async def cancel_reminder(reminder_id: str, current_user: dict = Depends(get_current_user)):
+    from app.services import reminders
+    await reminders.cancel(current_user["_id"], reminder_id)
+    return {"success": True}
+
+
+@router.get("/me", response_model=MyProfileResponse)
 async def get_me(current_user: dict = Depends(get_current_user)):
     return await user_service.get_profile(current_user["_id"])
 
 
-@router.patch("/me", response_model=UserProfileResponse)
+@router.patch("/me", response_model=MyProfileResponse)
 async def update_me(
     body: UserUpdate,
     current_user: dict = Depends(get_current_user),
 ):
     updates = body.model_dump(exclude_none=True)
+    if "date_of_birth" in updates:      # stored as text: a date, not a moment
+        updates["date_of_birth"] = updates["date_of_birth"].isoformat()
     return await user_service.update_profile(current_user["_id"], updates)
 
 

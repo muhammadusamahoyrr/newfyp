@@ -24,6 +24,12 @@ from app.services import appointment_disputes
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+class AdminUserListItem(UserProfileResponse):
+    """A Users-table row: the profile plus the sidebar modules this client or
+    lawyer cannot open (None for admins, who have no modules)."""
+    modules_off: list[str] | None = None
+
+
 @router.get("/kyc/{lawyer_id}/documents/{kind}")
 async def view_kyc_document(
     lawyer_id: str,
@@ -48,16 +54,23 @@ async def list_pending_kyc(current_user: dict = Depends(require_admin)):
     return await admin_service.list_pending_kyc()
 
 
+def _cancelled_note(n) -> str:
+    """What a support decision did to appointments, for the admin's toast."""
+    if not n:
+        return ""
+    return f" · {n} upcoming appointment{'' if n == 1 else 's'} cancelled and the other side told"
+
+
 @router.patch("/kyc/{lawyer_id}", response_model=StatusResponse)
 async def process_kyc(
     lawyer_id: str,
     body: KYCAction,
     current_user: dict = Depends(require_admin),
 ):
-    await admin_service.process_kyc(
+    n = await admin_service.process_kyc(
         lawyer_id, body.approved, body.rejection_reason, actor=current_user)
     action = "approved" if body.approved else "rejected"
-    return StatusResponse(success=True, message=f"KYC {action}")
+    return StatusResponse(success=True, message=f"KYC {action}{_cancelled_note(n)}")
 
 
 @router.get("/appointment-disputes", response_model=DisputeQueue)
@@ -125,7 +138,60 @@ async def embed_all_lawyers(current_user: dict = Depends(require_admin)):
 
 # ── User management ───────────────────────────────────────────────────────────
 
-@router.get("/users", response_model=PaginatedResponse[UserProfileResponse])
+# ── Sidebar modules on/off (2026-12-06) ──────────────────────────────────────
+@router.get("/modules")
+async def admin_module_defaults(current_user: dict = Depends(require_admin)):
+    from app.services import modules
+    return await modules.admin_defaults_view()
+
+
+@router.put("/modules")
+async def admin_set_module_default(body: dict, current_user: dict = Depends(require_admin)):
+    from app.services import modules
+    return await modules.set_role_default(current_user, body.get("role"), body.get("key"), body.get("on"))
+
+
+@router.get("/users/{user_id}/modules")
+async def admin_user_modules(user_id: str, current_user: dict = Depends(require_admin)):
+    from app.services import modules
+    return await modules.admin_user_view(user_id)
+
+
+@router.put("/users/{user_id}/modules")
+async def admin_set_user_module(user_id: str, body: dict, current_user: dict = Depends(require_admin)):
+    from app.services import modules
+    return await modules.set_user_override(current_user, user_id, body.get("key"), body.get("value"))
+
+
+# ── Free / Paid templates (Module 6, 2026-12-05) ────────────────────────────
+@router.get("/templates")
+async def admin_templates(current_user: dict = Depends(require_admin)):
+    from app.services import template_access
+    return {"items": await template_access.admin_list()}
+
+
+@router.put("/templates/{template_type}")
+async def admin_set_template_paid(template_type: str, body: dict, current_user: dict = Depends(require_admin)):
+    from app.services import template_access
+    if "plan" in body:      # Free / Professional / Firm (2026-12-06); "paid" is the older yes/no
+        return await template_access.set_plan(current_user, template_type[:64], body.get("plan"))
+    return await template_access.set_paid(current_user, template_type[:64], body.get("paid"))
+
+
+# ── System settings (Module 9, 2026-12-05) ───────────────────────────────────
+@router.get("/settings")
+async def get_platform_settings(current_user: dict = Depends(require_admin)):
+    from app.services import platform_settings
+    return await platform_settings.admin_view()
+
+
+@router.put("/settings")
+async def put_platform_settings(body: dict, current_user: dict = Depends(require_admin)):
+    from app.services import platform_settings
+    return await platform_settings.update(current_user, body)
+
+
+@router.get("/users", response_model=PaginatedResponse[AdminUserListItem])
 async def list_users(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -141,8 +207,9 @@ async def create_user(
     body: AdminUserCreate,
     current_user: dict = Depends(require_admin),
 ):
+    details = body.model_dump(exclude={"full_name", "email", "role", "confirm_access"}, exclude_none=True)
     return await admin_service.create_user(
-        body.full_name, str(body.email), body.role, actor=current_user)
+        body.full_name, str(body.email), body.role, actor=current_user, details=details)
 
 
 @router.patch("/users/{user_id}", response_model=UserProfileResponse)
@@ -175,8 +242,8 @@ async def delete_user(
     user_id: str,
     current_user: dict = Depends(require_admin),
 ):
-    await admin_service.delete_user(user_id, actor=current_user)
-    return StatusResponse(success=True, message="User deleted")
+    n = await admin_service.delete_user(user_id, actor=current_user)
+    return StatusResponse(success=True, message=f"User deleted{_cancelled_note(n)}")
 
 
 # ── Case management ───────────────────────────────────────────────────────────
@@ -187,9 +254,10 @@ async def list_admin_cases(
     page_size: int = Query(20, ge=1, le=100),
     status: str | None = Query(None),
     search: str | None = Query(None),
+    stale: bool = Query(False, description="Only live cases with no update for 30+ days"),
     current_user: dict = Depends(require_admin),
 ):
-    return await admin_service.list_admin_cases(page, page_size, status, search)
+    return await admin_service.list_admin_cases(page, page_size, status, search, stale)
 
 
 @router.post("/cases/{case_id}/end", response_model=StatusResponse)
@@ -200,8 +268,8 @@ async def end_case(
 ):
     """Close or dismiss a case, with a reason both parties are sent. The only
     case status an admin can change."""
-    await admin_service.end_case(case_id, body.status, body.reason, actor=current_user)
-    return StatusResponse(success=True, message=f"Case {body.status}")
+    out = await admin_service.end_case(case_id, body.status, body.reason, actor=current_user)
+    return StatusResponse(success=True, message=f"Case {body.status}{_cancelled_note(out.get('cancelled_appointments'))}")
 
 
 # ── Lawyer monitoring ─────────────────────────────────────────────────────────
@@ -344,3 +412,41 @@ async def lift_hold(
         success=True,
         message=("Hold lifted. This data resumes expiring on the normal "
                  "schedule." if lifted else "No standing hold on that target."))
+
+
+@router.get("/payments")
+async def list_payments(
+    days: int = Query(365, ge=0, le=3650),
+    current_user: dict = Depends(require_admin),
+):
+    """Every fee and lawyer plan asked or paid in the last `days` days
+    (0 = all time). View only: an admin cannot refund, cancel or move money."""
+    from app.services import payment_service
+
+    return await payment_service.admin_list_payments(days or None)
+
+
+@router.get("/payments/{payment_id}/receipt")
+async def payment_receipt(
+    payment_id: str,
+    current_user: dict = Depends(require_admin),
+):
+    """The same receipt the client gets. Each download is recorded."""
+    from app.api.v1.routes.payments import receipt_response
+    from app.services import payment_service
+
+    payment = await payment_service.admin_get_payment(payment_id)
+    response = receipt_response(payment, payment_id)
+    await admin_service._audit(current_user, "payment.receipt_viewed", payment_id)
+    return response
+
+
+@router.get("/appointments/per-day")
+async def appointments_per_day(
+    month: str = Query(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    current_user: dict = Depends(require_admin),
+):
+    """Appointments per day of one month (YYYY-MM), for the dashboard calendar.
+    Counts only."""
+    year, mon = (int(x) for x in month.split("-"))
+    return {"month": month, "days": await admin_service.appointments_per_day(year, mon)}

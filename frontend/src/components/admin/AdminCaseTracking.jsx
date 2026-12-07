@@ -1,231 +1,227 @@
 'use client';
-import { useState, useEffect, useCallback } from "react";
-import { Badge, Btn, Modal, Ic, EmptyState, Paginator } from "./components.jsx";
-import { IC } from "./icons.js";
-import { adminListCases, adminEndCase } from "@/lib/api.js";
-
-// Case Tracking is an OVERSIGHT view (2026-11-18).
+// Case tracking is an OVERSIGHT view (2026-11-18; redesigned 2026-12-05).
 //
-// It used to offer one-click buttons for every status, so an admin could move a
-// live case back to "draft" with no rule, no confirmation and no word to the
-// client or lawyer. A case's lifecycle belongs to its parties. The admin can
-// now only END a case that cannot end normally (close or dismiss), with a
-// reason that both parties are sent. The list also no longer carries the
-// client's description: a lawyer-client matter is confidential, and the server
-// sends this screen metadata only.
+// The admin can only END a case that cannot end normally (close or dismiss),
+// with a reason both parties are sent. The list carries metadata only: a
+// lawyer-client matter is confidential. New look: 4 cards, ONE filter row,
+// status pills with Download and a Table / Board switch, a details drawer.
+// "Not moving" means no update for 30+ days (from the case's last update).
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { Ic } from "./components.jsx";
+import { IC } from "./icons.js";
+import { PageHeader, StatCards, FilterBar, StatusPills, Drawer, Toast, fmtDay } from "./adminKit.jsx";
+import { adminListCases, adminEndCase } from "@/lib/api.js";
+const cancelNote = msg => (typeof msg === "string" && msg.includes(" · ") ? " · " + msg.split(" · ").slice(1).join(" · ") : "");
 
-// Backend status → display label + badge type
 const STATUS_META = {
-  draft:          { label: "Draft",          type: "gray"    },
-  open:           { label: "Open",           type: "info"    },
-  pending_lawyer: { label: "Pending Lawyer", type: "primary" },
-  in_progress:    { label: "In Progress",    type: "warn"    },
-  closed:         { label: "Closed",         type: "gray"    },
-  dismissed:      { label: "Dismissed",      type: "danger"  },
+  draft:          { label: "Draft",              color: "var(--ak-faint)" },
+  open:           { label: "Open",               color: "var(--ak-blue)" },
+  pending_lawyer: { label: "Waiting for lawyer", color: "var(--ak-gold)" },
+  in_progress:    { label: "In progress",        color: "var(--ak-teal-ink)" },
+  closed:         { label: "Closed",             color: "var(--ak-brand)" },
+  dismissed:      { label: "Dismissed",          color: "var(--ak-red)" },
 };
 const ALL_STATUSES = Object.keys(STATUS_META);
 const ENDED = new Set(["closed", "dismissed"]);
+const DAY = 864e5;
+const STALE_DAYS = 30;
+// The server's definition (admin_service.STALE_STATUSES): a draft is the
+// client's own unfinished intake and an ended case cannot move.
+const STALE_STATUSES = new Set(["open", "in_progress", "pending_lawyer"]);
+const daysSince = iso => iso ? Math.floor((Date.now() - new Date(iso)) / DAY) : null;
+const sm = s => STATUS_META[s] || { label: s || "—", color: "var(--ak-faint)" };
+const csv = (rows) => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
 
-function fmtDate(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
-export const CaseTracking = ({ T }) => {
-  const [sf, setSf]           = useState("all");
-  const [search, setSearch]   = useState("");
-  const [modal, setModal]     = useState(null);
+export const CaseTracking = ({ T, args }) => {
+  const [sf, setSf]           = useState(args?.status && STATUS_META[args.status] ? args.status : "all");
+  // Opened from another page (Payments → "Open case") with the case number filled in.
+  const [search, setSearch]   = useState(args?.search || "");
+  const [type, setType]       = useState("all");
+  const [view, setView]       = useState("table");
+  // The dashboard opens "not moving" or "waiting for a lawyer" already filtered.
+  const [stale, setStale]     = useState(Boolean(args?.stale));
+  const [open, setOpen]       = useState(null);
   const [cases, setCases]     = useState([]);
   const [total, setTotal]     = useState(0);
   const [page, setPage]       = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
-  const [toast, setToast]     = useState(null);      // { text, ok }
-  // The "end this case" form inside the details window.
+  const [toast, setToast]     = useState(null);
+  const [counts, setCounts]   = useState({});
   const [ending, setEnding]   = useState(null);      // { status, reason } | null
   const [saving, setSaving]   = useState(false);
   const [endError, setEndError] = useState(null);
-
   const showToast = (text, ok = true) => { setToast({ text, ok }); setTimeout(() => setToast(null), 3200); };
 
   const fetchCases = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const { data, error } = await adminListCases({
-      page,
-      pageSize: perPage,
-      status: sf !== "all" ? sf : undefined,
-      search: search || undefined,
-    });
-    if (!error && data) {
-      setCases(data.items || []);
-      setTotal(data.total || 0);
-    } else {
-      // A failed load is not "no cases": say so and offer a retry.
-      setLoadError(error?.message || "Could not load cases.");
-    }
+    const { data, error } = await adminListCases({ page, pageSize: view === "board" ? 100 : perPage, status: sf !== "all" ? sf : undefined, search: search || undefined, stale });
+    if (!error && data) { setCases(data.items || []); setTotal(data.total || 0); }
+    else setLoadError(error?.message || "Could not load cases.");   // a failed load is not "no cases"
     setLoading(false);
-  }, [page, perPage, sf, search]);
-
+  }, [page, perPage, sf, search, view, stale]);
   useEffect(() => { fetchCases(); }, [fetchCases]);
-  useEffect(() => { setPage(1); }, [sf, search]);
+  useEffect(() => { setPage(1); }, [sf, search, view, stale]);
 
-  const openDetails = (c) => { setModal(c); setEnding(null); setEndError(null); };
+  // Exact counts per status (one small read each) for the pills and cards.
+  const loadCounts = useCallback(async () => {
+    const res = await Promise.all(["all", ...ALL_STATUSES].map(s => adminListCases({ page: 1, pageSize: 1, status: s === "all" ? undefined : s })));
+    const st = await adminListCases({ page: 1, pageSize: 1, stale: true });
+    setCounts({ ...Object.fromEntries(["all", ...ALL_STATUSES].map((s, i) => [s, res[i]?.data?.total ?? 0])),
+      stale: st?.error ? null : (st?.data?.total ?? 0) });
+  }, []);
+  useEffect(() => { loadCounts(); }, [loadCounts]);
 
+  const types = useMemo(() => [...new Set(cases.map(c => c.case_type).filter(Boolean))].sort(), [cases]);
+  const rows = useMemo(() => cases.filter(c =>
+    type === "all" || c.case_type === type
+  ), [cases, type]);
+  // Every case on the platform, not this page's rows (it said "10 (this page)"
+  // beside a dashboard that said 9).
+  const staleCount = counts.stale ?? "…";
+
+  const openDetails = c => { setOpen(c); setEnding(null); setEndError(null); };
   const submitEnd = async () => {
-    if (!modal || !ending) return;
+    if (!open || !ending) return;
     const reason = ending.reason.trim();
     if (reason.length < 10) { setEndError("Give a reason of at least 10 characters. Both parties will see it."); return; }
-    setSaving(true);
-    setEndError(null);
-    const { error } = await adminEndCase(modal._id, ending.status, reason);
+    setSaving(true); setEndError(null);
+    const { data, error } = await adminEndCase(open._id, ending.status, reason);
     setSaving(false);
     if (error) { setEndError(error.message || "The case could not be ended."); return; }
-    showToast(`Case ${modal.case_number || ""} ${ending.status}. Both parties were notified.`);
-    setModal(null);
-    setEnding(null);
-    fetchCases();
+    showToast(`Case ${open.case_number || ""} ${ending.status}. Both parties were notified.${cancelNote(data?.message)}`);
+    setOpen(null); setEnding(null); fetchCases(); loadCounts();
+  };
+  const downloadCsv = () => {
+    const body = [["Case no.", "Title", "Type", "Status", "Client", "Lawyer", "Filed", "Last update"],
+      ...rows.map(c => [c.case_number, c.title, c.case_type, sm(c.status).label, c.client_name, c.lawyer_name || "Not hired yet", fmtDay(c.created_at), fmtDay(c.updated_at)])];
+    const url = URL.createObjectURL(new Blob([csv(body)], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = `attorneyai-cases-${sf}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const sm = (s) => STATUS_META[s] || { label: s || "—", type: "gray" };
+  const age = c => {
+    const d = daysSince(c.updated_at || c.created_at);
+    if (d == null) return <span className="ak-faint">—</span>;
+    const old = STALE_STATUSES.has(c.status) && d >= STALE_DAYS;
+    return <span className="ak-chip" style={{ "--c": old ? "var(--ak-gold)" : "var(--ak-faint)" }} title="Days since the last update">{old ? "⏱ " : ""}{d} day{d === 1 ? "" : "s"}</span>;
+  };
+  const grid = "124px minmax(150px,1.4fr) minmax(160px,1.3fr) 76px 100px 132px 84px";
+  const pillItems = [["all", "All", counts.all, "#5B6B70"], ...ALL_STATUSES.map(s => [s, STATUS_META[s].label, counts[s], STATUS_META[s].color])];
 
   return (
-    <div>
-      {toast && (
-        <div role={toast.ok ? "status" : "alert"} style={{ position: "fixed", bottom: 24, right: 24, zIndex: 999, background: toast.ok ? T.success : T.danger, color: "#fff", padding: "10px 18px", borderRadius: 10, fontSize: 13, fontWeight: 600, boxShadow: "0 4px 18px rgba(0,0,0,0.18)" }}>
-          {toast.text}
-        </div>
-      )}
+    <div data-admin-cases>
+      <Toast toast={toast} />
+      <PageHeader title="Case tracking" sub="Who, what kind and where each case stands. What is inside a case stays private to the client and lawyer." />
+      <StatCards items={[
+        { label: "All cases", value: counts.all ?? "…", color: "var(--ak-blue)", icon: IC.briefcase, a: [`Open ${counts.open ?? 0}`, "var(--ak-blue)"], b: [`In progress ${counts.in_progress ?? 0}`, "var(--ak-teal-ink)"] },
+        { label: "Waiting for a lawyer", value: counts.pending_lawyer ?? "…", color: "var(--ak-gold)", icon: IC.clock, onClick: () => setSf("pending_lawyer") },
+        { label: "Not moving", value: staleCount, color: "var(--ak-red)", icon: IC.flag, onClick: () => setStale(v => !v), a: [stale ? "Showing only these — click to show all" : `Live, no update in ${STALE_DAYS}+ days`, "var(--ak-gold)"] },
+        { label: "Ended", value: (counts.closed ?? 0) + (counts.dismissed ?? 0), color: "var(--ak-brand)", icon: IC.checkCircle, a: [`Closed ${counts.closed ?? 0}`, "var(--ak-brand)"], b: [`Dismissed ${counts.dismissed ?? 0}`, "var(--ak-red)"] },
+      ]} />
+      <FilterBar search={search} onSearch={setSearch} placeholder="Case number or title"
+        selects={[{ label: "Type", value: type, onChange: setType, options: [["all", "All types"], ...types.map(t => [t, t])] }]}
+        onClear={() => { setSearch(""); setType("all"); setStale(false); setSf("all"); }} />
+      <StatusPills value={sf} onChange={setSf} items={pillItems}
+        right={<>
+          <button type="button" className="ak-btn teal sm" onClick={downloadCsv} data-download><Ic d={IC.download} size={14} />Download</button>
+          <div role="group" aria-label="View" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--ak-card)", border: "1px solid var(--ak-line)" }}>
+            {[["table", "Table"], ["board", "Board"]].map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={view === k} data-view={k} onClick={() => setView(k)} className={`ak-btn sm ${view === k ? "mint" : "fill"}`}>{l}</button>
+            ))}
+          </div>
+        </>} />
 
-      <div style={{ marginBottom: 26 }}>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, color: T.text, letterSpacing: -0.5 }}>Case Tracking</h1>
-        <p style={{ margin: "4px 0 0", color: T.textMuted, fontSize: 14 }}>An overview of every case: who, what kind and where it stands. Case contents stay private to the client and lawyer.</p>
-      </div>
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
-        <button onClick={() => setSf("all")}
-          style={{ padding: "7px 14px", borderRadius: 9, border: `1px solid ${sf==="all" ? T.primary : T.border}`, background: sf==="all" ? T.primaryGlow2 : "transparent", color: sf==="all" ? T.primary : T.textMuted, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
-          All
-        </button>
-        {ALL_STATUSES.map(s => (
-          <button key={s} onClick={() => setSf(s)}
-            style={{ padding: "7px 14px", borderRadius: 9, border: `1px solid ${sf===s ? T.primary : T.border}`, background: sf===s ? T.primaryGlow2 : "transparent", color: sf===s ? T.primary : T.textMuted, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
-            {STATUS_META[s].label}
-          </button>
-        ))}
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 9, padding: "7px 12px" }}>
-          <Ic d={IC.search} size={14} color={T.textFaint} />
-          <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search by case # or title..."
-            style={{ background: "none", border: "none", outline: "none", color: T.text, fontSize: 13, width: 190 }} />
-          {search && <button onClick={() => { setSearch(""); setPage(1); }} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}><Ic d={IC.x} size={13} color={T.textFaint} /></button>}
-        </div>
-      </div>
-
-      {loading ? (
-        <div style={{ padding: 40, textAlign: "center", color: T.textMuted, fontSize: 14 }}>Loading cases…</div>
-      ) : loadError ? (
-        <div role="alert" style={{ padding: 28, textAlign: "center", background: T.card, border: `1px solid ${T.danger}`, borderRadius: 14 }}>
-          <div style={{ color: T.danger, fontSize: 14, fontWeight: 600, marginBottom: 10 }}>{loadError}</div>
-          <Btn T={T} variant="outline" onClick={fetchCases}>Retry</Btn>
-        </div>
-      ) : cases.length === 0 ? (
-        <EmptyState T={T} icon={IC.briefcase} title="No cases found" sub="Try a different filter or search term."
-          actionLabel="Clear" onAction={() => { setSf("all"); setSearch(""); setPage(1); }} />
-      ) : (
-        <>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {cases.map(c => (
-              <div key={c._id} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 14, padding: 20, boxShadow: T.shadowCard }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
-                      <span style={{ color: T.primary, fontWeight: 600, fontSize: 14 }}>{c.case_number || "—"}</span>
-                      <Badge label={sm(c.status).label} type={sm(c.status).type} T={T} />
-                      <Badge label={c.case_type || "—"} type="gray" T={T} />
-                    </div>
-                    <div style={{ color: T.textMuted, fontSize: 13 }}>
-                      {c.title && <span style={{ color: T.textDim, marginRight: 8 }}>{c.title}</span>}
-                      {c.client_name && <span>Client: <span style={{ color: T.textDim }}>{c.client_name}</span></span>}
-                      <span style={{ marginLeft: 12 }}>Lawyer: <span style={{ color: T.textDim }}>{c.lawyer_name || "Unassigned"}</span></span>
-                    </div>
+      {loading ? <div className="ak-card ak-empty">Loading cases…</div>
+        : loadError ? <div role="alert" className="ak-card ak-empty"><b style={{ color: "var(--ak-red)" }}>{loadError}</b><button className="ak-btn fill sm" onClick={fetchCases}>Retry</button></div>
+        : rows.length === 0 ? <div className="ak-card ak-empty"><b>No cases found</b>Try a different filter or search term.</div>
+        : view === "board" ? (
+          <div data-cases-board style={{ display: "grid", gridTemplateColumns: `repeat(${ALL_STATUSES.length}, minmax(190px, 1fr))`, gap: 10, overflowX: "auto", alignItems: "start" }}>
+            {ALL_STATUSES.map(s => {
+              const list = rows.filter(c => c.status === s);
+              return (
+                <div key={s} className="ak-card" style={{ padding: 10, background: "var(--ak-surface2)" }} data-board-col={s}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 13.5, padding: "2px 4px 8px" }}>
+                    <i style={{ width: 9, height: 9, borderRadius: "50%", background: STATUS_META[s].color }} />{STATUS_META[s].label}<span className="ak-faint" style={{ marginLeft: "auto" }}>{list.length}</span>
                   </div>
-                  <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-                    <div style={{ color: T.textFaint, fontSize: 12 }}>Filed: {fmtDate(c.created_at)}</div>
-                    <button onClick={() => openDetails(c)} style={{ display: "flex", gap: 6, alignItems: "center", padding: "7px 14px", border: `1px solid ${T.border}`, borderRadius: 9, background: "transparent", color: T.textMuted, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
-                      <Ic d={IC.eye} size={13} color={T.textMuted} /> View Details
+                  {list.map(c => (
+                    <button key={c._id} type="button" className="ak-card" onClick={() => openDetails(c)} style={{ display: "block", width: "100%", textAlign: "left", padding: 10, marginBottom: 8, cursor: "pointer", font: "inherit", color: "var(--ak-ink)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}><span className="ak-mono" style={{ color: "var(--ak-teal-ink)" }}>{c.case_number || "—"}</span>{age(c)}</div>
+                      <div style={{ fontWeight: 800, fontSize: 13.5, margin: "4px 0" }}>{c.title || "Untitled case"}</div>
+                      <div className="ak-faint">{c.client_name || "—"} → {c.lawyer_name || "no lawyer yet"}</div>
                     </button>
-                  </div>
+                  ))}
+                  {!list.length && <div className="ak-faint" style={{ padding: 6 }}>Nothing here</div>}
                 </div>
+              );
+            })}
+          </div>
+        ) : (
+          <section className="ak-tbl" data-cases-table>
+            <div className="ak-tr ak-th" style={{ "--g": grid }}><span>Case no.</span><span>Title</span><span>Client → Lawyer</span><span>Type</span><span>Last update</span><span>Status</span><span /></div>
+            {rows.map(c => (
+              <div key={c._id} className="ak-tr" style={{ "--g": grid }} data-case-row={c._id}>
+                <span className="ak-mono" style={{ color: "var(--ak-teal-ink)" }}>{c.case_number || "—"}</span>
+                <span style={{ minWidth: 0 }}><b data-case-title title={c.title || ""} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", lineHeight: 1.3, overflowWrap: "anywhere" }}>{c.title || "Untitled case"}</b><span className="ak-faint">Filed {fmtDay(c.created_at)}</span></span>
+                <span style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.client_name || "—"} <span className="ak-faint">→</span> {c.lawyer_name || <span className="ak-faint">Not hired yet</span>}</span>
+                <span className="ak-faint">{c.case_type || "—"}</span>
+                <span>{age(c)}</span>
+                <span><span className="ak-chip" style={{ "--c": sm(c.status).color }}>{sm(c.status).label}</span></span>
+                <span style={{ textAlign: "right" }}><button type="button" className="ak-btn teal sm" onClick={() => openDetails(c)}>Details</button></span>
               </div>
             ))}
-          </div>
-          <div style={{ marginTop: 14 }}>
-            <Paginator T={T} total={total} page={page} perPage={perPage} onPage={setPage} onPerPage={n => { setPerPage(n); setPage(1); }} />
-          </div>
-        </>
-      )}
-
-      <Modal open={!!modal} onClose={() => { if (!saving) setModal(null); }} title="Case Details" T={T}>
-        {modal && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14 }}>
-              <span style={{ color: T.primary, fontWeight: 700, fontSize: 15 }}>{modal.case_number || "—"}</span>
-              <Badge label={sm(modal.status).label} type={sm(modal.status).type} T={T} />
+            <div className="ak-foot">
+              <span>Showing {rows.length} of {total}</span><span style={{ flex: 1 }} />
+              <label style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>Rows per page
+                <select className="ak-sel" style={{ width: 76, height: 32 }} value={perPage} onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }}>{[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}</select>
+              </label>
+              <span>Page {page} of {Math.max(1, Math.ceil(total / perPage))}</span>
+              <button type="button" className="ak-ic" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>‹</button>
+              <button type="button" className="ak-ic" aria-label="Next page" disabled={page >= Math.ceil(total / perPage)} onClick={() => setPage(p => p + 1)}>›</button>
             </div>
-            {[
-              ["Title",       modal.title || "—"],
-              ["Type",        modal.case_type || "—"],
-              ["Client",      modal.client_name || "—"],
-              ["Lawyer",      modal.lawyer_name || "Unassigned"],
-              ["Province",    modal.province || "—"],
-              ["Filed",       fmtDate(modal.created_at)],
-              ["Last Update", fmtDate(modal.updated_at)],
-              ...(modal.closed_at ? [["Ended", fmtDate(modal.closed_at)]] : []),
-            ].map(([k, v]) => (
-              <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: `1px solid ${T.border}40` }}>
-                <span style={{ color: T.textMuted, fontSize: 13 }}>{k}</span>
-                <span style={{ color: T.text, fontWeight: 600, fontSize: 13 }}>{v}</span>
-              </div>
-            ))}
-            <p style={{ margin: "12px 0 0", fontSize: 11.5, color: T.textFaint }}>
-              The case's story, documents and messages are private to the client and lawyer and are not shown here.
-            </p>
+          </section>)}
 
-            {!ENDED.has(modal.status) && !ending && (
-              <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <Btn T={T} variant="ghost" onClick={() => setEnding({ status: "closed", reason: "" })}>Close case…</Btn>
-                <Btn T={T} variant="ghost" onClick={() => setEnding({ status: "dismissed", reason: "" })}>Dismiss case…</Btn>
-              </div>
-            )}
-
-            {ending && (
-              <div style={{ marginTop: 16, padding: 14, border: `1px solid ${T.warn}`, borderRadius: 10, background: `${T.warn}10` }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: T.text, marginBottom: 6 }}>
-                  {ending.status === "closed" ? "Close this case" : "Dismiss this case"}
-                </div>
-                <div style={{ fontSize: 12, color: T.textMuted, marginBottom: 10 }}>
-                  Use this only when the client and lawyer cannot end the case themselves. It cannot be undone here.
-                  The client and the lawyer will both be sent your reason.
-                </div>
-                <label htmlFor="admin-end-reason" style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: T.textMuted, marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.6 }}>Reason</label>
-                <textarea id="admin-end-reason" value={ending.reason} maxLength={500} rows={3}
-                  onChange={e => setEnding(p => ({ ...p, reason: e.target.value }))}
-                  style={{ width: "100%", boxSizing: "border-box", background: T.inputBg, border: `1px solid ${T.border}`, borderRadius: 9, padding: "9px 12px", color: T.text, fontSize: 13, resize: "vertical", fontFamily: "inherit" }} />
-                {endError && <div role="alert" style={{ color: T.danger, fontSize: 12.5, marginTop: 8 }}>{endError}</div>}
-                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
-                  <Btn T={T} variant="ghost" onClick={() => { setEnding(null); setEndError(null); }} disabled={saving}>Cancel</Btn>
-                  <Btn T={T} variant="danger" onClick={submitEnd} disabled={saving}>{saving ? "Saving…" : (ending.status === "closed" ? "Close case" : "Dismiss case")}</Btn>
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
-              <Btn T={T} variant="ghost" onClick={() => setModal(null)} disabled={saving}>Close</Btn>
+      <Drawer open={!!open} onClose={() => { if (!saving) setOpen(null); }} label="Case details">
+        {open && (<>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span className="ak-mono" style={{ color: "var(--ak-teal-ink)", flex: 1 }}>{open.case_number || "—"}</span>
+            <button type="button" className="ak-ic" aria-label="Close" onClick={() => setOpen(null)} disabled={saving}><Ic d={IC.x} size={15} /></button>
+          </div>
+          <h2>{open.title || "Untitled case"}</h2>
+          <span className="ak-chip" style={{ "--c": sm(open.status).color }}>{sm(open.status).label}</span>
+          <dl className="ak-kv">
+            <dt>Type</dt><dd>{open.case_type || "—"}</dd>
+            <dt>Client</dt><dd>{open.client_name || "—"}</dd>
+            <dt>Lawyer</dt><dd>{open.lawyer_name || "Not hired yet"}</dd>
+            <dt>Province</dt><dd>{open.province || "—"}</dd>
+            <dt>Filed</dt><dd>{fmtDay(open.created_at)}</dd>
+            <dt>Last update</dt><dd>{fmtDay(open.updated_at)}</dd>
+            {open.closed_at && <><dt>Ended</dt><dd>{fmtDay(open.closed_at)}</dd></>}
+          </dl>
+          <p className="ak-faint">The case's story, documents and messages are private to the client and lawyer and are not shown here.</p>
+          {!ENDED.has(open.status) && !ending && (
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button type="button" className="ak-btn fill sm" onClick={() => setEnding({ status: "closed", reason: "" })}>Close case…</button>
+              <button type="button" className="ak-btn fill sm" onClick={() => setEnding({ status: "dismissed", reason: "" })}>Dismiss case…</button>
             </div>
-          </>
-        )}
-      </Modal>
+          )}
+          {ending && (
+            <div className="ak-card" style={{ marginTop: 14, padding: 14, borderColor: "var(--ak-gold)" }}>
+              <b>{ending.status === "closed" ? "Close this case" : "Dismiss this case"}</b>
+              <p className="ak-faint" style={{ margin: "6px 0 0" }}>Use this only when the client and lawyer cannot end the case themselves. It cannot be undone here. Both will be sent your reason.</p>
+              <label className="ak-lbl" htmlFor="admin-end-reason">Reason</label>
+              <textarea id="admin-end-reason" className="ak-ta" value={ending.reason} maxLength={500} onChange={e => setEnding(p => ({ ...p, reason: e.target.value }))} />
+              {endError && <div role="alert" className="ak-err">{endError}</div>}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
+                <button type="button" className="ak-btn fill sm" onClick={() => { setEnding(null); setEndError(null); }} disabled={saving}>Cancel</button>
+                <button type="button" className="ak-btn red sm" onClick={submitEnd} disabled={saving}>{saving ? "Saving…" : (ending.status === "closed" ? "Close case" : "Dismiss case")}</button>
+              </div>
+            </div>
+          )}
+        </>)}
+      </Drawer>
     </div>
   );
 };

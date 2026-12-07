@@ -119,6 +119,8 @@ async def quick_notice(
     allowed = {"legal_notice", "fir_application", "complaint_154_3", "petition_22a", "fia_cybercrime"}
     if body.template_type not in allowed:
         raise AppValidationError(f"template_type must be one of {sorted(allowed)}")
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, body.template_type)
 
     from app.services import document_writer
     fp = document_writer.request_fingerprint("quick-notice", body.model_dump())
@@ -167,6 +169,8 @@ async def generate_document(
     Step 2 — generate PDF from (user-reviewed) fields.
     Pass fields={} to auto-extract from case description.
     """
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, body.template_type.value)
     return await document_service.generate_document(
         case_id=body.case_id,
         client_id=current_user["_id"],
@@ -213,6 +217,12 @@ class TemplateSpec(BaseModel):
     # Of those, the ones the builder receives as an object or list. A text
     # input here collects a string and the document renders an empty table.
     structured_fields: list[str]
+    # Free unless the admin marked it Paid; `locked` = Paid and this user
+    # has no paid plan (Module 6, 2026-12-05).
+    paid: bool = False
+    locked: bool = False
+    plan: str = "free"          # free | professional | firm
+    plan_name: str = "Free"     # as the website names the plans
     system_issued: bool
     # Free prose written by a lawyer rather than a named instrument. Held back
     # from the template picker: listing it among twenty named documents would
@@ -251,7 +261,8 @@ async def list_templates(
             item["drafting_mode"] = "ai"
         else:
             item["drafting_mode"] = "manual"
-    return items
+    from app.services.template_access import annotate
+    return await annotate(items, current_user)
 
 
 @router.get("/requirements/{template_type}")

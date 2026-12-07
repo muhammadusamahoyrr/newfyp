@@ -91,9 +91,11 @@ async function mount(initialPage = "dashboard") {
         text: () => container.textContent,
         openBell: async () => click(container.querySelector('button[title="Notifications"]')),
         row: (title) => [...container.querySelectorAll("div")].find(d => d.style.cursor === "pointer" && d.textContent.startsWith(title)),
+        // By the row's name, not its whole text: rows now begin with their
+        // menu number ("3." before "Cases", 2026-12-03).
         navBadge: (label) => {
-            const btn = [...container.querySelectorAll("button")].find(b => b.textContent.startsWith(label));
-            return btn ? btn.textContent.slice(label.length) : null;
+            const btn = [...container.querySelectorAll("button")].find(b => b.querySelector(".ln-label")?.textContent === label);
+            return btn ? (btn.querySelector(".ln-badge")?.textContent ?? "") : null;
         },
         unmount: () => act(async () => root.unmount()).then(() => container.remove()),
     };

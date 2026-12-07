@@ -345,8 +345,11 @@ test("the header buttons match the bar's height", async () => {
     const sortBtn = allButtons(view.container).find(b => b.textContent.trim() === "Sort");
     assert.equal(exportBtn.style.height, "40px");
     assert.equal(newBtn.style.height, "40px");
-    // Sort sits in the one-line filter bar (2026-10-11), at the tab group's height.
-    assert.equal(sortBtn.style.height, "40px");
+    // Sort is a labelled field in the Find a case card (2026-12-04); its
+    // 40px height comes from the .ch-fieldbtn rule, as the search beside it.
+    assert.equal(sortBtn.className, "ch-fieldbtn");
+    assert.ok(view.container.querySelector("[data-case-filters]").contains(sortBtn), "Sort is not in the filter card");
+    assert.ok(view.container.querySelector("[data-case-filters]").contains(view.container.querySelector('input[aria-label="Search cases"]')), "Search is not in the filter card");
     await view.unmount();
 });
 
@@ -880,6 +883,106 @@ test("rows say 'Step N of 6' and show the next step as a button", async () => {
     await view.unmount();
 });
 
+/* 2026-12-04: the client's My Cases columns -- Next step in words, ONE Next
+ * action button, then bare icons that open the case on their tab. */
+test("rows: Next step is text, one Next action, and icons open the case on a tab", async () => {
+    const DUE = kase(5, "in_progress", [hearing("h5", addDays(-3), "Arguments")]);
+    api.__respond("listCases", { data: { items: [SOON, NONE, DUE] }, error: null });
+    const view = await mount();
+    const heads = [...view.container.querySelectorAll(".ch-cols span")].map(s => s.textContent);
+    assert.deepEqual(heads, ["#", "Case", "Client", "Stage", "Next hearing", "Next step", "Next action", "Actions"]);
+    assert.equal(view.container.querySelector(".ch-group"), null, "a group heading line is back above the rows");
+    assert.doesNotMatch(view.container.textContent, /Set the first hearing date to plan the case/);
+    const row = (no) => [...view.container.querySelectorAll('[data-row="case"]')].find(r => r.textContent.includes(no));
+    assert.equal(row("CIV-2026-003").querySelector("[data-next-step]").textContent, "Set the first hearing date");
+    assert.equal(row("CIV-2026-005").querySelector("[data-next-step]").textContent, "Record what the court decided");
+    // One button in Next action: Set the date replaces Open, it is not beside it.
+    assert.equal(row("CIV-2026-003").querySelectorAll(".ch-next button").length, 1);
+    assert.deepEqual([...row("CIV-2026-001").querySelectorAll("[data-case-actions] button")].map(b => b.getAttribute("aria-label")),
+        ["Open case", "Messages", "Schedule", "Tasks", "Documents"]);
+    await click(row("CIV-2026-001").querySelector('[data-case-tab-link="messages"]'));
+    assert.equal(tab(view.container, "Messages")?.getAttribute("aria-selected"), "true", "the Messages icon did not open Messages");
+    await view.unmount();
+});
+
+/* 2026-12-04: a select circle and serial number lead each row; the Columns
+ * menu hides a column (remembered); selected cases can be exported. */
+test("rows: serial numbers, select circles with select-all, and a Columns menu", async () => {
+    window.localStorage.removeItem("aai-lawyer-cases-cols");
+    api.__respond("listCases", { data: { items: [SOON, NONE, LATER] }, error: null });
+    let view = await mount();
+    const rows = () => [...view.container.querySelectorAll('[data-row="case"]')];
+    // Serials run 1..N over every row shown (the hire request first, then cases).
+    const all = [...view.container.querySelectorAll("[data-row]")];
+    assert.deepEqual(all.map(r => r.querySelector("[data-serial]").textContent), all.map((_, i) => String(i + 1)));
+    assert.equal(view.container.querySelector('[data-row="request"] [data-select-case]'), null, "a hire request can be selected");
+    // The rows are as wide as every column at its minimum (so the header band and
+    // row lines reach the Actions icons when the table scrolls): 1032 + 8 gaps + padding.
+    assert.equal(view.container.querySelector("section.ch-list").style.getPropertyValue("--ch-minw"), "1166px");
+    // Ticking a circle selects; it does not open the case.
+    await click(rows()[0].querySelector("[data-select-case]"));
+    assert.equal(view.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent.startsWith("Overview"), false, "the circle opened the case");
+    assert.equal(rows()[0].querySelector("[data-select-case]").getAttribute("aria-checked"), "true");
+    assert.match(view.container.querySelector("[data-selection-bar]").textContent, /1 of 3 cases selected/);
+    await click(view.container.querySelector("[data-select-all]"));
+    assert.ok(rows().every(r => r.querySelector("[data-select-case]").getAttribute("aria-checked") === "true"), "select-all left a row out");
+    await click(view.container.querySelector("[data-clear-selection]"));
+    assert.match(view.container.querySelector("[data-selection-bar]").textContent, /0 of 3 cases selected/);
+    // Columns: hide Client; Case and Actions cannot be hidden; it is remembered.
+    await click(buttonText(view.container, "Columns"));
+    assert.ok(view.container.querySelector('[data-cols-menu] input[data-col="case"]').disabled);
+    await click(view.container.querySelector('[data-cols-menu] input[data-col="client"]'));
+    const heads = () => [...view.container.querySelectorAll(".ch-cols span")].map(s => s.textContent);
+    assert.deepEqual(heads(), ["#", "Case", "Stage", "Next hearing", "Next step", "Next action", "Actions"]);
+    assert.equal(rows()[0].querySelector(".ch-client"), null, "a hidden column's cells stayed");
+    // One button at the bottom: "Deselect all" while any optional column
+    // shows (Case and Actions stay), then "Select all" brings them back.
+    const allBtn = () => view.container.querySelector("[data-cols-menu] [data-cols]");
+    assert.equal(view.container.querySelectorAll("[data-cols-menu] [data-cols]").length, 1, "the menu has more than one bottom button");
+    assert.equal(allBtn().textContent, "Deselect all");
+    await click(allBtn());
+    assert.deepEqual(heads(), ["#", "Case", "Actions"]);
+    assert.equal(allBtn().textContent, "Select all");
+    await click(allBtn());
+    assert.deepEqual(heads(), ["#", "Case", "Client", "Stage", "Next hearing", "Next step", "Next action", "Actions"]);
+    await click(view.container.querySelector('[data-cols-menu] input[data-col="client"]'));
+    await view.unmount();
+    view = await mount();
+    assert.deepEqual(heads(), ["#", "Case", "Stage", "Next hearing", "Next step", "Next action", "Actions"], "the hidden column was not remembered");
+    window.localStorage.removeItem("aai-lawyer-cases-cols");
+    await view.unmount();
+});
+
+test("pages: 'Showing N of M' on the left, Rows per page and Page X of Y on the right", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => kase(i + 1, "open"));
+    api.__respond("listCases", { data: { items: many }, error: null });
+    api.__respond("listEngagements", { data: [], error: null });
+    const view = await mount();
+    const foot = () => view.container.querySelector("[data-cases-footer]");
+    const serials = () => [...view.container.querySelectorAll("[data-row] [data-serial]")].map(x => x.textContent);
+    assert.equal(view.container.querySelectorAll("[data-row]").length, 10, "page 1 is not 10 rows");
+    assert.equal(foot().querySelector("[data-cases-showing]").textContent, "Showing 10 of 12");
+    assert.equal(foot().querySelector("[data-cases-page]").textContent, "Page 1 of 2");
+    assert.ok(foot().querySelector('[aria-label="Previous page"]').disabled);
+    // Showing sits before Rows per page (left), the arrows last (right).
+    const order = [...foot().querySelectorAll("[data-cases-showing], [data-cases-per-page], [aria-label='Next page']")].map(x => x.getAttribute("aria-label") || (x.matches("select") ? "per" : "showing"));
+    assert.deepEqual(order, ["showing", "per", "Next page"]);
+    await click(foot().querySelector('[aria-label="Next page"]'));
+    assert.deepEqual(serials(), ["11", "12"], "page 2 serials do not carry on");
+    assert.equal(foot().querySelector("[data-cases-showing]").textContent, "Showing 2 of 12");
+    assert.ok(foot().querySelector('[aria-label="Next page"]').disabled);
+    // A different view starts on page 1.
+    await click(tab(view.container, "Not filed yet"));
+    assert.equal(foot().querySelector("[data-cases-page]").textContent, "Page 1 of 2");
+    // 25 per page shows them all.
+    const sel = foot().querySelector("[data-cases-per-page]");
+    await act(async () => { sel.value = "25"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    assert.equal(view.container.querySelectorAll("[data-row]").length, 12);
+    assert.equal(foot().querySelector("[data-cases-page]").textContent, "Page 1 of 1");
+    await view.unmount();
+});
+
 /* 2026-11-27 ("A refined"): the case page shows each thing once. With no
  * hearing yet, the Next step card holds the form and the case file marks
  * "First hearing" as that step instead of offering a second Add. */
@@ -894,5 +997,20 @@ test("case page: the first hearing is the next step once, and Message lives on t
     assert.equal(buttonText(view.container, "Message client"), undefined, "Message client is back in the header");
     await click(buttonText(view.container.querySelector("[data-client-card]"), "Message"));
     assert.equal(view.container.querySelector('[role="tab"][aria-selected="true"]').textContent.trim().startsWith("Messages"), true);
+    await view.unmount();
+});
+
+/* 2026-12-04, option A of the case-menu preview: the case's sections are
+ * underline tabs, each with its own icon, in the same order as before. */
+test("case page: the section tabs are underline tabs, each with an icon", async () => {
+    const view = await mount({ openAt: NONE.case_number });
+    const list = view.container.querySelector('[role="tablist"][aria-label="Case sections"]');
+    assert.ok(list.classList.contains("cw-tabs"));
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    assert.deepEqual(tabs.map(b => b.textContent.replace(/\d+$/, "").trim()), ["Overview", "Schedule", "Messages", "Tasks", "Documents"]);
+    assert.ok(tabs.every(b => b.querySelector("svg")), "a tab has no icon");
+    assert.equal(new Set(tabs.map(b => b.querySelector("svg").innerHTML)).size, 5, "two tabs share one icon");
+    await click(tabs[3]);
+    assert.equal(list.querySelector('[aria-selected="true"]').textContent.trim().startsWith("Tasks"), true);
     await view.unmount();
 });

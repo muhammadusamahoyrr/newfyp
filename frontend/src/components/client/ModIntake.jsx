@@ -126,7 +126,7 @@ const GROUNDING_NOTE = {
     // Evidence-gate statuses (2026-10-12): the case is saved, but no law could be
     // relied on, so the summary repeats only what you told us.
     no_relevant_evidence: "No law in our library matched your situation closely enough to rely on, so this summary only restates what you told us. A qualified lawyer should advise on the law.",
-    wrong_jurisdiction: "Our library does not hold the law of your province for this matter, so no law is cited. A lawyer practising in your province should advise you.",
+    wrong_jurisdiction: "Our library does not hold the law of your province for this case, so no law is cited. A lawyer practising in your province should advise you.",
     outdated_or_superseded: "The provisions that matched have been repealed or replaced, so they are not shown as current law. A qualified lawyer should confirm the law in force.",
     corpus_not_capable: "Part of your request needs information our legal library does not contain (such as a current rate, a court statistic or a personal record). A lawyer or the relevant office can provide it.",
     needs_clarification: "There is not enough detail yet to identify the law. Add what happened — who, what, when and where — or let a lawyer review it.",
@@ -664,7 +664,7 @@ const ModIntake = () => {
     // The rail (2026-10-10): each step's name, and a line saying what was
     // chosen once it is done. The case file shows the same answers.
     const caseTypeName = CASE_TYPES.find(c => c.value === caseTypeInput)?.label?.replace(" Law", "") || "";
-    const caseNameSuggestion = [caseTypeName ? `${caseTypeName} matter` : "My matter",
+    const caseNameSuggestion = [caseTypeName ? `${caseTypeName} case` : "My case",
         PROVINCES.find(p => p.value === province)?.label || ""].filter(Boolean).join(" · ");
     const caseNameValue = caseName ?? caseNameSuggestion;
     const caseNameOk = caseNameValue.trim().length >= 3 && caseNameValue.trim().length <= 80;
@@ -1900,7 +1900,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             <div className="in-head">
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <h1 className="in-title" style={{ fontFamily: DOCS_FONT }}>{T("Legal Intake", "قانونی درخواست")}</h1>
-                    <div className="in-sub" style={{ fontFamily: DOCS_FONT }}>{T("Tell us about your matter — we turn it into a structured case you can send to a lawyer.", "اپنا معاملہ بتائیں — ہم اسے ایک منظم کیس بنا دیں گے جو آپ وکیل کو بھیج سکیں۔")}</div>
+                    <div className="in-sub" style={{ fontFamily: DOCS_FONT }}>{T("Tell us about your case — we turn it into a structured case you can send to a lawyer.", "اپنا معاملہ بتائیں — ہم اسے ایک منظم کیس بنا دیں گے جو آپ وکیل کو بھیج سکیں۔")}</div>
                 </div>
                 <span className="in-meta"><span className="dot" aria-hidden="true" />{T("Saved after each step", "ہر مرحلے کے بعد محفوظ")}</span>
                 <button type="button" className="in-filebtn" aria-expanded={fileOpen} aria-controls="in-case-file" onClick={() => setFileOpen(o => !o)}>
@@ -1919,10 +1919,10 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                         <div style={{ flex: 1, minWidth: 0 }}>
                             {draftChoice.case_id ? <>
                             <h2 className="in-card-title">{T("You have a case waiting for confirmation", "آپ کا ایک کیس تصدیق کا منتظر ہے")}</h2>
-                            <div className="in-card-sub">{T("It was analysed but not confirmed yet, so no lawyer can see it. Continue it, or start a new matter — it will stay here.", "اس کا تجزیہ ہو چکا ہے مگر تصدیق نہیں ہوئی، اس لیے کوئی وکیل اسے نہیں دیکھ سکتا۔ اسے جاری رکھیں، یا نیا معاملہ شروع کریں — یہ یہیں رہے گا۔")}</div>
+                            <div className="in-card-sub">{T("It was analysed but not confirmed yet, so no lawyer can see it. Continue it, or start a new case — it will stay here.", "اس کا تجزیہ ہو چکا ہے مگر تصدیق نہیں ہوئی، اس لیے کوئی وکیل اسے نہیں دیکھ سکتا۔ اسے جاری رکھیں، یا نیا معاملہ شروع کریں — یہ یہیں رہے گا۔")}</div>
                             </> : <>
-                            <h2 className="in-card-title" data-unfinished-choice>{T("You have an unfinished matter", "آپ کا ایک نامکمل معاملہ ہے")}</h2>
-                            <div className="in-card-sub">{T(`You stopped at step ${Math.min(Number(draftChoice.current_step) || 2, 3)}. Continue where you left off, or start a new matter — your answers stay saved.`, `آپ مرحلہ ${Math.min(Number(draftChoice.current_step) || 2, 3)} پر رکے تھے۔ وہیں سے جاری رکھیں، یا نیا معاملہ شروع کریں — آپ کے جوابات محفوظ رہیں گے۔`)}</div>
+                            <h2 className="in-card-title" data-unfinished-choice>{T("You have an unfinished case", "آپ کا ایک نامکمل معاملہ ہے")}</h2>
+                            <div className="in-card-sub">{T(`You stopped at step ${Math.min(Number(draftChoice.current_step) || 2, 3)}. Continue where you left off, or start a new case — your answers stay saved.`, `آپ مرحلہ ${Math.min(Number(draftChoice.current_step) || 2, 3)} پر رکے تھے۔ وہیں سے جاری رکھیں، یا نیا معاملہ شروع کریں — آپ کے جوابات محفوظ رہیں گے۔`)}</div>
                             </>}
                         </div>
                     </header>
@@ -1941,7 +1941,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     </div>
                     <footer className="in-foot">
                         <button type="button" className="in-back" data-start-new disabled={intakeBooting} onClick={startNewMatter}>
-                            {T("Start a new matter", "نیا معاملہ شروع کریں")}
+                            {T("Start a new case", "نیا مقدمہ شروع کریں")}
                         </button>
                         <span className="why" />
                         <button type="button" className="in-next" data-continue-draft onClick={continueDraft}>
@@ -1988,7 +1988,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     <header className="in-card-head">
                         <span className="in-card-ic" aria-hidden="true"><Ic n="user" s={20} c="currentColor" /></span>
                         <div>
-                            <h2 className="in-card-title">{T("First, who are you in this matter?", "پہلے بتائیں، اس معاملے میں آپ کون ہیں؟")}</h2>
+                            <h2 className="in-card-title">{T("First, who are you in this case?", "پہلے بتائیں، اس معاملے میں آپ کون ہیں؟")}</h2>
                             <div className="in-card-sub">{T("This decides how we structure your case and which law applies.", "اس سے طے ہوتا ہے کہ کیس کیسے بنے گا اور کون سا قانون لاگو ہوگا۔")}</div>
                         </div>
                     </header>
@@ -2019,7 +2019,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     </div>
 
                     <div className="in-credit">Icons: <a href="https://www.flaticon.com/free-icon/question_10032072" target="_blank" rel="noopener noreferrer">Plaintiff</a> · <a href="https://www.flaticon.com/free-icon/suspect_15869444" target="_blank" rel="noopener noreferrer">Defendant</a> — Flaticon</div>
-                    <div className="in-label">{T("Where is the matter?", "معاملہ کہاں کا ہے؟")} <span className="req">*</span></div>
+                    <div className="in-label">{T("Where is the case?", "معاملہ کہاں کا ہے؟")} <span className="req">*</span></div>
                     <div className="in-provs" role="radiogroup" aria-label={T("Province / Territory", "صوبہ / علاقہ")}>
                         {PROVINCES.map(p => (
                             <button key={p.value} type="button" role="radio" aria-checked={province === p.value} className="in-prov" style={{ "--c": PROVINCE_COLOR[p.value] }} onClick={() => setProvince(p.value)}>
@@ -2161,7 +2161,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     <div className="in-detect">
                         <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="var(--brand-text)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" /></svg>
                         <span>{caseTypeName
-                            ? <>{T("This reads like a", "یہ لگتا ہے")} <b>{caseTypeName}</b> {T("matter.", "معاملہ۔")}</>
+                            ? <>{T("This reads like a", "یہ لگتا ہے")} <b>{caseTypeName}</b> {T("case.", "مقدمہ۔")}</>
                             : T("Which area of law is this?", "یہ قانون کا کون سا شعبہ ہے؟")}</span>
                         <span className="muted">{caseTypeName ? T("Not right? Pick one:", "درست نہیں؟ منتخب کریں:") : ""}</span>
                         <span role="radiogroup" aria-label={T("Case type", "کیس کی قسم")} style={{ display: "contents" }}>

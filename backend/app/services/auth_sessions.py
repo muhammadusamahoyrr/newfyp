@@ -183,10 +183,19 @@ async def revoke_all_best_effort(user_id: str, *, reason: str) -> bool:
         return False
 
 
+def _active_filter(user_id: str) -> dict:
+    return {"user_id": user_id, "status": ACTIVE,
+            "expires_at": {"$gt": datetime.now(timezone.utc)}}
+
+
+async def count_active(user_id: str) -> int:
+    """Every active session, where list_active stops at the newest 100."""
+    return await get_auth_sessions_col().count_documents(_active_filter(user_id))
+
+
 async def list_active(user_id: str, current_session_id: str | None) -> list[dict]:
     cursor = get_auth_sessions_col().find(
-        {"user_id": user_id, "status": ACTIVE,
-         "expires_at": {"$gt": datetime.now(timezone.utc)}},
+        _active_filter(user_id),
         {"user_id": 0, "current_refresh_hash": 0,
          "previous_refresh_hash": 0, "previous_rotated_at": 0},
     ).sort("last_used_at", -1).limit(100)

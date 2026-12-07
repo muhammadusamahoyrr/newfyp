@@ -27,7 +27,8 @@ test("starter questions fill the box and never send on their own", () => {
 });
 
 test("the input sits under the greeting on an empty chat, at the bottom otherwise", () => {
-    assert.match(code, /const composer = \(/);
+    // At the daily limit the box gives way to the limit card (2026-12-06).
+    assert.match(code, /const composer = limitReached \? limitCard : \(/);
     assert.match(code, /<div data-chat-welcome[\s\S]*?\{composer\}/, "the empty chat does not show the input");
     assert.match(code, /\{hasMessages && \([\s\S]*?\{composer\}/, "a chat with messages lost its bottom input");
 });

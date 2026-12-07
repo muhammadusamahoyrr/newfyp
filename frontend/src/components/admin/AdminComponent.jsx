@@ -16,7 +16,7 @@ export const Avatar = ({ name: rawName, size = 38, bg }) => {
   // table here: name.split on undefined (audit 2026-11-22, low #6).
   const name = String(rawName ?? "").trim() || "?";
   const initials = name.split(" ").map(w => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
-  const palette = ["#2C606E", "#1A3A42", "#3A7A8A", "#4A6B5A", "#3D5A6D"];
+  const palette = ["#2C606E", "#1F5C60", "#0A6A6F", "#3D5A6D", "#274D60"];
   const c = bg || palette[name.charCodeAt(0) % palette.length];
   return (
     <div style={{ width: size, height: size, borderRadius: "50%", background: c, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: size * 0.35, fontWeight: 700, flexShrink: 0 }}>
@@ -109,18 +109,20 @@ export const Btn = ({ children, onClick, variant = "primary", size = "md", T, ic
   const [h, setH] = useState(false);
   const pad = size === "sm" ? "6px 13px" : "8px 18px";
   const fs = size === "sm" ? 12 : 13;
+  // Every button is filled (2026-12-05): mint = main, teal = open, red = reject,
+  // a light fill for the rest. "ghost" and "outline" used to be see-through.
   const vars = {
-    primary: { bg: h ? T.primaryDim : T.primary, color: T.mode === "dark" ? T.bg : "#fff", border: "none" },
-    success: { bg: h ? "#35b882" : T.success, color: T.mode === "dark" ? T.bg : "#fff", border: "none" },
-    danger: { bg: h ? "#c44" : T.danger, color: "#fff", border: "none" },
-    outline: { bg: h ? T.primaryGlow2 : "transparent", color: T.primary, border: `1px solid ${T.primary}` },
-    ghost: { bg: h ? (T.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(26,46,53,0.05)") : "transparent", color: T.textMuted, border: `1px solid ${T.border}` },
+    primary: { bg: T.mint || T.primary, color: T.onMint || "#fff", border: "none" },
+    success: { bg: T.mint || T.success, color: T.onMint || "#fff", border: "none" },
+    danger: { bg: h ? "#a8352b" : T.danger, color: "#fff", border: "none" },
+    outline: { bg: T.teal || T.primaryGlow2, color: T.onTeal || T.primary, border: "none" },
+    ghost: { bg: h ? (T.fillHover || T.primaryGlow2) : (T.fill || "rgba(0,0,0,0.06)"), color: T.text, border: "none" },
   };
   const v = vars[variant] || vars.ghost;
   return (
     <button onClick={disabled ? undefined : onClick} disabled={disabled}
       onMouseEnter={() => !disabled && setH(true)} onMouseLeave={() => setH(false)}
-      style={{ padding: pad, background: disabled ? (T.mode === "dark" ? "rgba(255,255,255,0.07)" : "rgba(26,46,53,0.07)") : v.bg, color: disabled ? T.textFaint : v.color, border: v.border || "none", borderRadius: 9, cursor: disabled ? "not-allowed" : "pointer", fontWeight: 600, fontSize: fs, display: "inline-flex", alignItems: "center", gap: 6, transition: "all 0.15s", whiteSpace: "nowrap", opacity: disabled ? 0.6 : 1, ...ex }}>
+      style={{ padding: pad, background: disabled ? (T.mode === "dark" ? "rgba(255,255,255,0.07)" : "rgba(26,46,53,0.07)") : v.bg, color: disabled ? T.textFaint : v.color, border: v.border || "none", borderRadius: 999, cursor: disabled ? "not-allowed" : "pointer", fontWeight: 700, filter: h && !disabled ? "brightness(1.05)" : "none", fontSize: fs, display: "inline-flex", alignItems: "center", gap: 6, transition: "all 0.15s", whiteSpace: "nowrap", opacity: disabled ? 0.6 : 1, ...ex }}>
       {icon && <Ic d={icon} size={13} color={disabled ? T.textFaint : v.color} />}
       {children}
     </button>
@@ -129,13 +131,22 @@ export const Btn = ({ children, onClick, variant = "primary", size = "md", T, ic
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 export const Modal = ({ open, onClose, title, children, T }) => {
+  // Escape closes it, as the drawers do (2026-12-05): Edit user, Reset
+  // password and Delete stayed open on Escape and blocked the page.
+  useEffect(() => {
+    if (!open) return undefined;
+    const k = e => { if (e.key === "Escape") onClose?.(); };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
-      <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 16, padding: 28, width: "100%", maxWidth: 480, boxShadow: "0 20px 60px rgba(0,0,0,0.25)", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} data-admin-modal
+        style={{ background: T.pop || T.card, border: `1px solid ${T.border}`, borderRadius: 16, padding: 28, width: "100%", maxWidth: 480, boxShadow: "0 20px 60px rgba(0,0,0,0.25)", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
           <h3 style={{ margin: 0, color: T.text, fontSize: 15, fontWeight: 600 }}>{title}</h3>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
+          <button type="button" aria-label="Close" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
             <Ic d="M18 6L6 18M6 6l12 12" size={18} color={T.textMuted} />
           </button>
         </div>
@@ -196,7 +207,7 @@ export const ActionMenu = ({ actions, T }) => {
         </svg>
       </button>
       {open && (
-        <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: T.card, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "0 8px 28px rgba(0,0,0,0.18)", zIndex: 500, minWidth: 175, overflow: "hidden" }}>
+        <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: T.pop || T.card, border: `1px solid ${T.border}`, borderRadius: 10, boxShadow: "0 8px 28px rgba(0,0,0,0.18)", zIndex: 500, minWidth: 175, overflow: "hidden" }}>
           {actions.map((a, i) => (
             <button key={i} onClick={() => { a.fn(); setOpen(false); }}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "10px 14px", background: "none", border: "none", borderBottom: i < actions.length - 1 ? `1px solid ${T.border}40` : "none", cursor: "pointer", textAlign: "left", color: a.danger ? T.danger : T.textDim, fontSize: 13, fontWeight: 500, transition: "background 0.12s" }}

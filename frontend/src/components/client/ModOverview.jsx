@@ -1,11 +1,15 @@
 'use client';
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useClientRouter as useRouter } from "./clientNav.js";
 import { formatPkt } from "@/lib/bookingTime.js";
 import { useCase } from "@/components/shared/CaseContext.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { activeCases, isDraftCase, isEndedCase } from "@/lib/caseStatus.js";
-import { listEngagements, myDocumentsV2, listMeetingProposals } from "@/lib/api.js";
+import { listEngagements, myDocumentsV2, listMeetingProposals, listPayments } from "@/lib/api.js";
+import { caseTodos, appointmentTodos } from "@/lib/caseTodos.js";
+import { pickEngagement } from "@/lib/caseHero.js";
+import { shortMatterTitle } from "@/lib/matterTitle.js";
+import { listOf, readPendingAgreements, readAllAppointments, readAllV2Documents } from "./todoSources.js";
 import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { DOCS_FONT } from "./documents/ui.jsx";
 import { requestNewMatter } from "./newMatter.js";
@@ -45,17 +49,6 @@ const OVERVIEW_CSS = `[data-overview]{display:flex;flex-direction:column;gap:18p
 [data-overview] .ov-btn.go{border:0;background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 8px 20px -10px rgba(28,156,102,.8)}
 [data-overview] .ov-btn.go:hover{filter:brightness(1.07)}
 [data-overview] .ov-btn.sm{height:34px;padding:0 12px;font-size:12.5px}
-[data-overview] .ov-top{display:flex;align-items:center;gap:12px}
-[data-overview] .ov-search{flex:1;max-width:560px;display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);transition:border-color .15s,box-shadow .15s}
-[data-overview] .ov-search:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--brand-soft)}
-[data-overview] .ov-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:14px}
-[data-overview] .ov-search input::placeholder{color:var(--faint)}
-[data-overview] .ov-kbd{font:500 11px "JetBrains Mono",monospace;color:var(--faint);border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:5px;padding:0 6px}
-[data-overview] .ov-bell{position:relative;width:44px;height:44px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s}
-[data-overview] .ov-bell:hover{color:var(--gold)}
-[data-overview] .ov-bell:hover svg{animation:ovRing .6s ease}
-@keyframes ovRing{0%,100%{transform:rotate(0)}20%{transform:rotate(16deg)}40%{transform:rotate(-14deg)}60%{transform:rotate(9deg)}80%{transform:rotate(-5deg)}}
-[data-overview] .ov-bell i{position:absolute;top:9px;right:10px;width:8px;height:8px;border-radius:50%;background:#f28b80}
 [data-overview] .ov-hero{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;padding:24px 26px;background:var(--surface)}
 [data-overview] .ov-hello{margin:4px 0 0;font-size:34px;font-weight:600;line-height:1.15;color:var(--ink);letter-spacing:-.2px}
 [data-overview] .ov-need{--nb:#1c9c66;display:flex;align-items:center;gap:14px;padding:14px 16px;color:var(--ink);border-color:color-mix(in srgb,var(--nb) 40%,var(--ov-line));background:color-mix(in srgb,var(--nb) 7%,var(--ov-well))}
@@ -177,7 +170,7 @@ const ModOverview = ({ onOpenNotifications }) => {
     const router = useRouter();
     const { user } = useAuth();
     const {
-        cases, appointments, notifications, unreadCount,
+        cases, appointments, notifications,
         appointmentsComplete, appointmentsTotal, loadMoreAppointments,
     } = useCase();
     const [loadingMore, setLoadingMore] = useState(false);
@@ -201,9 +194,29 @@ const ModOverview = ({ onOpenNotifications }) => {
     useEffect(() => onNotification((n) => {
         if (String(n.type || "").startsWith("appointment_propos")) setProposalsSeq(x => x + 1);
     }), []);
-    const [query, setQuery] = useState("");
+    // EVERYTHING ELSE THAT CAN WAIT ON THE CLIENT (2026-12-05): fees, documents
+    // sent back, agreements to sign, appointment times to answer, read the way
+    // My Cases reads them. The hero said "Nothing needs you right now" while
+    // My Cases showed a document the lawyer had returned.
+    const [todoSrc, setTodoSrc] = useState({ state: "loading", payments: [], docs: [], agreements: [], appts: [] });
+    const [todoSeq, setTodoSeq] = useState(0);
+    useEffect(() => {
+        let live = true;
+        Promise.all([
+            Promise.resolve().then(() => listPayments()).then(listOf),
+            readAllV2Documents(null, { needsAction: true }),
+            readPendingAgreements(),
+            readAllAppointments(),
+        ]).then(([payments, docs, agreements, appts]) => {
+            if (live) setTodoSrc({ state: "ready", payments, docs, agreements, appts });
+        }, () => { if (live) setTodoSrc(p => ({ ...p, state: "error" })); });
+        return () => { live = false; };
+    }, [todoSeq]);
+    useEffect(() => onNotification((n) => {
+        const type = String(n?.type || "");
+        if (/^(payment_|document_|review_request_|agreement_|appointment_|engagement_)/.test(type)) setTodoSeq(x => x + 1);
+    }), []);
     const [caseTab, setCaseTab] = useState("active");
-    const searchRef = useRef(null);
 
     // The client's engagements (who works on which case) and documents.
     useEffect(() => {
@@ -220,22 +233,6 @@ const ModOverview = ({ onOpenNotifications }) => {
         }).catch(() => {});
         return () => { live = false; };
     }, []);
-
-    // "/" puts the cursor in search, as on the Lawyers page.
-    useEffect(() => {
-        const onKey = (e) => {
-            if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-            const tag = (e.target?.tagName || "").toLowerCase();
-            if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
-            e.preventDefault();
-            searchRef.current?.focus();
-        };
-        document.addEventListener("keydown", onKey);
-        return () => document.removeEventListener("keydown", onKey);
-    }, []);
-
-    const q = query.trim().toLowerCase();
-    const match = (...xs) => !q || xs.some(x => String(x || "").toLowerCase().includes(q));
 
     // NOT cases.length: a draft is not an open case.
     const activeCount = activeCases(cases).length;
@@ -272,6 +269,15 @@ const ModOverview = ({ onOpenNotifications }) => {
     // What waits on the client: a meeting to choose a time for, a draft to
     // confirm, terms a lawyer proposed.
     const when = (iso) => formatPkt(iso, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const todoGo = (t, caseId) => (
+        t.action === "engagement" ? matterHref(caseId, { engagement: t.id })
+        : t.action === "pay" ? matterHref(caseId, { tab: "payments", payment: t.id })
+        : t.action === "agreements" ? matterHref(caseId, { tab: "documents", agreement: t.id })
+        : t.action === "documents" ? "/documents"
+        : "/appointments");
+    const todoNeed = (t, c) => ({ key: t.key, label: t.title, kind: t.action === "appointment" ? "meeting" : t.action,
+        sub: [c ? shortMatterTitle(c.title, 60) : null, t.sub].filter(Boolean).join(" · "),
+        action: t.cta, go: todoGo(t, c?._id) });
     const needs = [
         ...proposals.items.map(p => ({
             key: `meeting-${p.id}`,
@@ -283,26 +289,28 @@ const ModOverview = ({ onOpenNotifications }) => {
             key: `draft-${c._id}`, label: `Confirm your draft case — ${c.title || "Untitled case"}`,
             action: "Review", go: "/intake",
         })),
-        ...engagements.filter(e => e.status === "terms_proposed").map(e => ({
-            key: `terms-${e.id}`, label: `${e.lawyer_name || "A lawyer"} proposed terms for ${e.case_title || "your case"}`,
-            // The exact request on its case (2026-11-23), not the Lawyers page.
-            action: "Review", go: matterHref(e.case_id, { engagement: e.id }),
-        })),
+        // The case to-dos My Cases lists, from the same records. Proposals are
+        // listed above (they include meetings with no case), so not again.
+        ...cases.filter(c => !isDraftCase(c) && !isEndedCase(c)).flatMap(c => caseTodos({
+            caseId: c._id, engagement: pickEngagement(engagements, c._id), payments: todoSrc.payments,
+            appointments: todoSrc.appts, agreements: todoSrc.agreements, userId: user?._id || user?.id || null,
+            docs: todoSrc.docs.filter(d => String(d.case_id || "") === String(c._id)),
+        }).map(t => todoNeed(t, c))),
+        ...appointmentTodos({ appointments: todoSrc.appts, caseId: null }).map(t => todoNeed(t, null)),
     ];
 
     const shownCases = cases
         .filter(c => (caseTab === "closed" ? isEndedCase(c) : !isEndedCase(c)))
-        .filter(c => match(c.title, c.case_number, c.case_type))
         .slice(0, 4);
     const closedCount = cases.filter(isEndedCase).length;
     const openCount = cases.length - closedCount;
-    const shownDocs = docs.items.filter(d => match(d.title, d.template_type)).slice(0, 3);
+    const shownDocs = docs.items.slice(0, 3);
     const feed = (notifications || []).slice(0, 5);
 
     const firstName = String(user?.full_name || "").trim().split(/\s+/)[0] || "";
     const todayLine = formatPkt(new Date(), { weekday: "long", day: "numeric", month: "long" });
     // Not "nothing needs you" while proposals are unknown.
-    const proposalsUnknown = proposals.state !== "ready";
+    const proposalsUnknown = proposals.state !== "ready" || todoSrc.state !== "ready";
     const summary = [
         needs.length ? `${needs.length === 1 ? "One thing needs" : `${needs.length} things need`} you`
             : proposalsUnknown ? "Checking what needs you" : "Nothing needs you right now",
@@ -320,20 +328,10 @@ const ModOverview = ({ onOpenNotifications }) => {
         <div data-overview>
             <style>{OVERVIEW_CSS}</style>
 
-            <div className="ov-top">
-                <label className="ov-search">
-                    <Svg d={I.search} />
-                    <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Search your cases and documents</span>
-                    <input ref={searchRef} type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search your cases and documents" />
-                    <span className="ov-kbd" aria-hidden="true">/</span>
-                </label>
-                <span style={{ flex: 1 }} />
-                <button type="button" className="ov-bell" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} onClick={() => onOpenNotifications?.()}>
-                    <Svg d={I.bell} s={18} />
-                    {unreadCount > 0 && <i aria-hidden="true" />}
-                </button>
-            </div>
-
+            {/* 2026-12-04: the search-and-bell row above the hero is gone. The
+                bell repeated the sidebar's (the client's bell lives at the
+                bottom of the sidebar); My Cases and Documents keep their own
+                search, so the greeting and its summary get the full line. */}
             <section className="ov-card ov-hero">
                 <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
                     <div>
@@ -351,15 +349,15 @@ const ModOverview = ({ onOpenNotifications }) => {
                             </div>
                             <button type="button" className="ov-btn go" onClick={() => router.push(needs[0].go)}>{needs[0].action} <span className="arr" aria-hidden="true">→</span></button>
                         </div>
-                    ) : proposals.state === "error" ? (
+                    ) : proposals.state === "error" || todoSrc.state === "error" ? (
                         <div className="ov-well ov-need calm" data-need="unknown" role="alert">
                             <span className="ov-ic" style={{ "--c": "var(--brand-text)" }}><Svg d={I.hand} s={18} /></span>
                             <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: "var(--muted)" }}>
-                                Could not check for meetings your lawyer proposed.
+                                {proposals.state === "error" ? "Could not check for meetings your lawyer proposed." : "Could not check everything that may need you (fees, documents, agreements)."}
                             </div>
-                            <button type="button" className="ov-btn" onClick={() => setProposalsSeq(x => x + 1)}>Retry</button>
+                            <button type="button" className="ov-btn" onClick={() => { setProposalsSeq(x => x + 1); setTodoSeq(x => x + 1); }}>Retry</button>
                         </div>
-                    ) : proposals.state === "loading" ? (
+                    ) : proposals.state === "loading" || todoSrc.state === "loading" ? (
                         <div className="ov-well ov-need calm" data-need="loading">
                             <span className="ov-ic" style={{ "--c": "var(--brand-text)" }}><Svg d={I.hand} s={18} /></span>
                             <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: "var(--muted)" }}>Checking what needs you…</div>
@@ -368,13 +366,13 @@ const ModOverview = ({ onOpenNotifications }) => {
                         <div className="ov-well ov-need calm" data-need="none">
                             <span className="ov-ic" style={{ "--c": "var(--brand-text)" }}><Svg d={I.hand} s={18} /></span>
                             <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: "var(--muted)" }}>
-                                You are all caught up. Meetings to choose, drafts to confirm and terms from a lawyer will appear here.
+                                You are all caught up. Meetings to choose, fees to pay, documents and terms from a lawyer will appear here.
                             </div>
                         </div>
                     )}
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                         <button type="button" className="ov-btn go" onClick={() => { requestNewMatter(); router.push("/intake"); }}>
-                            <span style={{ display: "inline-flex" }}><Svg d={I.plus} s={15} w={2.4} /></span>Start a new matter
+                            <span style={{ display: "inline-flex" }}><Svg d={I.plus} s={15} w={2.4} /></span>Start a new case
                         </button>
                         <button type="button" className="ov-btn chat" onClick={() => router.push("/chat")}><span style={{ display: "inline-flex" }}><Svg d={I.chat} s={15} /></span>Ask AI</button>
                     </div>
@@ -494,8 +492,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                             );
                         }) : (
                             <div className="ov-empty">
-                                {q ? "No case matches your search."
-                                    : caseTab === "closed" ? "No closed cases."
+                                {caseTab === "closed" ? "No closed cases."
                                     : "No cases yet — complete intake to create your first case."}
                             </div>
                         )}
@@ -524,7 +521,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                                 })}
                             </div>
                         ) : (
-                            <div className="ov-empty">{q ? "No document matches your search." : "No documents yet — draft one from a template."}</div>
+                            <div className="ov-empty">No documents yet — draft one from a template.</div>
                         )}
                     </section>
                 </div>
@@ -537,14 +534,20 @@ const ModOverview = ({ onOpenNotifications }) => {
                                 <span style={{ width: 48, height: 48, flex: "none", borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, color: "#04212a", background: "linear-gradient(135deg,#3ee0a1,#2ec4d6)" }}>{initials(lawyer.name || "L")}</span>
                                 <div style={{ minWidth: 0 }}>
                                     <div className="ov-clip" style={{ fontWeight: 700, fontSize: 14.5 }}>{lawyer.name || "Your lawyer"}</div>
-                                    <div className="ov-clip" style={{ fontSize: 12, color: "var(--muted)", textTransform: "capitalize" }}>
-                                        {[lawyer.c.case_type, lawyer.c.title && `on ${lawyer.c.title}`].filter(Boolean).join(" · ")}
+                                    {/* The type is capitalised, the case's own title is not
+                                        ("On Recovery Of Loan", 2026-12-05). */}
+                                    <div className="ov-clip" data-lawyer-case style={{ fontSize: 12, color: "var(--muted)" }}>
+                                        {[lawyer.c.case_type && lawyer.c.case_type.charAt(0).toUpperCase() + lawyer.c.case_type.slice(1),
+                                          lawyer.c.title && `on ${lawyer.c.title}`].filter(Boolean).join(" · ")}
                                     </div>
                                 </div>
                             </div>
                             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                                 <button type="button" className="ov-btn sm" style={{ flex: 1, "--a": "var(--brand-text)" }} onClick={() => router.push(matterHref(lawyer.c._id || lawyer.c.id))}>Open case</button>
-                                <button type="button" className="ov-btn sm" style={{ flex: 1 }} onClick={() => router.push("/lawyers")}>Book a meeting</button>
+                                <button type="button" className="ov-btn sm" style={{ flex: 1 }} data-book-lawyer onClick={() => router.push(lawyer.id
+                                    // This lawyer's booking, as My Cases opens it, not the whole list.
+                                    ? `/lawyers?lawyer=${encodeURIComponent(lawyer.id)}&lawyer_name=${encodeURIComponent(lawyer.name || "")}&action=book`
+                                    : "/lawyers")}>Book a meeting</button>
                             </div>
                             {working.length > 1 && <div style={{ marginTop: 8, fontSize: 12, color: "var(--faint)" }}>+ {working.length - 1} more lawyer{working.length > 2 ? "s" : ""} on your cases</div>}
                         </>) : (<>

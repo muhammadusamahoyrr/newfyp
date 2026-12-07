@@ -39,6 +39,7 @@ VERSION = "retrieval-query-v1"
 _EXTRA_URDU: dict[str, str] = {
     "سزا": "punishment",
     "جرمانہ": "fine",
+    "قتل عمد": "punishment of qatl-i-amd",   # PPC 302's own heading
     "قتل": "murder qatl",
     "دفعہ": "section",
     "نکاح": "nikah marriage",
@@ -51,6 +52,7 @@ _EXTRA_ROMAN: dict[str, str] = {
     "sazaa": "punishment",
     "jurmana": "fine",
     "qatl": "murder qatl",
+    "amd": "qatl-i-amd",
     "dafa": "section",
     "nikah": "nikah marriage",
     "mehr": "dower",
@@ -79,7 +81,17 @@ _LATIN_OR_NUMBER = re.compile(r"[A-Za-z][A-Za-z.\-]*|\d+(?:[-‑][A-Za-z])?")
 
 
 def _urdu_terms(text: str) -> list[str]:
-    return [term for word, term in _EXTRA_URDU.items() if word in text]
+    """Longest phrase first; a word inside a phrase already matched is not
+    counted again. "قتل عمد" searched as "murder qatl qatl-i-amd" retrieved
+    PPC 324 (attempt), 305 and 111 (abetment of murder) but never 302 (live
+    research, 2026-12-03)."""
+    out, rest = [], text
+    for word, term in sorted(_EXTRA_URDU.items(), key=lambda kv: -len(kv[0])):
+        if word in rest:
+            out.append(term)
+            if " " in word:
+                rest = rest.replace(word, " ")
+    return out
 
 
 def _dedupe(terms: list[str]) -> list[str]:
@@ -146,10 +158,22 @@ def build(query: str | None, normalized: str | None = None) -> str | None:
 
 
 def for_state(state: dict) -> str | None:
-    """build() for the client chat surface; None everywhere else and when a
-    case-derived supplement already drives retrieval."""
-    if state.get("surface") != "client" or state.get("retrieval_query_supplement"):
+    """build() for the client chat surface, and for lawyer research's Urdu and
+    Roman-Urdu questions when its safeguards are on; None everywhere else and
+    when a case-derived supplement already drives retrieval.
+
+    Research (2026-12-03): "قتل عمد کی سزا کیا ہے؟" relied on triage's
+    transliteration; it came back corrupt, the Urdu words were searched against
+    the English corpus, PPC 302 was not found and the lawyer got "general
+    guidance". An English research question keeps its path exactly."""
+    if state.get("retrieval_query_supplement"):
         return None
+    if state.get("surface") != "client":
+        from app.ai import answer_safeguards
+        query = state.get("query") or ""
+        if not (answer_safeguards.research_on(state)
+                and (_URDU_SCRIPT.search(query) or is_roman_urdu(query))):
+            return None
     if (state.get("retrieval_policy") or {}).get("purpose") == "intake":
         return None
     return build(state.get("query"), state.get("normalized_query"))

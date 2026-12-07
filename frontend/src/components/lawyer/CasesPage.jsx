@@ -18,6 +18,7 @@ import { Btn, Label } from "./components.jsx";
 import { Icon, I } from "./icons.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { fmtDate, fmtTime } from "./data.js";
+import { ColumnsChecklist } from "./ColumnsChecklist.jsx";
 import {
     listCases, createWalkInCase, addHearing as apiAddHearing, recordHearingOutcome as apiRecordOutcome,
     listMessages, sendMessage as apiSendMessage, listTasks, addTask as apiAddTask,
@@ -85,17 +86,6 @@ function Avatar({ name, size = 34 }) {
     const ini = initialsOf(name);
     return (
         <span style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.34, fontWeight: 800, color: "#e9fffb", background: avatarBg(ini) }}>{ini}</span>
-    );
-}
-
-function Pill({ children, color = TEAL, solid = false, style }) {
-    return (
-        <span style={{
-            display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 999,
-            fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap",
-            background: solid ? color : `${color}22`, color: solid ? "#0b1c22" : color,
-            border: `1px solid ${color}55`, ...style,
-        }}>{children}</span>
     );
 }
 
@@ -613,6 +603,31 @@ const OPEN_REQUEST = ["requested", "terms_proposed"];
 const FILTER_ICON = "M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z";
 const SORT_ICON = "M4 6h16M7 12h10M10 18h4";
 
+// THE LIST'S COLUMNS (2026-12-04, as the reference admin tables): a select
+// circle and a serial number lead every row; Case and Actions always show,
+// the rest can be hidden from the Columns menu (remembered per browser).
+const COLS_ICON = "M4 5h16v14H4zM10 5v14M15 5v14";
+const LW_COLS_KEY = "aai-lawyer-cases-cols";
+const LW_OPTIONAL_COLS = [["client", "Client"], ["stage", "Stage"], ["hearing", "Next hearing"], ["step", "Next step"], ["action", "Next action"]];
+const LW_COL_WIDTH = { client: "minmax(120px,1fr)", stage: "136px", hearing: "minmax(116px,.9fr)", step: "minmax(130px,1.1fr)", action: "128px" };
+function readLawyerCols() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(LW_COLS_KEY) || "null");
+        if (saved && typeof saved === "object") return Object.fromEntries(LW_OPTIONAL_COLS.map(([k]) => [k, saved[k] !== false]));
+    } catch { /* storage off or bad JSON */ }
+    return Object.fromEntries(LW_OPTIONAL_COLS.map(([k]) => [k, true]));
+}
+const lawyerGrid = (cols) => ["30px", "34px", "minmax(190px,2fr)",
+    ...LW_OPTIONAL_COLS.filter(([k]) => cols[k]).map(([k]) => LW_COL_WIDTH[k]), "148px"].join(" ");
+// The narrowest the rows can be: every column at its minimum, plus the 12px
+// gaps and the row padding. The header, rows and their lines all use it, so
+// they stay one width when the table scrolls sideways.
+const lawyerMinWidth = (cols) => {
+    const parts = lawyerGrid(cols).match(/minmax\([^)]*\)|\S+/g);
+    const sum = parts.reduce((t, p) => t + (parseFloat(p.replace("minmax(", "")) || 0), 0);
+    return sum + 12 * (parts.length - 1) + 38;
+};
+
 const SORTS = [
     ["hearing", "Next hearing"],
     ["newest", "Newest first"],
@@ -622,7 +637,7 @@ const SORTS = [
 // Sorters: see lib/casesView.js (CASE_SORTERS / REQUEST_SORTERS).
 
 /** A small dropdown anchored under its button; closes on outside click or Escape. */
-function BarMenu({ label, icon, badge, children, width = 240 }) {
+function BarMenu({ label, icon, badge, children, width = 240, full = false, up = false }) {
     const { t: T } = useTheme();
     const [open, setOpen] = useState(false);
     const box = useRef(null);
@@ -637,7 +652,8 @@ function BarMenu({ label, icon, badge, children, width = 240 }) {
     return (
         <div ref={box} style={{ position: "relative" }}>
             <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(o => !o)}
-                style={ghostBtn(T, { height: 40, padding: "0 16px", borderRadius: 999, gap: 8, background: open ? "rgba(56,216,196,0.14)" : "rgba(255,255,255,0.08)", borderColor: open || badge ? TEAL + "77" : "rgba(255,255,255,0.12)" })}>
+                className={full ? "ch-fieldbtn" : undefined}
+                style={full ? undefined : ghostBtn(T, { height: 40, padding: "0 16px", borderRadius: 999, gap: 8, background: open ? "rgba(56,216,196,0.14)" : "rgba(255,255,255,0.08)", borderColor: open || badge ? TEAL + "77" : "rgba(255,255,255,0.12)" })}>
                 <Icon d={icon} size={15} />
                 {label}
                 {badge ? <span style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 999, background: TEAL, color: "#0b1c22", fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{badge}</span> : null}
@@ -645,7 +661,8 @@ function BarMenu({ label, icon, badge, children, width = 240 }) {
             </button>
             {open && (
                 <div role="menu" aria-label={label} style={{
-                    position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, width,
+                    position: "absolute", right: 0, zIndex: 30, width,
+                    ...(up ? { bottom: "calc(100% + 6px)" } : { top: "calc(100% + 6px)" }),
                     padding: 8, borderRadius: 14, border: `1px solid ${T.border}`, background: T.surface,
                     boxShadow: "0 14px 40px rgba(0,0,0,0.35)",
                 }}>
@@ -686,7 +703,9 @@ function refusalText(error, fallback) {
 /** + New case: a case for a client who is not on Attorney.AI (walk-in or
  *  phone client). The lawyer owns it; there is no client account, so it has
  *  no message thread and no client notifications. */
-function NewCaseModal({ onClose, onCreated }) {
+/* `forClient` (2026-12-04): the Clients page's "Add client". Same walk-in
+ * case, asked client-first: a client here always comes with their case. */
+function NewCaseModal({ onClose, onCreated, forClient = false }) {
     const { t: T } = useTheme();
     const [f, setF] = useState({ title: "", case_type: "civil", province: "punjab", client_name: "", client_phone: "", court: "", court_case_number: "", description: "" });
     const [busy, setBusy] = useState(false);
@@ -718,19 +737,26 @@ function NewCaseModal({ onClose, onCreated }) {
         onCreated(data);
     };
 
+    const clientRow = (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <FieldInput label="Client name *" value={f.client_name} onChange={set("client_name")} placeholder="Full name" />
+            <FieldInput label="Client phone" value={f.client_phone} onChange={set("client_phone")} placeholder="+92 300 1234567" />
+        </div>
+    );
+
     return (
-        <Modal title="New case" subtitle="For a client who is not on Attorney.AI — walk-in or phone." onClose={requestClose} width={600}
+        <Modal title={forClient ? "Add client" : "New case"}
+            subtitle={forClient ? "Someone who is not on Attorney.AI — walk-in or phone. You open their first case with them." : "For a client who is not on Attorney.AI — walk-in or phone."}
+            onClose={requestClose} width={600}
             busy={busy} backdropClose={!dirty}>
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {forClient && clientRow}
                 <FieldInput label="Case title *" value={f.title} onChange={set("title")} placeholder="e.g. Rent recovery — Mr. Aslam" />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                     <Select label="Case type *" value={f.case_type} onChange={set("case_type")} options={CASE_TYPES.map(([value, label]) => ({ value, label }))} />
                     <Select label="Province *" value={f.province} onChange={set("province")} options={PROVINCES.map(([value, label]) => ({ value, label }))} />
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                    <FieldInput label="Client name *" value={f.client_name} onChange={set("client_name")} placeholder="Full name" />
-                    <FieldInput label="Client phone" value={f.client_phone} onChange={set("client_phone")} placeholder="+92 300 1234567" />
-                </div>
+                {!forClient && clientRow}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                     <FieldInput label="Court" value={f.court} onChange={set("court")} placeholder="e.g. Civil Court Lahore" maxLength={200} />
                     <FieldInput label="Court case no." value={f.court_case_number} onChange={set("court_case_number")} placeholder="e.g. 1234/2026" />
@@ -742,7 +768,7 @@ function NewCaseModal({ onClose, onCreated }) {
                 {error && <div role="alert" style={{ fontSize: 13, color: RED }}>{error}</div>}
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
                     <button type="button" onClick={requestClose} disabled={busy} style={ghostBtn(T)}>Cancel</button>
-                    <button type="button" onClick={submit} disabled={busy} style={solidBtn(TEAL, "#0b1c22", { opacity: busy ? 0.6 : 1 })}>{busy ? "Creating…" : "Create case"}</button>
+                    <button type="button" onClick={submit} disabled={busy} style={solidBtn(TEAL, "#0b1c22", { opacity: busy ? 0.6 : 1 })}>{busy ? "Creating…" : forClient ? "Add client" : "Create case"}</button>
                 </div>
             </div>
         </Modal>
@@ -1034,11 +1060,18 @@ export const CASES_WS_CSS = `[data-cases-ws]{height:100%;color:var(--ink);font-f
 [data-cases-ws] .cw-stages .done b{color:var(--ink)}
 [data-cases-ws] .cw-stages .now b{color:var(--teal-ink);font-weight:800}
 [data-cases-ws] .cw-stages small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
-[data-cases-ws] .cw-tabs{gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--surface);width:max-content}
-[data-cases-ws] .cw-tabs button{height:34px;padding:0 16px;margin:0;border:0;border-radius:999px;color:var(--ink);font-size:13.5px;font-weight:700}
-[data-cases-ws] .cw-tabs button[aria-selected="true"]{background:#F3F2F4;color:#2A282C;border:0}
-[data-cases-ws][data-mode="light"] .cw-tabs button[aria-selected="true"]{background:var(--chip-on-bg,#1A2E35);color:var(--chip-on-ink,#EAF2F4)}
-[data-cases-ws] .cw-tabs button[aria-selected="true"] .cw-n{background:rgba(0,0,0,.1);color:inherit}
+/* Underline tabs (2026-12-04, option A of the case-menu preview): plain text
+   with a small grey icon; the open tab's icon turns mint and a mint line sits
+   under it. Same look as the client's case menu. */
+[data-cases-ws] .cw-tabs{gap:4px;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;width:auto;overflow-x:auto}
+[data-cases-ws] .cw-tabs button{position:relative;height:46px;padding:0 14px;margin:0;border:0;border-radius:10px 10px 0 0;background:none;color:var(--muted);font-size:14.5px;font-weight:700;flex-shrink:0;transition:background .15s,color .15s}
+[data-cases-ws] .cw-tabs button svg{color:var(--muted)}
+[data-cases-ws] .cw-tabs button:hover{background:var(--hover-tint);color:var(--ink)}
+[data-cases-ws] .cw-tabs button[aria-selected="true"]{color:var(--ink);border:0}
+[data-cases-ws] .cw-tabs button[aria-selected="true"] svg{color:var(--brand-text)}
+[data-cases-ws] .cw-tabs button[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6))}
+[data-cases-ws] .cw-tabs .cw-n.hot{background:var(--gold);color:#2A1D00}
+[data-cases-ws][data-mode="light"] .cw-tabs .cw-n.hot{color:#fff}
 [data-cases-ws] .cw-note.gold{border-color:color-mix(in srgb,var(--gold) 40%,transparent);background:color-mix(in srgb,var(--gold) 10%,transparent);color:var(--ink)}
 [data-cases-ws] .cw-note.teal{border-color:color-mix(in srgb,var(--teal-ink) 35%,transparent);background:color-mix(in srgb,var(--teal-ink) 8%,transparent);color:var(--ink)}
 [data-cases-ws] .cw-split{grid-template-columns:minmax(0,1fr) 340px;gap:16px}
@@ -1193,10 +1226,10 @@ export const CASES_HOME_CSS = `[data-cases-home]{color:var(--ink);font:15px/1.5 
 [data-cases-home] .ch-week.slim .ch-day.closed{opacity:.75}
 [data-cases-home] .ch-tabs{border-radius:999px}
 [data-cases-home] .ch-tab{border-radius:999px;color:var(--ink);font-size:13.5px;font-weight:700;height:34px}
-[data-cases-home] .ch-tab[aria-selected="true"]{background:#F3F2F4;color:#2A282C}
+[data-cases-home] .ch-tab[aria-selected="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A)}
 [data-cases-home] .ch-n{font-size:11.5px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--muted);opacity:1}
 [data-cases-home] .ch-n.hot{color:var(--gold);background:color-mix(in srgb,var(--gold) 16%,transparent)}
-[data-cases-home] .ch-tab[aria-selected="true"] .ch-n{background:rgba(0,0,0,.10);color:#2A282C}
+[data-cases-home] .ch-tab[aria-selected="true"] .ch-n{background:rgba(4,33,42,.18);color:inherit}
 [data-cases-home] .ch-row{grid-template-columns:minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.3fr) minmax(170px,1.1fr) minmax(200px,auto)}
 [data-cases-home] .ch-cols{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.3fr) minmax(170px,1.1fr) minmax(200px,auto);gap:16px;padding:12px 18px 12px 20px;background:transparent;border-bottom:1px solid var(--line);font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
 [data-cases-home] .ch-list > .ch-cols + div > .ch-group:first-child{border-top:1px solid var(--line)}
@@ -1207,6 +1240,53 @@ export const CASES_HOME_CSS = `[data-cases-home]{color:var(--ink);font:15px/1.5 
 [data-cases-home] .ch-go{width:auto;height:34px;padding:0 16px;border:0;border-radius:999px;background:linear-gradient(180deg,#8AE7F2 0%,#5BCFE2 55%,#3FBFD6 100%);color:#04212A;font:inherit;font-size:13px;font-weight:700}
 [data-cases-home] .ch-row:hover .ch-go{color:#04212A;transform:none;filter:brightness(1.06)}
 [data-cases-home] .ch-req-acts{grid-column:4 / span 2}
+/* CLIENT-STYLE TABLE (2026-12-04): the client's My Cases columns -- Next step
+   as plain text, ONE Next action button, then bare action icons. The whole
+   list scrolls sideways as one piece; nothing is pinned. */
+[data-cases-home] .ch-list{overflow-x:auto;overflow-y:hidden}
+[data-cases-home] .ch-list > div,[data-cases-home] .ch-list > .ch-cols{min-width:var(--ch-minw,1080px)}
+[data-cases-home] .ch-row,[data-cases-home] .ch-cols{grid-template-columns:minmax(190px,2fr) minmax(120px,1fr) 136px minmax(116px,.9fr) minmax(130px,1.1fr) 128px 148px;gap:12px}
+[data-cases-home] .ch-list .ch-meta{flex-wrap:wrap;row-gap:2px}
+[data-cases-home] .ch-cols{background:var(--surface-2);padding:11px 18px 11px 20px}
+[data-cases-home] .ch-list .ch-title{font:700 14px/1.35 "Hanken Grotesk",system-ui,sans-serif}
+[data-cases-home] .ch-list .ch-no{font-size:11px}
+[data-cases-home] .ch-list .ch-meta{gap:6px;font-size:12px}
+[data-cases-home] .ch-step{font-size:13px;line-height:1.4;color:var(--muted)}
+[data-cases-home] .ch-next{justify-content:flex-start}
+[data-cases-home] .ch-acts{display:flex;gap:2px}
+[data-cases-home] .ch-ic{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+[data-cases-home] .ch-ic:hover{background:var(--chip-n);color:var(--hover-ink)}
+[data-cases-home] .ch-row .ch-req-acts{justify-content:flex-start;flex-wrap:wrap}
+/* FIND A CASE card (2026-12-04): labelled fields on top, the views below. */
+[data-cases-home] .ch-find{display:flex;flex-direction:column;padding:16px 18px 14px}
+[data-cases-home] .ch-find-row{display:grid;grid-template-columns:minmax(240px,1fr) auto auto;gap:12px;align-items:end}
+[data-cases-home] .ch-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+[data-cases-home] .ch-flabel{font-size:12.5px;font-weight:700;color:var(--muted)}
+[data-cases-home] .ch-find .ch-search{width:100%;height:40px;border-radius:10px}
+[data-cases-home] .ch-fieldbtn{width:auto;white-space:nowrap;height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--input);color:var(--ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+[data-cases-home] .ch-fieldbtn:hover,[data-cases-home] .ch-fieldbtn[aria-expanded="true"]{border-color:var(--hover-line)}
+[data-cases-home] .ch-find-show{display:flex;align-items:center;gap:10px;margin-top:6px}
+[data-cases-home] .ch-find .ch-tabs{padding:0;background:transparent;border:0;gap:8px;flex-wrap:wrap}
+[data-cases-home] .ch-find .ch-tab{height:34px;padding:0 12px 0 14px;border:1px solid var(--line-strong);background:var(--chip-n);color:var(--ink)}
+[data-cases-home] .ch-find .ch-tab[aria-selected="true"]{background:var(--brand-solid);color:var(--on-brand);border-color:transparent}
+[data-cases-home] .ch-find .ch-tab[aria-selected="true"] .ch-n{background:rgba(4,33,42,.18);color:inherit}
+[data-cases-home] .ch-find .ch-find-show > div:last-child > button{height:34px!important;padding:0 12px!important;font-size:13px!important;background:var(--surface-2)!important;border-color:transparent!important}
+[data-cases-home] .ch-find .ch-search,[data-cases-home] .ch-find .ch-fieldbtn{background:var(--surface-2);border:1px solid transparent;box-shadow:none}
+[data-cases-home] .ch-find .ch-search:hover,[data-cases-home] .ch-find .ch-fieldbtn:hover,[data-cases-home] .ch-find .ch-fieldbtn[aria-expanded="true"],[data-cases-home] .ch-find .ch-find-show > div:last-child > button:hover{border-color:var(--hover-line)!important}
+[data-cases-home] .ch-sel{width:18px;height:18px;padding:0;border-radius:50%;border:1.5px solid var(--line-strong);background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--on-brand);transition:background .15s,border-color .15s}
+[data-cases-home] .ch-sel:hover:not(:disabled){border-color:var(--hover-line)}
+[data-cases-home] .ch-sel.on{background:var(--brand-solid);border-color:transparent}
+[data-cases-home] .ch-sel:disabled{opacity:.4;cursor:default}
+[data-cases-home] .ch-sn{font-size:12.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+[data-cases-home] .ch-row.picked{background:var(--hover-tint)}
+[data-cases-home] .ch-cols{align-items:center}
+[data-cases-home] .ch-selbar{display:flex;align-items:center;gap:10px;padding:2px 4px;font-size:13px;color:var(--muted)}
+[data-cases-home] .ch-selbar .ch-picked{padding-left:10px;border-left:1px solid var(--line-strong)}
+[data-cases-home] .ch-perpage{display:inline-flex;align-items:center;gap:8px}
+[data-cases-home] .ch-perpage select{height:32px;padding:0 6px;border-radius:9px;border:1px solid transparent;background:var(--surface-2);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+[data-cases-home] .ch-selbar .ch-pg{width:32px;padding:0;justify-content:center;font-size:20px!important;font-weight:800;line-height:1}
+[data-cases-home] .ch-selbar .ch-pg:disabled{opacity:.45;cursor:default}
+[data-cases-home] .ch-selbar .ch-btn{height:32px;display:inline-flex;align-items:center;gap:6px}
 @keyframes chDrop{0%,100%{transform:translateY(0)}40%{transform:translateY(3px)}}
 @keyframes chSpin{to{transform:rotate(90deg)}}
 @media (prefers-reduced-motion:reduce){[data-cases-home] *{transition:none!important;animation:none!important}}`;
@@ -1251,11 +1331,6 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
         onFocusApplied();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusRequest, requestsSettled, requests]);
-    useEffect(() => {
-        if (!focusedRequestId) return;
-        const el = [...document.querySelectorAll("[data-request-id]")].find(x => x.getAttribute("data-request-id") === focusedRequestId);
-        try { el?.scrollIntoView?.({ block: "center", behavior: "smooth" }); } catch { /* not in a browser */ }
-    }, [focusedRequestId]);
     const [newOpen, setNewOpen] = useState(false);
     const [sortBy, setSortBy] = useState("hearing");
     const [types, setTypes] = useState([]);            // case types to keep; empty = all
@@ -1336,9 +1411,39 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
         if (e.key === "Enter" && q && liveMatches.length === 1) onOpen(liveMatches[0].id);
     };
 
-    const exportCsv = () => {
+    // Columns shown, and the cases the lawyer ticked (by case no.).
+    const [cols, setColsState] = useState(readLawyerCols);
+    const setCols = (next) => {
+        setColsState(next);
+        try { localStorage.setItem(LW_COLS_KEY, JSON.stringify(next)); } catch { /* storage off */ }
+    };
+    const [selected, setSelected] = useState(() => new Set());
+    const toggleSelected = (id) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+    const grid = lawyerGrid(cols);
+    // Pages of rows. The page belongs to one view (tab, search, sort, filters):
+    // change the view and it is back on page 1.
+    const [perPage, setPerPage] = useState(10);
+    const [pager, setPager] = useState({ key: "", n: 1 });
+    const viewKey = [filter, search, sortBy, types.join(","), provinces.join(",")].join("|");
+    const flatIds = useRef([]);
+    // A request opened from elsewhere is shown on whichever page it falls.
+    useEffect(() => {
+        if (!focusedRequestId) return;
+        const i = flatIds.current.indexOf(focusedRequestId);
+        if (i >= 0) setPager({ key: viewKey, n: Math.floor(i / perPage) + 1 });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusedRequestId]);
+    // ...then scrolled to, once its page is on screen.
+    useEffect(() => {
+        if (!focusedRequestId) return;
+        const el = [...document.querySelectorAll("[data-request-id]")].find(x => x.getAttribute("data-request-id") === focusedRequestId);
+        try { el?.scrollIntoView?.({ block: "center", behavior: "smooth" }); } catch { /* not in a browser */ }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusedRequestId, pager]);
+
+    const exportCsv = (only = null) => {
         const head = ["Case no.", "Title", "Client", "Province", "Type", "Status", "Next hearing"];
-        const rows = cases.map(c => [c.id, c.title, c.client, c.court, c.type, c.status, c.nextHearing || ""]);
+        const rows = (only ? cases.filter(c => only.has(c.id)) : cases).map(c => [c.id, c.title, c.client, c.court, c.type, c.status, c.nextHearing || ""]);
         const csv = "﻿" + [head, ...rows].map(r => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
         const a = document.createElement("a");
@@ -1350,7 +1455,7 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
     const titleBlock = (title, number, bits, tone) => (
         <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
             <div style={{ minWidth: 0 }}>
-                <div className="ch-title">{title}</div>
+                <div className="ch-title" title={title}>{title}</div>
                 <div className="ch-meta">
                     {number && <span className="ch-no">{number}</span>}
                     {bits.filter(Boolean).map((b, i) => (
@@ -1374,18 +1479,40 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
             <span>Step {idx + 1} of {STAGES.length} · <b>{STAGES[idx]}</b></span>
         </div>
     );
+    // Open a case on one of its tabs: the workspace reads this once (as the
+    // Clients page's Message does).
+    const openOnTab = (id, tab) => {
+        try { if (tab && tab !== "overview") sessionStorage.setItem("attorney:lawyer-case-tab", tab); } catch { /* storage off */ }
+        onOpen(id);
+    };
     const goBtn = (onClick, label = "Open case") => (
         <button type="button" className="ch-go" aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }}>
             Open
         </button>
     );
 
+    // Serial numbers count the rows in the order they are shown; the ids of
+    // the case rows shown feed the header's select-all circle.
+    const listed = { n: 0, ids: [] };
+    const selCell = (id, title) => {
+        const on = selected.has(id);
+        return (
+            <button type="button" role="checkbox" aria-checked={on} aria-label={`Select ${title}`} className={`ch-sel${on ? " on" : ""}`} data-select-case={id}
+                onClick={e => { e.stopPropagation(); toggleSelected(id); }} onKeyDown={e => e.stopPropagation()}>
+                {on && <Icon d={I.check} size={11} />}
+            </button>
+        );
+    };
+
     const caseRow = (c, kind) => {
         const d = daysUntil(c.nextHearing);
         const h = (c._apiHearings || []).find(x => x.status === "upcoming" && x.date === c.nextHearing);
         const edge = kind === "history" ? "var(--faint)" : kind === "nohearing" ? "var(--gold)" : d !== null && d < 0 ? "var(--danger)" : "transparent";
+        const due = kind === "active" && d !== null && d < 0;
+        const serial = ++listed.n;
+        listed.ids.push(c.id);
         return (
-            <div key={c.id} data-row="case" role="button" tabIndex={0} className="ch-row" style={{ "--edge": edge }}
+            <div key={c.id} data-row="case" role="button" tabIndex={0} className={`ch-row${selected.has(c.id) ? " picked" : ""}`} style={{ "--edge": edge, gridTemplateColumns: grid }}
                 onClick={() => onOpen(c.id)}
                 onKeyDown={e => {
                     // The row's own keys only: Enter on a button inside it is
@@ -1394,11 +1521,14 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
                     if (e.target !== e.currentTarget) return;
                     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(c.id); }
                 }}>
-                {titleBlock(c.title, c.id, [c.type, c.court, <Pill key="s" color={kind === "history" ? "#94a2af" : TEAL}>{c.status}</Pill>],
+                {selCell(c.id, c.title)}
+                <span className="ch-sn" data-serial>{serial}</span>
+                {/* The status is plain text now (2026-12-04, as the client's list): no pill box. */}
+                {titleBlock(c.title, c.id, [c.type, c.status],
                     kind === "history" ? "var(--faint)" : c.caseTypeKey === "criminal" ? "var(--danger)" : "var(--brand-text)")}
-                {clientCell(c.client, c.walkIn ? "Walk-in client" : null)}
-                {stageCell(stageIndex(c, c._apiHearings || []))}
-                <div className="ch-when">
+                {cols.client && clientCell(c.client, c.walkIn ? "Walk-in client" : null)}
+                {cols.stage && stageCell(stageIndex(c, c._apiHearings || []))}
+                {cols.hearing && <div className="ch-when">
                     {kind === "active" && (<>
                         <b className={d !== null && d < 0 ? "late" : d !== null && d <= 1 ? "soon" : ""}>
                             {d !== null && d < 0 ? `Outcome due · ${inDays(d)}` : inDays(d)}
@@ -1410,13 +1540,28 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
                         <span>Not filed in court yet</span>
                     </>)}
                     {kind === "history" && <span>{c.status}</span>}
-                </div>
-                {/* The next step as a button (2026-11-27); both open the case,
-                    where the date is set and the outcome recorded. */}
-                <div className="ch-next">
-                    {kind === "nohearing" && <button type="button" className="ch-setdate" onClick={e => { e.stopPropagation(); onOpen(c.id); }}>Set the date</button>}
-                    {kind === "active" && d !== null && d < 0 && <button type="button" className="ch-setdate" data-record-outcome onClick={e => { e.stopPropagation(); onOpen(c.id); }}>Record outcome</button>}
-                    {goBtn(() => onOpen(c.id))}
+                </div>}
+                {/* Next step: what is waiting, in words only (2026-12-04). */}
+                {cols.step && <div className="ch-step" data-next-step>
+                    {kind === "nohearing" ? "Set the first hearing date"
+                        : kind === "history" ? "Nothing to do — this case is closed"
+                        : due ? "Record what the court decided"
+                        : h?.purpose ? `Prepare: ${h.purpose}` : "Prepare for the next hearing"}
+                </div>}
+                {/* Next action: ONE button. Set the date / Record outcome open
+                    the case, where the date is set and the outcome recorded. */}
+                {cols.action && <div className="ch-next">
+                    {kind === "nohearing" ? <button type="button" className="ch-setdate" onClick={e => { e.stopPropagation(); onOpen(c.id); }}>Set the date</button>
+                        : due ? <button type="button" className="ch-setdate" data-record-outcome onClick={e => { e.stopPropagation(); onOpen(c.id); }}>Record outcome</button>
+                        : goBtn(() => onOpen(c.id))}
+                </div>}
+                {/* Actions: bare icons, each opening the case on its tab. */}
+                <div className="ch-acts" data-case-actions>
+                    {[["eye", "Open case", "overview"], ["chat", "Messages", "messages"], ["calendar", "Schedule", "schedule"],
+                      ["checkSquare", "Tasks", "tasks"], ["folder", "Documents", "documents"]].map(([ic, label, tab]) => (
+                        <button key={tab} type="button" className="ch-ic" aria-label={label} title={label} data-case-tab-link={tab}
+                            onClick={e => { e.stopPropagation(); openOnTab(c.id, tab); }}><Icon d={I[ic]} size={16} /></button>
+                    ))}
                 </div>
             </div>
         );
@@ -1427,17 +1572,25 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
         const focused = focusedRequestId === r.id;
         // Days since it was sent, counted in PKT days (not by the UTC date).
         const ageDays = requestAgeDays(r.created_at, today);
+        const serial = ++listed.n;
         return (
             <div key={r.id} data-row="request" data-request-id={r.id} data-focused={focused ? "" : undefined} className="ch-row"
-                style={{ "--edge": "var(--gold)", ...(focused ? { outline: "2px solid var(--gold)", outlineOffset: 2 } : {}) }}>
+                style={{ "--edge": "var(--gold)", gridTemplateColumns: grid, ...(focused ? { outline: "2px solid var(--gold)", outlineOffset: 2 } : {}) }}>
+                {/* A request is not a case yet: nothing to select. */}
+                <span aria-hidden="true" />
+                <span className="ch-sn" data-serial>{serial}</span>
                 {titleBlock(r.case_title || "Untitled case", r.case_number,
                     [r.case_type && r.case_type.charAt(0).toUpperCase() + r.case_type.slice(1)], "var(--gold)")}
-                {clientCell(r.client_name, sent ? (r.fee_amount ? `PKR ${Number(r.fee_amount).toLocaleString()} proposed` : "Terms sent") : null)}
-                <div className="ch-when">
+                {cols.client && clientCell(r.client_name, sent ? (r.fee_amount ? `PKR ${Number(r.fee_amount).toLocaleString()} proposed` : "Terms sent") : null)}
+                {cols.stage && stageCell(0)}
+                {cols.hearing && <div className="ch-when">
                     <b>{sent ? "Terms sent" : "Not accepted yet"}</b>
                     <span className={sent ? "" : "soon"}>{sent ? "waiting for client" : ageDays === null ? "reply soon" : ageDays === 0 ? "sent today" : `sent ${ageDays} day${ageDays === 1 ? "" : "s"} ago`}</span>
-                </div>
-                <div className="ch-req-acts">
+                </div>}
+                {cols.step && <div className="ch-step" data-next-step>{sent ? "Waiting for the client to accept your terms" : "Send your terms, or decline"}</div>}
+                {/* Decline / Send terms take Next action and Actions together
+                    (Actions alone when Next action is hidden). */}
+                <div className="ch-req-acts" style={{ gridColumn: cols.action ? "span 2" : "span 1" }}>
                     {sent ? (
                         <button type="button" className="ch-btn" disabled={eng.busy} onClick={() => eng.handleDecline(r)}>Withdraw terms</button>
                     ) : (<>
@@ -1459,29 +1612,28 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
         );
     };
 
-    const group = (title, hint, count, tone) => (
-        <div className="ch-group" style={{ "--gc": tone }}>
-            <span className="t">{title}</span>{hint && <span className="h">{hint}</span>}<span className="c">{count}</span>
-        </div>
-    );
+    // No heading line above each group (2026-12-04, user): every row's Next
+    // step already says it, and the tabs above count it. Order stays the same.
+    const group = () => null;
     const empty = (text) => <div className="ch-empty">{text}</div>;
 
-    const sections_ = [];
-    if (show("requests") && (newRequests.length > 0 || filter === "requests")) sections_.push(
-        <div key="req">{group("New hire requests", "Waiting for your terms", newRequests.length, "var(--gold)")}
-            {newRequests.length ? newRequests.map(requestRow) : empty("No requests waiting.")}</div>);
-    if (filter === "all" && awaitingClient.length > 0) sections_.push(
-        <div key="await">{group("Waiting for the client", "Terms sent — the client decides", awaitingClient.length, "var(--teal-ink)")}
-            {awaitingClient.map(requestRow)}</div>);
-    if (show("nohearing") && (notFiled.length > 0 || filter === "nohearing")) sections_.push(
-        <div key="nf">{group("Not filed yet", "Set the first hearing date to plan the case", notFiled.length, "var(--gold)")}
-            {notFiled.length ? notFiled.map(c => caseRow(c, "nohearing")) : empty("Every case has a hearing date.")}</div>);
-    if (show("active") && (activeRows.length > 0 || filter === "active")) sections_.push(
-        <div key="act">{group(needs ? "Outcome due" : "Active", needs ? "Hearing date passed — record what happened" : "In court, by next hearing", activeRows.length, needs ? "var(--danger)" : "var(--teal-ink)")}
-            {activeRows.length ? activeRows.map(c => caseRow(c, "active")) : empty("No upcoming hearings.")}</div>);
-    if (filter === "history") sections_.push(
-        <div key="hist">{group("History", "Closed and dismissed", history.length)}
-            {history.length ? history.map(c => caseRow(c, "history")) : empty("No closed cases.")}</div>);
+    // Every row the view shows, in order (requests, waiting on the client,
+    // not filed, active; or the closed ones), then one page of them.
+    const flat = [];
+    if (show("requests")) newRequests.forEach(r => flat.push({ id: r.id, row: () => requestRow(r) }));
+    if (filter === "all") awaitingClient.forEach(r => flat.push({ id: r.id, row: () => requestRow(r) }));
+    if (show("nohearing")) notFiled.forEach(c => flat.push({ id: c.id, row: () => caseRow(c, "nohearing") }));
+    if (show("active")) activeRows.forEach(c => flat.push({ id: c.id, row: () => caseRow(c, "active") }));
+    if (filter === "history") history.forEach(c => flat.push({ id: c.id, row: () => caseRow(c, "history") }));
+    flatIds.current = flat.map(x => x.id);
+    const pages = Math.max(1, Math.ceil(flat.length / perPage));
+    const pg = Math.min(pager.key === viewKey ? pager.n : 1, pages);
+    const goPage = (n) => setPager({ key: viewKey, n });
+    listed.n = (pg - 1) * perPage;          // serials carry on across pages
+    const sections_ = flat.slice((pg - 1) * perPage, pg * perPage).map(x => x.row());
+    const emptyText = { requests: "No requests waiting.", nohearing: "Every case has a hearing date.", active: "No upcoming hearings.", history: "No closed cases." }[filter];
+    if (!flat.length && emptyText) sections_.push(<div key="empty">{empty(emptyText)}</div>);
+    void group;
 
     return (
         <div data-cases-home data-drafting-theme data-mode={draftingMode(T)} data-lenis-prevent style={{ height: "100%", overflowY: "auto" }}>
@@ -1502,15 +1654,7 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
                             </div>
                         </div>
                         <div className="ch-actions">
-                            <label className="ch-search">
-                                <Icon d={I.search} size={16} />
-                                <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} onKeyDown={onSearchKey}
-                                    placeholder="Search title, client or case no." aria-label="Search cases" />
-                                {search
-                                    ? <button type="button" className="ch-clear" aria-label="Clear search" onClick={() => { setSearch(""); searchRef.current?.focus(); }}>×</button>
-                                    : <span className="ch-kbd" aria-hidden="true">Ctrl K</span>}
-                            </label>
-                            <button type="button" className="ch-teal" onClick={exportCsv} title="Export cases as a CSV file that opens in Excel" aria-label="Export cases"
+                            <button type="button" className="ch-teal" onClick={() => exportCsv()} title="Export cases as a CSV file that opens in Excel" aria-label="Export cases"
                                 style={{ height: 40 }}>
                                 <Icon d={I.download} size={16} /> Export
                             </button>
@@ -1571,10 +1715,51 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
                     )}
                 </section>
 
-                {/* The bar: what to show, then Sort and Filter. */}
-                {/* One line, no card (2026-10-11): the views -- Closed is one of them,
-                    not a separate History box -- and then Sort and Filter on the right. */}
-                <div className="ch-bar">
+                {/* FIND A CASE (2026-12-04, as the client's My Cases): one card --
+                    Search, Sort and Filter on top, each labelled; the views below
+                    with Columns on the right of the same line. */}
+                <section className="ch-card ch-find" aria-label="Find a case" data-case-filters>
+                    <div className="ch-find-row">
+                        <div className="ch-field grow"><span className="ch-flabel">Search</span>
+                                <label className="ch-search">
+                                    <Icon d={I.search} size={16} />
+                                    <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} onKeyDown={onSearchKey}
+                                        placeholder="Search title, client or case no." aria-label="Search cases" />
+                                    {search
+                                        ? <button type="button" className="ch-clear" aria-label="Clear search" onClick={() => { setSearch(""); searchRef.current?.focus(); }}>×</button>
+                                        : <span className="ch-kbd" aria-hidden="true">Ctrl K</span>}
+                                </label>
+                            </div>
+                        <div className="ch-field"><span className="ch-flabel">Sort by</span>
+                        <BarMenu full label="Sort" icon={SORT_ICON} width={210}>
+                            {(close) => SORTS.map(([id, text]) => (
+                                <button key={id} type="button" role="menuitemradio" aria-checked={sortBy === id}
+                                    onClick={() => { setSortBy(id); close(); }}
+                                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", height: 38, padding: "0 12px", borderRadius: 9, border: "none",
+                                        background: sortBy === id ? "rgba(56,216,196,0.10)" : "transparent", color: sortBy === id ? T.text : T.textMuted, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                                    {text}{sortBy === id && <Icon d={I.check} size={14} style={{ color: TEAL }} />}
+                                </button>
+                            ))}
+                        </BarMenu>
+                            </div>
+                        <div className="ch-field"><span className="ch-flabel">Filter by</span>
+                        <BarMenu full label="Filter" icon={FILTER_ICON} badge={filterCount} width="max-content">
+                            {(close) => (
+                                <FilterPanel
+                                    groups={[
+                                        { head: "Case type", field: "types", options: typeOptions },
+                                        { head: "Province", field: "provinces", options: provinceOptions },
+                                    ]}
+                                    initial={{ types, provinces }}
+                                    countFor={countFor}
+                                    total={previewTotal}
+                                    onApply={(d) => { setTypes(d.types); setProvinces(d.provinces); close(); }} />
+                            )}
+                        </BarMenu>
+                            </div>
+                    </div>
+                    <span className="ch-flabel" style={{ marginTop: 14 }}>Show</span>
+                    <div className="ch-find-show">
                     <div role="tablist" aria-label="Filter cases" className="ch-tabs">
                         {chips.map(ch => (
                             <button key={ch.id} type="button" role="tab" aria-selected={filter === ch.id} className="ch-tab" onClick={() => setFilter(ch.id)}>
@@ -1586,42 +1771,63 @@ function CasesList({ cases, onOpen, requests = [], onRequestsChanged = () => {},
                             Closed<span className="ch-n">{history.length}</span>
                         </button>
                     </div>
-                    <span style={{ flex: 1 }} />
-                    <BarMenu label="Sort" icon={SORT_ICON} width={210}>
-                        {(close) => SORTS.map(([id, text]) => (
-                            <button key={id} type="button" role="menuitemradio" aria-checked={sortBy === id}
-                                onClick={() => { setSortBy(id); close(); }}
-                                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", height: 38, padding: "0 12px", borderRadius: 9, border: "none",
-                                    background: sortBy === id ? "rgba(56,216,196,0.10)" : "transparent", color: sortBy === id ? T.text : T.textMuted, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-                                {text}{sortBy === id && <Icon d={I.check} size={14} style={{ color: TEAL }} />}
-                            </button>
-                        ))}
-                    </BarMenu>
-                    <BarMenu label="Filter" icon={FILTER_ICON} badge={filterCount} width="max-content">
-                        {(close) => (
-                            <FilterPanel
-                                groups={[
-                                    { head: "Case type", field: "types", options: typeOptions },
-                                    { head: "Province", field: "provinces", options: provinceOptions },
-                                ]}
-                                initial={{ types, provinces }}
-                                countFor={countFor}
-                                total={previewTotal}
-                                onApply={(d) => { setTypes(d.types); setProvinces(d.provinces); close(); }} />
+                        <span style={{ flex: 1 }} />
+                    <BarMenu label="Columns" icon={COLS_ICON} width={170} up>
+                        {() => (
+                            <div data-cols-menu>
+                                <ColumnsChecklist before={[["case", "Case"]]} optional={LW_OPTIONAL_COLS} after={[["actions", "Actions"]]}
+                                    cols={cols} setCols={setCols} />
+                            </div>
                         )}
                     </BarMenu>
-                </div>
+                    </div>
+                </section>
 
                 {(sections_.length > 0 || (needs && counts.needs === 0) || (filter === "all" && counts.all === 0)) && (
-                    <section className="ch-card ch-list" aria-label="Cases">
-                        {sections_.length > 0 && (
-                            <div className="ch-cols" aria-hidden="true"><span>Case</span><span>Client</span><span>Stage</span><span>Next hearing</span><span style={{ textAlign: "right" }}>Next step</span></div>
-                        )}
+                    <section className="ch-card ch-list" aria-label="Cases" style={{ "--ch-minw": lawyerMinWidth(cols) + "px" }}>
+                        {sections_.length > 0 && (() => {
+                            const allOn = listed.ids.length > 0 && listed.ids.every(id => selected.has(id));
+                            return (
+                                <div className="ch-cols" style={{ gridTemplateColumns: grid }}>
+                                    <button type="button" role="checkbox" aria-checked={allOn} aria-label="Select all cases shown" className={`ch-sel${allOn ? " on" : ""}`} data-select-all
+                                        disabled={!listed.ids.length}
+                                        onClick={() => setSelected(allOn ? new Set() : new Set(listed.ids))}>{allOn && <Icon d={I.check} size={11} />}</button>
+                                    <span>#</span><span>Case</span>
+                                    {LW_OPTIONAL_COLS.filter(([k]) => cols[k]).map(([k, l]) => <span key={k}>{l}</span>)}
+                                    <span>Actions</span>
+                                </div>
+                            );
+                        })()}
                         {sections_}
                         {needs && counts.needs === 0 && empty("Nothing is waiting on you.")}
                         {filter === "all" && counts.all === 0 && empty(q || filterCount ? "No cases match your search or filters." : "No cases yet.")}
                     </section>
                 )}
+                {/* Bottom line: what is shown and what is ticked on the left (with
+                    the one thing done with a selection: export); pages on the right. */}
+                {flat.length > 0 && (() => {
+                    const picked = listed.ids.filter(id => selected.has(id));
+                    const shown = Math.min(pg * perPage, flat.length) - (pg - 1) * perPage;
+                    return (
+                        <div className="ch-selbar" data-cases-footer>
+                            <span data-cases-showing>Showing {shown} of {flat.length}</span>
+                            <span data-selection-bar className="ch-picked">{picked.length} of {listed.ids.length} case{listed.ids.length === 1 ? "" : "s"} selected</span>
+                            {picked.length > 0 && (<>
+                                <button type="button" className="ch-btn" data-export-selected onClick={() => exportCsv(new Set(picked))}>
+                                    <Icon d={I.download} size={14} /> Export selected</button>
+                                <button type="button" className="ch-btn" data-clear-selection onClick={() => setSelected(new Set())}>Clear selection</button>
+                            </>)}
+                            <span style={{ flex: 1 }} />
+                            <label className="ch-perpage">Rows per page
+                                <select data-cases-per-page value={perPage} onChange={e => { setPerPage(Number(e.target.value)); goPage(1); }}>
+                                    {[10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                                </select></label>
+                            <span data-cases-page>Page {pg} of {pages}</span>
+                            <button type="button" className="ch-btn ch-pg" aria-label="Previous page" disabled={pg <= 1} onClick={() => goPage(pg - 1)}><Icon d={I.chevronLeft} size={17} /></button>
+                            <button type="button" className="ch-btn ch-pg" aria-label="Next page" disabled={pg >= pages} onClick={() => goPage(pg + 1)}><Icon d={I.chevronRight} size={17} /></button>
+                        </div>
+                    );
+                })()}
             </div>
 
             {eng.termsModal}
@@ -1996,11 +2202,11 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
         c.createdAt && [I.calendar, `Opened ${shortDay(c.createdAt)}`],
     ].filter(x => x && x[1]);
     const tabs = [
-        { id: "overview", label: "Overview" },
-        { id: "schedule", label: "Schedule", n: cHearings.length },
-        { id: "messages", label: "Messages", n: messages?.length },
-        { id: "tasks", label: "Tasks", n: openTasks.length, hot: overdueTasks.length > 0 },
-        { id: "documents", label: "Documents", n: docs?.length },
+        { id: "overview", label: "Overview", icon: I.grid },
+        { id: "schedule", label: "Schedule", icon: I.calendar, n: cHearings.length },
+        { id: "messages", label: "Messages", icon: I.chat, n: messages?.length },
+        { id: "tasks", label: "Tasks", icon: I.checkSquare, n: openTasks.length, hot: overdueTasks.length > 0 },
+        { id: "documents", label: "Documents", icon: I.folder, n: docs?.length },
     ];
 
     return (
@@ -2080,7 +2286,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
             <div role="tablist" aria-label="Case sections" className="cw-tabs">
                 {tabs.map(tb => (
                     <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} onClick={() => setTab(tb.id)}>
-                        {tb.label}
+                        <Icon d={tb.icon} size={17} />{tb.label}
                         {Number.isInteger(tb.n) && tb.n > 0 && <span className={`cw-n${tb.hot ? " hot" : ""}`}>{tb.n}</span>}
                     </button>
                 ))}
@@ -2391,7 +2597,12 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
     // RECENT ACTIVITY: hearings held and documents drafted, newest first.
     const recent = [
         ...past.map(h => ({ key: h.id, tone: "green", title: `Hearing held — ${h.outcomeLabel || h.outcome || "outcome recorded"}`, sub: h.outcomeNote || h.court, date: h.date })),
-        ...(docs || []).filter(d => d.updated_at || d.created_at).map(d => ({ key: d._id || d.id, tone: "violet", title: d.title || "Document", sub: d._v2 ? `Document · v${d.version || 1}` : "Document", date: String(d.updated_at || d.created_at).slice(0, 10) })),
+        // A client's document carries submitted_at / reviewed_at rather than
+        // updated_at, and was left out, so a case with one read "Nothing on this
+        // case yet" beside a Documents tab that showed it.
+        ...(docs || []).map(d => ({ d, at: d.reviewed_at || d.submitted_at || d.updated_at || d.created_at }))
+            .filter(x => x.at).map(({ d, at }) => ({ key: d._id || d.id, tone: "violet", title: d.title || "Document",
+                sub: d._fromClient ? "Sent by the client" : d._v2 ? `Document · v${d.version || 1}` : "Document", date: String(at).slice(0, 10) })),
     ].filter(x => x.date <= today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
     const saveQuick = async () => {
@@ -3335,4 +3546,4 @@ function CasesScreens() {
         loadError={loadError} onRetryCases={loadCases} reqError={reqError} onRetryRequests={loadRequests} />;
 }
 
-export { CasesPage, ProposeMeetingModal };
+export { CasesPage, ProposeMeetingModal, NewCaseModal };

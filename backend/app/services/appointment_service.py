@@ -524,6 +524,9 @@ async def _get_verified_lawyer(lawyer_id: str) -> dict:
         raise NotFoundError("Lawyer")
     if not lawyer.get("is_active", True):
         raise AppValidationError("This lawyer is no longer active")
+    if lawyer.get("activation_pending"):
+        # Made by an admin; the lawyer has not set a password and signed in.
+        raise AppValidationError("This lawyer has not activated their account yet")
     lp = lawyer.get("lawyer_profile") or {}
     if not lp.get("kyc_verified"):
         raise AppValidationError("This lawyer's account is not approved yet")

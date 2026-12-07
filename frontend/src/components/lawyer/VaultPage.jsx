@@ -159,14 +159,14 @@ export const LAWYER_VAULT_CSS = `[data-lawyer-vault]{color:var(--ink);font:15px/
 [data-lawyer-vault] .lv-stat.d3:hover .lv-ic::before{opacity:1}
 [data-lawyer-vault] .lv-stat.d3:hover .lv-ic svg{transform:translate(calc(var(--px,0) * 7px),calc(var(--py,0) * 7px)) scale(1.06)}
 /* The folder that opens: back, a page, and a front flap that swings forward in 3D. */
-[data-lawyer-vault] .lv-f3d{position:relative;width:62px;height:50px;flex:none;perspective:170px;margin:12px 4px 0 0;transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
+[data-lawyer-vault] .lv-f3d{--fold:#F3BE45;position:relative;width:62px;height:50px;flex:none;perspective:170px;margin:12px 4px 0 0;transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
 [data-lawyer-vault] .lv-f3d::after{content:"";position:absolute;left:8%;right:8%;bottom:-9px;height:8px;border-radius:50%;background:rgba(0,0,0,.45);filter:blur(4px);transition:transform .45s,opacity .45s;opacity:.6}
 [data-lawyer-vault] .lv-f3d i{position:absolute;display:block}
-[data-lawyer-vault] .lv-f3d .bk{inset:0;border-radius:6px 11px 11px 11px;background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 55%,#000),color-mix(in srgb,var(--gold) 70%,#000))}
-[data-lawyer-vault] .lv-f3d .bk::before{content:"";position:absolute;left:0;top:-7px;width:25px;height:10px;border-radius:5px 5px 0 0;background:color-mix(in srgb,var(--gold) 55%,#000)}
+[data-lawyer-vault] .lv-f3d .bk{inset:0;border-radius:6px 11px 11px 11px;background:linear-gradient(180deg,color-mix(in srgb,var(--fold) 72%,#7A4A00),color-mix(in srgb,var(--fold) 82%,#7A4A00))}
+[data-lawyer-vault] .lv-f3d .bk::before{content:"";position:absolute;left:0;top:-7px;width:25px;height:10px;border-radius:5px 5px 0 0;background:color-mix(in srgb,var(--fold) 72%,#7A4A00)}
 [data-lawyer-vault] .lv-f3d .pg{left:8px;right:9px;top:4px;height:38px;border-radius:4px;background:repeating-linear-gradient(180deg,transparent 0 6px,rgba(40,60,70,.25) 6px 7px) 6px 9px/68% 70% no-repeat,#FBF8EF;box-shadow:0 2px 5px rgba(0,0,0,.3);transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
 [data-lawyer-vault] .lv-f3d .pg.b{left:14px;right:4px;top:6px;background:#E9E2D0;transition-delay:.05s}
-[data-lawyer-vault] .lv-f3d .fr{left:0;right:0;bottom:0;height:37px;border-radius:6px 6px 11px 11px;transform-origin:50% 100%;background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 90%,#fff),var(--gold));box-shadow:0 -1px 0 rgba(255,255,255,.4) inset,0 10px 16px -8px rgba(0,0,0,.6);transition:transform .5s cubic-bezier(.34,1.56,.64,1),filter .5s}
+[data-lawyer-vault] .lv-f3d .fr{left:0;right:0;bottom:0;height:37px;border-radius:6px 6px 11px 11px;transform-origin:50% 100%;background:linear-gradient(180deg,color-mix(in srgb,var(--fold) 80%,#fff),var(--fold));box-shadow:0 -1px 0 rgba(255,255,255,.4) inset,0 10px 16px -8px rgba(0,0,0,.6);transition:transform .5s cubic-bezier(.34,1.56,.64,1),filter .5s}
 [data-lawyer-vault] .lv-folder:hover .lv-f3d{transform:translateY(-4px) scale(1.06)}
 [data-lawyer-vault] .lv-folder:hover .lv-f3d::after{transform:scale(.8);opacity:.35}
 [data-lawyer-vault] .lv-folder:hover .lv-f3d .pg{transform:translateY(-20px) rotate(-8deg)}

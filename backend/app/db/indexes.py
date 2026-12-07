@@ -491,8 +491,21 @@ async def enforce_appointment_correctness_indexes() -> list[IndexProblem]:
         "commands and the state of the data.")
 
 
+async def _reminders_indexes() -> None:
+    from app.db.mongodb import get_database
+    col = get_database()["reminders"]
+    await col.create_index([("status", 1), ("remind_at", 1)], name="due_sweep")
+    await col.create_index([("user_id", 1), ("remind_at", 1)], name="user_list")
+    usage = get_database()["chat_daily_usage"]
+    await usage.create_index("expires_at", name="ttl", expireAfterSeconds=0)
+    links = get_database()["document_share_links"]
+    await links.create_index("token_hash", name="token", unique=True)
+    await links.create_index([("doc_id", 1), ("owner_id", 1)], name="doc_owner")
+
+
 async def create_all_indexes() -> None:
     await _users_indexes()
+    await _reminders_indexes()
     await _cases_indexes()
     await _intakes_indexes()
     await _documents_indexes()

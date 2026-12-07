@@ -212,7 +212,17 @@ def _urdu_terms(sentence: str) -> set[str]:
     Urdu legal-term map. Usually small -- see period_supported."""
     from app.ai.legal_terms import legal_terms
     latin = subject_terms(_PERIOD.sub(" ", normalise(sentence)))
-    return latin | subject_terms(" ".join(legal_terms(sentence)))
+    extra = " ".join(term for word, term in _URDU_SUBJECTS.items() if word in (sentence or ""))
+    return latin | subject_terms(" ".join(legal_terms(sentence))) | subject_terms(extra)
+
+
+# Urdu offence words for THIS check only (2026-12-03). A research answer's
+# "قتل عمد کی سزا ... یا 25 سال تک قید" (PPC 302(c), correct) had no subject
+# term at all -- legal_terms has no qatl / qisas entry -- so the period was
+# removed as unverifiable. legal_terms is left alone: it also feeds intake
+# retrieval. Deliberately NOT "قید" (imprisonment) or "سزا" (punishment): they
+# sit beside every period in the PPC and would pass a wrong one.
+_URDU_SUBJECTS = {"قتل": "qatl", "قصاص": "qisas", "قِصاص": "qisas", "عمد": "amd"}
 
 
 # A schedule ENTRY header ("58.- Like suit when ...", "113.- For specific
