@@ -190,6 +190,9 @@ async def submit_request(request_id: str, body: SubmitBody,
                          idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
                          current_user: dict = Depends(require_client)):
     key = _require_key(idempotency_key)
+    # Per client (2026-12-09): submit-cancel loops flooded a lawyer.
+    from app.core.rate_limit import enforce_keyed_limit
+    await enforce_keyed_limit("20/hour", "review-request-submit", str(current_user["_id"]))
     return await _run(svc.submit(client_id=current_user["_id"], request_id=request_id,
                                  idempotency_key=key, expected_state_version=body.expected_state_version,
                                  expected_pdf_sha256=body.expected_pdf_sha256))

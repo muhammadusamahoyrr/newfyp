@@ -65,6 +65,11 @@ UNKNOWN_METHOD = "recorded"
 
 _METHOD_WORDING = {
     "typed": "typed their name",
+    # The stored values are `canvas` and `image_upload` (SignatureMethod);
+    # only "typed" matched, so drawn and uploaded signatures printed as
+    # "recorded" (2026-12-09). The old keys stay for any row that used them.
+    "canvas": "drew a signature",
+    "image_upload": "uploaded a signature image",
     "drawn": "drew a signature",
     "uploaded": "uploaded a signature image",
 }
@@ -106,7 +111,10 @@ def signing_ips(agreement: dict) -> dict[str, str]:
     for entry in agreement.get("audit_log") or []:
         if entry.get("action") not in _SIGNING_ACTIONS:
             continue
-        actor = entry.get("actor_id")
+        # An invited signer has no account: their entry names the party
+        # instead (2026-12-09), and their address was never printed.
+        actor = entry.get("actor_id") or (
+            f"party:{entry['party_id']}" if entry.get("party_id") else None)
         ip = entry.get("ip_address")
         if actor and ip:
             found[actor] = str(ip)
@@ -306,7 +314,7 @@ def build_executed_pdf(agreement: dict) -> bytes:
         if not party.get("signed"):
             continue
         name = party.get("full_name") or party.get("user_id") or ""
-        ip = ips.get(party.get("user_id"))
+        ip = ips.get(party.get("user_id") or f"party:{party.get('party_id')}")
         # D8: an address that could not be verified is OMITTED rather than
         # printed with a caveat. "not recorded" is true; a proxy's address
         # presented as the signer's is not.

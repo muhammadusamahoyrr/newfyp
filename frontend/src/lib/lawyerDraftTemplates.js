@@ -53,6 +53,13 @@ const BODY = new Map(LIBRARY.map(t => [t.id, t.html]));
    generator-escaped HTML; anything else (the blank card, an unknown id) gets the
    generic scaffold, built from ESCAPED case data. */
 export function buildContent(tmpl, caseObj) {
+    // A template the admin uploaded (2026-12-08): its text, already cleaned
+    // by the server, with the same [Field] placeholders the library uses.
+    // A library card the server sent with its text (2026-12-09) is the same:
+    // the server's copy is used, the bundled one is only the fallback.
+    if (typeof tmpl?.html === "string") return tmpl.html;
+    // Locked by its plan: never fall back to the bundled text (2026-12-09).
+    if (tmpl?.locked) return "";
     const body = BODY.get(tmpl?.id);
     if (body) return body;
 
@@ -62,4 +69,33 @@ export function buildContent(tmpl, caseObj) {
     const title = escapeHtml(tmpl?.name || BLANK_TEMPLATE.name);
     const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
     return `IN THE COURT OF [COURT]\n\nCase Reference: ${caseRef}\n\n${title.toUpperCase()}\n\nIN THE MATTER OF: ${clientRef}\n\nBefore: ${court}\n\nDate: ${today}\n\n${"─".repeat(60)}\n\n1. INTRODUCTION\n\n[Nature of this filing and on whose behalf it is made.]\n\n2. FACTS\n\nThe relevant facts are as follows:\n\n   a) [State first material fact]\n   b) [State second material fact]\n   c) [State third material fact]\n\n3. GROUNDS\n\n   i.  [Ground one — legal basis]\n   ii. [Ground two — factual basis]\n\n4. PRAYER\n\n[Relief sought.]\n\n${"─".repeat(60)}\n\nDate: ${today}\t\t\t_______________________\n\t\t\t\t\t[Advocate Name]\n\t\t\t\t\tBar Council Enrollment No.: [__________]`;
+}
+
+/* The library as the server sent it (GET /documents/lawyer-templates,
+ * 2026-12-09): the bundled cards the admin left visible, each with the
+ * server's text and lock. `null` (the server was not reached) keeps the whole
+ * bundled library, so drafting never breaks for want of the server. The blank
+ * card is always offered. */
+export function libraryFromServer(items) {
+    if (!Array.isArray(items)) return TEMPLATES;
+    const byId = new Map(items.map(i => [i.id, i]));
+    return TEMPLATES.filter(t => t.id === BLANK_TEMPLATE.id || byId.has(t.id)).map(t => {
+        const s = byId.get(t.id);
+        if (!s) return t;
+        return { ...t, locked: !!s.locked, plan: s.plan || "free", ...(typeof s.html === "string" ? { html: s.html } : {}) };
+    });
+}
+
+/* An admin-uploaded template (GET /documents/uploaded-templates) as a card of
+ * this catalogue (2026-12-08). Its id is the server's ("up_…"), never a number,
+ * so it can never collide with a library id. */
+export function uploadedCard(item) {
+    return {
+        id: item.id, name: item.label, cat: item.category || "General",
+        law: item.source === "built-in" ? "From the client templates" : "Added by the admin",
+        desc: item.source === "built-in" ? "A client template the admin shared with lawyers. Review it before filing."
+            : "A template the admin added. Review it before filing.",
+        icon: "📄", popular: false, uploaded: true, html: item.body_html ?? null,
+        locked: !!item.locked, plan: item.plan || "free",
+    };
 }

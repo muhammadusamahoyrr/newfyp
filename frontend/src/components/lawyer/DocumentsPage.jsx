@@ -1,6 +1,11 @@
 'use client';
 // Lawyer Documents Page — paste your code here
 import { useState, useEffect, useRef } from "react";
+
+// Unsent return-with-edits on screen (2026-12-09): read by the bell's
+// "open another document", which used to swap the editor away silently.
+let reviewEditsUnsent = false;
+const DISCARD_EDITS = "Discard your edits to this document?";
 import { useTheme } from "./theme.js";
 import { useCase } from "./theme.js";
 import RevisionHistory from "./RevisionHistory.jsx";
@@ -190,14 +195,15 @@ export function sinceWords(iso, now = Date.now()) {
 
 /* The order a reviewer works in: what still needs a decision first; among it
  * the urgent, then the priority, and the longest-waiting first. Decided rows
- * keep the server's order (most recent first). Only the loaded rows are
- * ordered -- the screen says so when more are still to load. */
+ * newest decision first (2026-12-09: the server's order is a random id, not
+ * "most recent first"). The whole tab is loaded (up to QUEUE_CAP rows). */
 export function workOrder(rows) {
     const pending = d => d.status === "Pending Review";
     const time = d => (d.submittedAt ? new Date(d.submittedAt).getTime() : Infinity) || Infinity;
+    const decided = d => new Date(d.decidedAt || d.submittedAt || 0).getTime() || 0;
     return rows.map((d, i) => [d, i]).sort(([a, ia], [b, ib]) => {
         if (pending(a) !== pending(b)) return pending(a) ? -1 : 1;
-        if (!pending(a)) return ia - ib;
+        if (!pending(a)) return decided(b) - decided(a) || ia - ib;
         return (PRIORITY_RANK[a.urgency] ?? 2) - (PRIORITY_RANK[b.urgency] ?? 2) || time(a) - time(b) || ia - ib;
     }).map(([d]) => d);
 }
@@ -263,20 +269,22 @@ function QuickRequests({ items, busyId, onAccept, onDecline }) {
                             <span className="ri-av" aria-hidden="true">{initials}</span>
                             <span style={{ minWidth: 0 }}>
                                 <span style={{ display: "block", fontWeight: 600, fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.client_name}</span>
-                                <span className={`ri-wait${left <= 3 ? " late" : ""}`} style={{ display: "block" }}>Accept within {left}h</span>
+                                <span className={`ri-wait${left <= 3 ? " late" : ""}`} style={{ display: "block" }}>{left <= 0 ? "Expired" : `Accept within ${left}h`}</span>
                             </span>
                         </div>
                         <div>
                             <div style={{ fontWeight: 700 }}>{_rupees(r.fee_pkr)}</div>
                             <div className="ri-sub">Due {r.turnaround_hours}h after accepting</div>
                         </div>
-                        <span style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                        {left <= 0 ? (
+                            <span className="ri-sub" data-quick-expired style={{ textAlign: "right" }}>The 24-hour window has passed.</span>
+                        ) : <span style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                             <button type="button" className="ri-btn" style={{ height: 36 }} disabled={busyId === r.id}
                                 data-quick-decline onClick={() => onDecline(r)}>Decline</button>
                             <button type="button" className="ri-btn primary" style={{ height: 36 }} disabled={busyId === r.id}
                                 data-quick-accept onClick={() => onAccept(r)}>
                                 <Icon d={I.eye} size={15} />{busyId === r.id ? "Opening…" : "Accept & open"}</button>
-                        </span>
+                        </span>}
                     </div>
                 );
             })}
@@ -543,14 +551,17 @@ const REVIEW_CSS = `[data-review-ws]{flex:1;min-height:0;overflow-y:auto;backgro
 [data-review-ws] .rw-cta:hover:not(:disabled){background:var(--brand-solid-hover);transform:translateY(-1px)}
 [data-review-ws] .rw-cta:disabled{opacity:.55;cursor:default;transform:none}
 [data-review-ws] .rw-cta.gold{background:var(--gold);color:#2a1d00;box-shadow:0 10px 24px -12px rgba(242,195,94,.7)}
+[data-review-ws] .rw-cta-sm{height:40px;padding:0 14px;gap:7px;border-radius:10px;font-size:13.5px;font-weight:700;white-space:nowrap;box-shadow:none}
+[data-review-ws] .rw-cta.gold.rw-cta-sm:hover:not(:disabled){background:var(--gold);filter:brightness(1.06);transform:none}
+[data-review-ws] .rw-cta.gold.rw-cta-sm:disabled{opacity:1;background:var(--surface-2);color:var(--muted);border:1px solid var(--line-strong)}
 [data-review-ws] .rw-cta.danger{background:var(--danger);color:#2a0c08;box-shadow:none}
-[data-review-ws] .rw-grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;align-items:start}
+[data-review-ws] .rw-grid{display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:14px;align-items:start}
 @media (max-width:1100px){[data-review-ws] .rw-grid{grid-template-columns:1fr}}
 [data-review-ws] .rw-card{border-radius:16px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-rest)}
 [data-review-ws] .rw-doc{overflow:hidden}
 [data-review-ws] .rw-doc-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
 [data-review-ws] .rw-mono{font-family:"JetBrains Mono",monospace;font-size:12.5px}
-[data-review-ws] .rw-side{display:flex;flex-direction:column;gap:14px}
+[data-review-ws] .rw-side{display:flex;flex-direction:column;gap:12px;position:sticky;top:12px}
 [data-review-ws] .rw-sec{padding:14px 16px}
 [data-review-ws] .rw-h{margin:0;font:600 16.5px/1.25 "Literata",Georgia,serif}
 [data-review-ws] .rw-kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:13.5px;border-top:1px solid var(--line)}
@@ -558,7 +569,7 @@ const REVIEW_CSS = `[data-review-ws]{flex:1;min-height:0;overflow-y:auto;backgro
 [data-review-ws] .rw-kv b{font-weight:600;text-align:right}
 [data-review-ws] .rw-asked{border-color:color-mix(in srgb,var(--gold) 38%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 9%,var(--surface)),var(--surface))}
 [data-review-ws] .rw-asked small{display:block;font-size:11.5px;font-weight:700;letter-spacing:.06em;color:var(--gold)}
-[data-review-ws] .rw-asked p{margin:6px 0 0;font-size:13.5px;font-style:italic;color:var(--ink);line-height:1.55}
+[data-review-ws] .rw-asked p{margin:5px 0 0;font-size:13px;font-style:italic;color:var(--ink);line-height:1.5}
 [data-review-ws] .rw-flag{border-color:color-mix(in srgb,var(--gold) 45%,transparent)}
 [data-review-ws] .rw-flag b{display:block;font-size:13.5px;margin-bottom:4px}
 [data-review-ws] .rw-flag p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.55}
@@ -572,14 +583,14 @@ const REVIEW_CSS = `[data-review-ws]{flex:1;min-height:0;overflow-y:auto;backgro
 [data-review-ws] .rw-detail .item.bad{border-left-color:color-mix(in srgb,var(--danger) 55%,transparent)}
 [data-review-ws] .rw-detail .item.warn{border-left-color:color-mix(in srgb,var(--gold) 55%,transparent)}
 [data-review-ws] .rw-detail .item b{display:block;color:var(--ink);font-weight:600}
-[data-review-ws] .rw-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
-[data-review-ws] .rw-opt{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:12px;border-radius:14px;text-align:left;cursor:pointer;border:1px solid color-mix(in srgb,var(--c) 18%,var(--line));background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--c) 13%,transparent) 0%,transparent 55%),linear-gradient(180deg,color-mix(in srgb,var(--surface) 92%,#fff 8%),var(--surface));transition:transform .18s,border-color .18s,box-shadow .18s}
+[data-review-ws] .rw-opts{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+[data-review-ws] .rw-opt{display:flex;flex-direction:row;align-items:center;gap:10px;padding:7px 10px;border-radius:14px;text-align:left;cursor:pointer;border:1px solid color-mix(in srgb,var(--c) 18%,var(--line));background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--c) 13%,transparent) 0%,transparent 55%),linear-gradient(180deg,color-mix(in srgb,var(--surface) 92%,#fff 8%),var(--surface));transition:transform .18s,border-color .18s,box-shadow .18s}
 [data-review-ws] .rw-opt:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--c) 45%,var(--line))}
 [data-review-ws] .rw-opt[aria-pressed="true"]{border-color:color-mix(in srgb,var(--c) 75%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 18%,transparent)}
-[data-review-ws] .rw-opt .ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+[data-review-ws] .rw-opt .ic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
 [data-review-ws] .rw-opt[aria-pressed="true"] .ic{background:var(--c);color:var(--surface-2)}
-[data-review-ws] .rw-opt b{font-size:13.5px}
-[data-review-ws] .rw-opt small{font-size:11.5px;color:var(--muted);line-height:1.3}
+[data-review-ws] .rw-opt b{font-size:13px}
+[data-review-ws] .rw-opt small{margin-left:auto;font-size:11px;color:var(--muted)}
 [data-review-ws] .rw-form{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 [data-review-ws] .rw-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
 [data-review-ws] .rw-form label em{font-style:normal;font-weight:500;color:var(--faint)}
@@ -770,7 +781,7 @@ function RejectDialog({ busy, onCancel, onConfirm }) {
                 </div>
                 <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600 }}>
                     <span>{other ? <>Reason for the client <span style={{ color: "var(--danger)" }}>*</span></> : <>Note to the client <em style={{ fontStyle: "normal", fontWeight: 500, color: "var(--faint)" }}>(optional)</em></>}</span>
-                    <textarea className="rw-ta" style={{ minHeight: 90 }} value={note} onChange={e => setNote(e.target.value)}
+                    <textarea className="rw-ta" style={{ minHeight: 90 }} maxLength={other ? 2000 : 2000 - reason.length - 2} value={note} onChange={e => setNote(e.target.value)}
                         placeholder={other ? "Why it cannot go ahead" : "What they should do instead"} />
                 </label>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
@@ -823,17 +834,12 @@ function DecisionPanel({ doc, busy, onDecide }) {
                 ))}
             </div>
 
-            {decision === null && (
-                <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "var(--faint)" }}>
-                    Pick one. The document stays on screen while you write your note.
-                </p>
-            )}
 
             {decision === "approve" && (
                 <div className="rw-form">
                     <label>
                         <span>Note to the client <em>(optional)</em></span>
-                        <textarea className="rw-ta" value={editNotes} onChange={e => setEditNotes(e.target.value)}
+                        <textarea className="rw-ta" maxLength={2000} value={editNotes} onChange={e => setEditNotes(e.target.value)}
                             placeholder="e.g. Approved. Please file within 7 working days." />
                     </label>
                     <div className="rw-info">
@@ -851,7 +857,7 @@ function DecisionPanel({ doc, busy, onDecide }) {
                 <div className="rw-form">
                     <label>
                         <span>Required Changes <span style={{ color: "var(--danger)" }}>*</span></span>
-                        <textarea className="rw-ta" style={{ minHeight: 130 }} value={returnNote} onChange={e => setReturnNote(e.target.value)}
+                        <textarea className="rw-ta" style={{ minHeight: 130 }} maxLength={2000} value={returnNote} onChange={e => setReturnNote(e.target.value)}
                             placeholder="e.g. Update para 2 with the correct termination date, and add the CNIC number in the plaintiff's details." />
                         <span style={{ fontSize: 12, fontWeight: 500, color: "var(--faint)" }}>The client sees this with the returned document, and can send it back.</span>
                     </label>
@@ -993,12 +999,22 @@ function ScreenReview({ doc, t, onBack, onDecide, busy, next, prev }) {
     // as their proposal -- a RETURN with edits, never an approval. Only while
     // the document waits for their decision, and only on the V2 record whose
     // submitted bytes the return is bound to.
-    const canEdit = doc.status === "Pending Review" && doc.submittedVersion != null && !!doc.submittedPdfSha256;
+    const canEdit = doc.status === "Pending Review" && doc.submittedVersion != null && !!doc.submittedPdfSha256
+        && doc.textEditable !== false;     // the server refuses the rest (2026-12-09)
     const [edit, setEdit] = useState(null);          // null | { html } while editing
     const [editErr, setEditErr] = useState("");
     const [loadingEdit, setLoadingEdit] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [editNote, setEditNote] = useState("");
+    // A reload, a closed tab or a sidebar link lost the edits with no question.
+    useEffect(() => {
+        const unsent = Boolean(edit && dirty);
+        reviewEditsUnsent = unsent;
+        if (!unsent || typeof window === "undefined") return undefined;
+        const warn = e => { e.preventDefault(); e.returnValue = ""; };
+        window.addEventListener("beforeunload", warn);
+        return () => { window.removeEventListener("beforeunload", warn); reviewEditsUnsent = false; };
+    }, [edit, dirty]);
     const editorRef = useRef(null);
     const startEdit = async () => {
         setEditErr(""); setLoadingEdit(true);
@@ -1016,6 +1032,15 @@ function ScreenReview({ doc, t, onBack, onDecide, busy, next, prev }) {
             && !window.confirm("Discard your edits to this document?")) return;
         setEdit(null); setDirty(false); setEditErr("");
     };
+    // Every way OFF this screen asks too (2026-12-09): the Back arrow, the
+    // breadcrumb and Previous/Next unmounted the editor with no question.
+    const leaving = fn => () => {
+        if (edit && dirty && typeof window !== "undefined"
+            && !window.confirm("Discard your edits to this document?")) return;
+        fn();
+    };
+    const guardedNext = next ? { ...next, open: leaving(next.open) } : null;
+    const guardedPrev = prev ? { ...prev, open: leaving(prev.open) } : null;
     const sendEdits = () => {
         const html = editorRef.current?.innerHTML || "";
         if (!html.trim()) return;
@@ -1060,17 +1085,17 @@ function ScreenReview({ doc, t, onBack, onDecide, busy, next, prev }) {
         <div data-review-ws data-drafting-theme data-mode={draftingMode(t)}>
             <style>{`${DRAFTING_TOKENS_CSS}\n${REVIEW_CSS}\n${REVIEW_PDF_CSS}\n${REVIEW_EDITOR_CSS}`}</style>
             <div className="rw-wrap">
-                <ReviewHeader doc={doc} t={t} onBack={onBack}
+                <ReviewHeader doc={doc} t={t} onBack={leaving(onBack)}
                     right={edit ? <>
                         <button type="button" className="rw-btn" onClick={cancelEdit} disabled={busy}>Cancel</button>
-                        <button type="button" className="rw-cta gold" style={{ height: 40, borderRadius: 10, fontSize: 14 }}
+                        <button type="button" className="rw-cta gold rw-cta-sm"
                             disabled={busy || !dirty} onClick={sendEdits}
                             title={dirty ? "Return the document to the client with your edits" : "Change the text first"}>
-                            <RwIcon d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" s={16} />
-                            {busy ? "Sending…" : "Send back with my edits"}
+                            <RwIcon d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" s={15} />
+                            {busy ? "Sending…" : "Send back with edits"}
                         </button>
                     </> : <>
-                        <PrevDocButton prev={prev} />
+                        <PrevDocButton prev={guardedPrev} />
                         <ViewToolsButton on={tools} onToggle={() => setTools(v => !v)} />
                         {canEdit && (
                             <button type="button" className="rw-btn" onClick={startEdit} disabled={loadingEdit || busy}
@@ -1080,7 +1105,7 @@ function ScreenReview({ doc, t, onBack, onDecide, busy, next, prev }) {
                             </button>
                         )}
                         <DownloadPdfButton doc={doc} t={t} className="rw-btn" />
-                        <NextDocButton next={next} />
+                        <NextDocButton next={guardedNext} />
                         <InfoPopover label="Checks" icon="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" alert={checksNeedAttention(doc)}>
                             <ChecksCard doc={doc} bare />
                         </InfoPopover>
@@ -1277,6 +1302,11 @@ function _mapQueueDoc(d) {
         submitted: d.submitted_at ? new Date(d.submitted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "",
         // The raw instant, for "waiting 2 days" and for working in order.
         submittedAt: d.submitted_at || null,
+        // Whether the wording can be edited as text (2026-12-09). Unknown on the
+        // legacy queue, where Edit stays as it was.
+        textEditable: d.text_editable ?? null,
+        // When this lawyer decided it, for ordering decided rows (2026-12-09).
+        decidedAt: d.reviewed_at || d.decided_at || null,
         // The CLIENT's note and the LAWYER's are separate fields on v2: the
         // queue sends client_note, and review_note only on a decided row (the
         // lawyer's own note for that cycle). The legacy queue has no queue_role
@@ -1332,6 +1362,9 @@ function _mapQueueDoc(d) {
 // How many inbox rows one page holds. Bounded so the response size does not
 // grow with how long a lawyer has been using the product.
 const QUEUE_PAGE = 25;
+// The whole tab is read, up to this many rows (2026-12-09): the server pages in
+// a random id order, so a partial read could hide the newest document.
+const QUEUE_CAP = 500;
 
 function DocWorkflowApp() {
     const { t } = useTheme();
@@ -1409,6 +1442,15 @@ function DocWorkflowApp() {
         } else {
             rows = v2.data?.items || [];
             cursor = v2.data?.next_cursor || null;
+            // A fresh load reads on to the end of the tab (capped), so the
+            // order on screen is the real one, not page one's slice.
+            while (!after && cursor && rows.length < QUEUE_CAP) {
+                const more = await reviewQueueV2({ status: wanted, cursor, limit: QUEUE_PAGE });
+                if (more.error || !queueGeneration.isCurrent(ticket)) break;
+                if (more.data?.status && more.data.status !== wanted) break;
+                rows = rows.concat(more.data?.items || []);
+                cursor = more.data?.next_cursor || null;
+            }
             // Counts come with the first page only; on a continuation this is
             // null, meaning "unchanged", and the previous value is kept.
             counts = v2.data?.counts ?? null;
@@ -1455,7 +1497,13 @@ function DocWorkflowApp() {
         if (!r || r.error) { setQuick([]); return; }
         setQuick(Array.isArray(r.data) ? r.data : (r.data?.items || []));
     };
-    useEffect(() => { loadQuick(); }, []);
+    useEffect(() => {
+        loadQuick();
+        // Every minute too (2026-12-09): an expiry sends the lawyer no notice,
+        // so the list kept offering Accept on a request that had timed out.
+        const id = setInterval(loadQuick, 60000);
+        return () => clearInterval(id);
+    }, []);
 
     /* Switching tabs is a NEW query, not a filter over the old one.
      *
@@ -1518,11 +1566,14 @@ function DocWorkflowApp() {
         loadQuick();
         if (error) { showToast("❌ " + (error.message || "Could not accept the request")); return; }
         showToast("✅ Accepted — the client has been notified");
+        window.dispatchEvent(new Event("attorney:review-decided"));   // the sidebar badge follows (2026-12-09)
         setWantDoc(r.doc_id);
         if (statusF === "All" || statusF === "Pending Review") load().catch(() => {});
         else changeTab("All");
     };
     const declineQuick = async r => {
+        // Asked first (2026-12-09): one mis-click beside Accept turned the client away for good.
+        if (!window.confirm(`Decline ${r.client_name || "this client"}'s review request? They will be told, and this cannot be undone.`)) return;
         setQuickBusy(r.id);
         const { error } = await declineQuickReview(r.id) || {};
         setQuickBusy(null);
@@ -1532,12 +1583,23 @@ function DocWorkflowApp() {
     // The latest load, for listeners registered once.
     const loadRef = useRef(load);
     loadRef.current = load;
+    const statusRef = useRef(statusF);
+    statusRef.current = statusF;
+    const changeTabRef = useRef(changeTab);
+    changeTabRef.current = changeTab;
     const loadQuickRef = useRef(loadQuick);
     loadQuickRef.current = loadQuick;
     useEffect(() => {
         const onOpen = e => {
             try { sessionStorage.removeItem("attorney:lawyer-open-doc"); } catch { /* storage off */ }
-            if (e.detail) { setWantDoc(e.detail); loadRef.current().catch(() => {}); }
+            if (!e.detail) return;
+            if (reviewEditsUnsent && typeof window !== "undefined" && !window.confirm(DISCARD_EDITS)) return;
+            reviewEditsUnsent = false;
+            setWantDoc(e.detail);
+            // From any tab (2026-12-09): it used to reload the open tab, so a
+            // "submitted" notice clicked on the Approved tab said "withdrawn".
+            if (statusRef.current === "All" || statusRef.current === "Pending Review") loadRef.current().catch(() => {});
+            else changeTabRef.current("All");
         };
         window.addEventListener("attorney:open-review-doc", onOpen);
         // A new submission, a withdrawal: re-read the queue while the lawyer is

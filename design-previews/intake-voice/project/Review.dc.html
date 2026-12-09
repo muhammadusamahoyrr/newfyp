@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Check the spoken answer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;family=Noto+Nastaliq+Urdu:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5EE6B0}a:hover{color:#6FEBBB}
+textarea:focus{outline:none;border-color:#5EE6B0}
+</style>
+</helmet>
+<div style="width: 1040px; height: 760px; box-sizing: border-box; padding: 36px 48px; background: #403E42; font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #F1F5F6; display: flex; flex-direction: column; gap: 22px">
+  <div style="display: flex; flex-direction: column; gap: 4px">
+    <span style="font-size: 13px; color: #BFCACC">Legal intake · Step 2 of 3</span>
+    <h1 style="margin: 0; font: 600 28px/1.2 Literata, Georgia, serif">A few questions about your matter</h1>
+  </div>
+
+  <section style="flex: 1; box-sizing: border-box; padding: 28px 32px; border-radius: 22px; border: 1px solid rgba(150,215,220,.11); background: radial-gradient(60% 90% at 100% 0%, rgba(94,230,176,.08) 0%, transparent 60%), #183840; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span style="font-size: 12.5px; font-weight: 600; color: #BFCACC; letter-spacing: .04em">QUESTION 2 OF 4</span>
+      <p style="margin: 0; font-size: 21px; font-weight: 700; line-height: 1.35">When did you leave the house, and how much was the security deposit?</p>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 16px; background: #0F2429; border: 1px solid rgba(150,215,220,.11)">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5EE6B0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10v1a7 7 0 0 0 14 0v-1"></path><path d="M12 18v4"></path></svg>
+          <label for="answer" style="font-size: 15px; font-weight: 700">Your answer — check it, and fix anything that is wrong</label>
+        </div>
+        <span style="display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(60,207,224,.16); color: #6ADDEB; font-size: 12.5px; font-weight: 700">Heard: Urdu with English words</span>
+      </div>
+      <textarea id="answer" style="width: 100%; box-sizing: border-box; min-height: 118px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(150,215,220,.22); background: #16323A; color: #F1F5F6; font: 400 16px/1.65 'Hanken Grotesk', sans-serif; resize: vertical">Maine October 2026 mein ghar khali kiya tha. Security deposit 3 lakh rupay tha, aur landlord Kamran Aslam keh raha hai ke paint aur repair ke paise kaat ke dega.</textarea>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+        <div role="group" aria-label="Show this answer in" style="display: flex; align-items: center; gap: 6px">
+          <span style="font-size: 13px; color: #93A4A8; margin-right: 4px">Show in</span>
+          <button type="button" aria-pressed="true" style="height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; font: 700 13px 'Hanken Grotesk', sans-serif">Roman Urdu</button>
+          <button type="button" aria-pressed="false" style="height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 14px 'Noto Nastaliq Urdu', serif">اردو</button>
+          <button type="button" aria-pressed="false" style="height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">English</button>
+        </div>
+        <span style="font-size: 12.5px; color: #93A4A8">Changing this rewrites the same words; it does not change what you said.</span>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(62,224,161,.13); border: 1px solid rgba(94,230,176,.25); font-size: 13.5px; line-height: 1.5; color: #F1F5F6">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5EE6B0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01"></path><path d="M11 12h1v5h1"></path></svg>
+      <span>This text goes into your case exactly as it reads here. Names, dates and amounts matter most — the computer can mishear them.</span>
+    </div>
+
+    <div style="margin-top: auto; display: flex; align-items: center; justify-content: space-between">
+      <div style="display: flex; gap: 10px">
+        <button type="button" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #3CCFE0; color: #04212A; font: 700 14px 'Hanken Grotesk', sans-serif">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
+          Speak again
+        </button>
+        <button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #16323A; color: #F1F5F6; font: 600 14px 'Hanken Grotesk', sans-serif">Add more by voice</button>
+      </div>
+      <button type="button" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border: 0; border-radius: 12px; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; font: 700 14px 'Hanken Grotesk', sans-serif">
+        Use this answer
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+      </button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

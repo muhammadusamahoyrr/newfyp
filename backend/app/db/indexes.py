@@ -765,6 +765,9 @@ async def _documents_v2_indexes() -> None:
         IndexModel([("status", ASCENDING), ("next_attempt_at", ASCENDING)]),
         IndexModel([("destination", ASCENDING), ("status", ASCENDING)]),
         IndexModel([("retry_until", ASCENDING)]),
+        # Finished rows (delivered or dead) are kept 14 days, then expire
+        # (2026-12-09); the collection grew for ever.
+        IndexModel([("finished_at", ASCENDING)], expireAfterSeconds=14 * 24 * 3600),
     ])
 
     await get_transition_receipts_col().create_indexes([
@@ -997,9 +1000,21 @@ async def _notifications_indexes() -> None:
         IndexModel([("user_id", ASCENDING)]),
         IndexModel([("read", ASCENDING)]),
         IndexModel([("created_at", DESCENDING)]),
-        # TTL: auto-delete notifications after 30 days
-        IndexModel([("created_at", ASCENDING)], expireAfterSeconds=30 * 24 * 3600),
     ])
+    # TTL for READ notices only (2026-12-09): the old one deleted every row
+    # after 30 days, unread ones too -- an agreement awaiting a signature or a
+    # fee due vanished from the bell. Replaces the old definition by name.
+    ttl = IndexModel([("created_at", ASCENDING)], name="created_at_1",
+                     expireAfterSeconds=30 * 24 * 3600,
+                     partialFilterExpression={"read": True})
+    try:
+        await col.create_indexes([ttl])
+    except OperationFailure as exc:
+        if exc.code not in (_INDEX_OPTIONS_CONFLICT, _INDEX_KEY_SPECS_CONFLICT):
+            raise
+        await col.drop_index("created_at_1")
+        await col.create_indexes([ttl])
+        logger.info("Redefined notifications TTL: read rows only")
 
 
 async def _chat_sessions_indexes() -> None:
@@ -1203,6 +1218,11 @@ async def _payments_indexes() -> None:
         # its payment (handle_webhook).
         IndexModel([("provider_refs", ASCENDING)], sparse=True),
         IndexModel([("provider_ref", ASCENDING)], sparse=True),
+        # A retried fee request (lost reply) is the same request (2026-12-09).
+        IndexModel([("created_by", ASCENDING), ("request_id", ASCENDING)], unique=True,
+                   partialFilterExpression={"request_id": {"$type": "string"}},
+                   name="uniq_fee_request_id"),
+        IndexModel([("needs_payment_review", ASCENDING)], sparse=True),
     ])
     await get_subscriptions_col().create_indexes([
         IndexModel([("lawyer_id", ASCENDING)], unique=True),

@@ -79,9 +79,20 @@ async def send_due(limit: int = 200) -> int:
             {"$set": {"status": "sent", "sent_at": now}}, sort=[("remind_at", 1)])
         if not r:
             break
-        await create_notification(
-            r["user_id"], NotificationType.REMINDER_DUE, f"Reminder: {r['title']}", r.get("note") or "",
-            payload={"reminder_id": r["_id"], **({"case_id": r["case_id"]} if r.get("case_id") else {})},
-            logical_event_id=f"reminder:{r['_id']}")
+        try:
+            await create_notification(
+                r["user_id"], NotificationType.REMINDER_DUE, f"Reminder: {r['title']}", r.get("note") or "",
+                payload={"reminder_id": r["_id"], **({"case_id": r["case_id"]} if r.get("case_id") else {})},
+                logical_event_id=f"reminder:{r['_id']}")
+        except Exception:  # noqa: BLE001
+            # Back to pending, a minute later (2026-12-09): it was left "sent"
+            # with no notice, and the error ended the whole run.
+            await _col().update_one(
+                {"_id": r["_id"], "status": "sent"},
+                {"$set": {"status": "pending", "remind_at": now + timedelta(minutes=1)},
+                 "$unset": {"sent_at": ""}, "$inc": {"attempts": 1}})
+            import logging
+            logging.getLogger(__name__).exception("reminder %s: delivery failed; will retry", r["_id"])
+            continue
         sent += 1
     return sent

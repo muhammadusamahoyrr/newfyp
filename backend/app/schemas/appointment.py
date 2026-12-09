@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from typing import Literal
@@ -65,12 +65,26 @@ def validate_required_https_meeting_link(v: str) -> str:
     return cleaned
 
 
+# How far ahead a client may book or move an appointment (2026-12-08).
+BOOKING_HORIZON_DAYS = 180
+
 class BookAppointmentRequest(BaseModel):
     lawyer_id: str
     case_id: str | None = None
     scheduled_at: datetime
     duration_minutes: int = Field(default=60, ge=30, le=180)
     mode: AppointmentMode = AppointmentMode.VIDEO
+
+    @field_validator("mode")
+    @classmethod
+    def _video_or_in_person(cls, value: AppointmentMode) -> AppointmentMode:
+        # Video and in-person only, as on meeting proposals (2026-12-09). Phone
+        # was dropped from the booking screen, but the API still took it, and a
+        # confirmed phone booking used to hand out the lawyer's own number.
+        if value not in (AppointmentMode.VIDEO, AppointmentMode.IN_PERSON):
+            raise ValueError("Choose a video or an in-person meeting")
+        return value
+
     notes: str | None = Field(default=None, max_length=1000)
     # A client-generated key identifying ONE booking intent, so a retry after a
     # dropped response is recognised as the same booking rather than made into
@@ -102,6 +116,10 @@ class BookAppointmentRequest(BaseModel):
         v = v.astimezone(timezone.utc)
         if v <= datetime.now(timezone.utc):
             raise ValueError("Appointment must be scheduled in the future")
+        # A horizon (2026-12-08): a booking for 2099 was accepted, holding a
+        # lawyer's slot for decades and never expiring from their queue.
+        if v > datetime.now(timezone.utc) + timedelta(days=BOOKING_HORIZON_DAYS):
+            raise ValueError(f"Appointments can be booked up to {BOOKING_HORIZON_DAYS} days ahead")
         # Alignment is a CORRECTNESS precondition, not formatting. The unique
         # slot index only prevents overlap if two overlapping appointments are
         # guaranteed to share a generated half-hour instant, and an unaligned
@@ -162,6 +180,10 @@ class RescheduleAppointmentRequest(BaseModel):
         v = v.astimezone(timezone.utc)
         if v <= datetime.now(timezone.utc):
             raise ValueError("Appointment must be scheduled in the future")
+        # A horizon (2026-12-08): a booking for 2099 was accepted, holding a
+        # lawyer's slot for decades and never expiring from their queue.
+        if v > datetime.now(timezone.utc) + timedelta(days=BOOKING_HORIZON_DAYS):
+            raise ValueError(f"Appointments can be booked up to {BOOKING_HORIZON_DAYS} days ahead")
         misaligned = alignment_error(v)
         if misaligned:
             raise ValueError(misaligned)
@@ -203,6 +225,9 @@ class ConfirmAppointmentRequest(BaseModel):
     # not a join link. Optional, because a lawyer may not have the room yet;
     # `PATCH /{id}/meeting-link` is how they supply it afterwards.
     meeting_link: str | None = Field(default=None, max_length=500)
+    # The lawyer saw a clash with a hearing or diary entry and accepts anyway
+    # (2026-12-09). Without it the server refuses a clashing confirmation.
+    allow_clash: bool = False
 
     _check_link = field_validator("meeting_link")(validate_https_meeting_link)
 

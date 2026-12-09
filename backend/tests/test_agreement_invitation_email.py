@@ -389,7 +389,9 @@ async def test_an_invited_address_with_an_account_is_reported(world, sent_mail):
                 if n["was_invited_by_email"]]
     assert len(reported) == 1, "the conversion must be reported, not silent"
     assert reported[0]["email"] == known["email"]
-    assert reported[0]["user_id"] == world["client"]
+    # 2026-12-09: for an address the sender TYPED, only that address comes
+    # back -- not the account's id or name (no account lookup by email).
+    assert reported[0]["user_id"] == ""
 
     # And it really is a registered party, with no invitation at all.
     party = [p for p in doc["parties"] if p.get("user_id") == world["client"]][0]

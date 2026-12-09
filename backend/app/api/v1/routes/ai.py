@@ -6,7 +6,7 @@ import secrets
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -116,6 +116,10 @@ class ResearchRequest(BaseModel):
     # request — a click that fired twice, a network retry, a resubmitted form —
     # appends the question once instead of twice.
     client_message_id: str | None = None
+    # A document the lawyer attached in the chat box (POST /ai/research/attachments).
+    # When present the turn is answered FROM that document, not from the law
+    # library (services/research_attachments.py).
+    attachment_id: str | None = Field(default=None, max_length=80)
 
 
 # Case fields allowed into the model prompt, with per-field caps.
@@ -458,6 +462,44 @@ async def _record_research_message(
         return False
 
 
+_ATTACH_FORM_OVERHEAD = 64 * 1024
+
+
+@router.post("/research/attachments", status_code=201,
+             dependencies=[Depends(module_guard("ai-legal"))])
+async def attach_research_document(
+    request: Request,
+    current_user: dict = Depends(require_lawyer),
+):
+    """Attach a document to the research chat, as in any chat assistant.
+
+    The size is checked before the body is read, and the form parsed after,
+    as the case-file upload does."""
+    from starlette.datastructures import UploadFile
+
+    from app.core.exceptions import AppValidationError
+    from app.services import research_attachments
+
+    declared = request.headers.get("content-length")
+    if declared is None:
+        raise HTTPException(status_code=411, detail="The upload must declare its size.")
+    if not declared.isdigit():
+        raise AppValidationError("The upload declared an invalid size.")
+    if int(declared) > research_attachments.MAX_BYTES + _ATTACH_FORM_OVERHEAD:
+        raise HTTPException(status_code=413, detail="The file is larger than 10 MB.")
+    form = await request.form(max_files=1, max_fields=2)
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise AppValidationError("Attach the file to upload.")
+        data = await file.read(research_attachments.MAX_BYTES + 1)
+        filename = file.filename or "document"
+    finally:
+        await form.close()
+    return await research_attachments.store_upload(
+        user_id=str(current_user["_id"]), filename=filename, data=data)
+
+
 @router.post("/research", response_model=AiResearchResult,
              dependencies=[Depends(module_guard("ai-legal"))])
 async def ai_research(
@@ -492,6 +534,14 @@ async def ai_research(
     # Refuse an oversized question BEFORE the graph runs. Checking after would
     # mean a provider was paid for an answer that then could not be stored.
     conversation_limits.check_turn_input(body.message)
+
+    # The attached document, only if it is this lawyer's own.
+    attachment = None
+    attachment_id = getattr(body, "attachment_id", None)
+    if attachment_id:
+        from app.services import research_attachments
+        attachment = await research_attachments.get_for(
+            str(current_user["_id"]), attachment_id)
 
     # The conversation, and the case it is FIXED to.
     #
@@ -555,7 +605,8 @@ async def ai_research(
         language=body.language,
         province=effective_province,
         case_id=bound_case_id,
-        extra={"surface": conversations.SURFACE_RESEARCH},
+        extra={"surface": conversations.SURFACE_RESEARCH,
+               **({"attachment_id": attachment["_id"]} if attachment else {})},
     )
     outcome, turn_record = await turns.claim_turn(
         ref.key, turn_key, fingerprint, owner_token=owner_token)
@@ -636,10 +687,14 @@ async def ai_research(
     # that happened, so it never implies an answer was filed when it was not.
     history_saved = True
     try:
+        user_message = conversations.build_message(
+            "user", body.message, client_message_id=turn_key)
+        if attachment:
+            # Shown again on reload: which document this question was about.
+            user_message["attachment"] = {
+                "id": attachment["_id"], "filename": attachment.get("filename")}
         stored = await conversations.append_message(
-            ref, conversations.build_message("user", body.message,
-                                             client_message_id=turn_key),
-            turn_id=turn_record["_id"])
+            ref, user_message, turn_id=turn_record["_id"])
         history_saved = stored is not None
     except Exception:
         logger.exception("ai.research: question write failed (best-effort)")
@@ -667,6 +722,13 @@ async def ai_research(
         # conversation stays busy behind a turn that will never finish. The
         # timeout converts that into a failed turn, which the machinery below
         # already knows how to release.
+        if attachment:
+            return await asyncio.wait_for(
+                _run_document_turn(
+                    body=body, attachment=attachment, history=history,
+                    turn_record=turn_record, owner_token=owner_token,
+                    history_saved=history_saved, ref=ref),
+                timeout=turns.TURN_TIMEOUT_S)
         return await asyncio.wait_for(
             _run_research_turn(
                 body=body, current_user=current_user, thread_id=thread_id,
@@ -732,6 +794,63 @@ async def _renew_turn_lease(ref, turn_id: str, owner_token: str) -> None:
         # A heartbeat failure must not fail the turn it is protecting; the
         # fenced completion below is what actually keeps the answer correct.
         logger.exception("ai.research: lease heartbeat failed for turn %s", turn_id)
+
+
+async def _run_document_turn(
+    *, body, attachment, history, turn_record, owner_token, history_saved, ref,
+):
+    """A question about an attached document, answered from that document.
+
+    Same claim, lease, fence and storage as a research turn; the answer comes
+    from a direct model call over the document text instead of the library
+    pipeline, so it carries no citations or calibrated confidence and says
+    which document it read."""
+    from app.services import research_attachments
+
+    try:
+        answer_text = await research_attachments.answer(
+            attachment, body.message, history, language=body.language)
+    except Exception as exc:  # noqa: BLE001 -- provider failures become one message
+        logger.warning("ai.research: document turn failed (%s)", type(exc).__name__)
+        raise ServiceUnavailableError({
+            "code": "document_answer_failed",
+            "message": "The AI could not read the document right now. Your "
+                       "question was not lost — send it again in a moment."}) from exc
+
+    request_id = f"doc.{secrets.token_urlsafe(12)}"
+    document = {"id": attachment["_id"], "filename": attachment.get("filename")}
+    response = {
+        "type": "final",
+        "request_id": request_id,
+        "answer": answer_text,
+        "citations": [],
+        "claims": [],
+        "confidence": None,
+        "confidence_band": None,
+        "model_confidence": None,
+        "convergence_status": "converged",
+        "arbitration_source": "document",
+        "document": document,
+        "history_saved": False,
+        "audit_saved": False,
+        "audit_pending": False,
+    }
+    if not await turns.holds_authority(ref, turn_record["_id"], owner_token):
+        raise turns.busy_error()
+    if not await turns.complete_turn(
+            turn_record["_id"], owner_token, response=response,
+            request_id=request_id):
+        raise turns.busy_error()
+    saved = False
+    if history_saved:
+        saved = await _record_research_message(
+            ref=ref, turn_id=turn_record["_id"], content=answer_text,
+            request_id=request_id, payload=response, pending=None)
+    if history_saved and saved:
+        patch = {"history_saved": True}
+        if await turns.annotate_response(turn_record["_id"], request_id, patch):
+            response.update(patch)
+    return response
 
 
 async def _run_research_turn(

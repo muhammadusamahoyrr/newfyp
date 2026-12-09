@@ -902,7 +902,13 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
             setContent(kept.content);
             if (kept.textEdit) { setTextEdit(true); setEditMode(true); }
             setRecovered(true);
-        } else if (kept) unsavedStore.drop(docId);   // made on an older version: no longer applies
+        } else if (kept) {
+            unsavedStore.drop(docId);   // made on an older version: no longer applies
+            // Said, not silent (2026-12-09).
+            if (kept.base !== ws.base_revision_id && kept.content) {
+                setIssue("Edits you hadn't saved were made on an older version, so they were not kept. The editor shows the current version.");
+            }
+        }
         // A document read as text needs no PDF to open -- the PDF is for
         // export and review. Only a template without a text view shows it.
         if (rev?.revision_id && ws.source !== "freeform_html" && !ws.text_editable) {
@@ -1063,7 +1069,18 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const docId = workspace.document_id;
         const timer = setInterval(async () => {
             const r = await getDocumentV2(docId);
-            if (r?.data && r.data.review_status !== "submitted") setDetail(r.data);
+            if (r?.data && r.data.review_status !== "submitted") {
+                // The whole workspace, not only the details (2026-12-09): a lawyer
+                // who returned it WITH EDITS made a new current version, and the
+                // editor kept showing the client's own wording while Send and the
+                // PDF used the lawyer's. Editing was locked meanwhile, so nothing
+                // typed is lost by the re-read.
+                await loadWorkspace(docId);
+                docs.reload();      // the History badge follows too
+                if (r.data.current_revision?.edited_by?.role === "lawyer") {
+                    toast.show("Your lawyer edited the wording. The editor now shows their version.", "info", 4500);
+                }
+            }
         }, 15000);
         return () => clearInterval(timer);
     }, [workspace, detail?.review_status]);
@@ -1146,6 +1163,12 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         }, 20000);
         return () => clearInterval(timer);
     }, [workspace?.document_id, quickReqs, loadQuickReqs, loadWorkspace]);
+    // A new document or a new saved version starts a clean form (2026-12-09):
+    // the tick "I have read this version", the lawyer, note and urgency of the
+    // last document carried over.
+    useEffect(() => {
+        setSendForm({ lawyerId: null, urgency: "normal", note: "", confirmed: false });
+    }, [workspace?.document_id, workspace?.base_version]);
     // Preselect only a lawyer the server will accept: the one lawyer engaged on
     // this document's case. A case's `lawyer_id` alone is not that (it can be
     // missing or stale), and a caseless document leaves the choice to the client.
@@ -1154,7 +1177,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         if (!docCase || !Array.isArray(lawyers)) return;
         const onCase = lawyers.filter(l => l.caseIds.includes(docCase));
         if (onCase.length === 1) setSendForm(f => ({ ...f, lawyerId: onCase[0].id }));
-    }, [detail?.case_id, lawyers]);
+    }, [detail?.case_id, lawyers, workspace?.document_id, workspace?.base_version]);
     const submitForReview = async (retry = false) => {
         const rev = detail?.current_revision;
         if (!workspace || !rev?.revision_id || !sendForm.lawyerId || !sendForm.confirmed || sending) return;
@@ -1186,7 +1209,13 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const { data, error } = await requestQuickReview({ doc_id: workspace.document_id, lawyer_id: to.id,
             expected_version: detail.current_version, expected_pdf_sha256: rev.pdf_sha256, note: qrForm.note.trim() || null }) || {};
         setQrBusy(false);
-        if (error || !data) return setQrIssue(messageOf(error, "The request could not be sent."));
+        if (error || !data) {
+            // A request made elsewhere (another tab) or a newer version: read
+            // the list again so the waiting request, and its Cancel, show
+            // (2026-12-09) -- the client was told to cancel something unseen.
+            if (workspace?.document_id) loadQuickReqs(workspace.document_id);
+            return setQrIssue(messageOf(error, "The request could not be sent."));
+        }
         setQrAsk(null); setQrForm({ note: "", confirmed: false });
         setQuickReqs(cur => ({ docId: workspace.document_id, items: [data, ...(cur?.docId === workspace.document_id ? cur.items : [])] }));
         toast.show(`Request sent to ${to.name}.`, "success", 3500);
@@ -1681,8 +1710,20 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         // The server's rule (document_sharing.py), and a case is OPTIONAL: no
         // case, any engaged lawyer; a case, only a lawyer engaged on that case.
         const docCaseId = detail?.case_id || null;
-        const shownLawyers = docCaseId ? (lawyers || []).filter(l => l.caseIds.includes(docCaseId)) : (lawyers || []);
-        const canSend = Boolean(revision?.revision_id && sendForm.lawyerId && sendForm.confirmed && !dirty && !locked && !sending);
+        const engagedShown = docCaseId ? (lawyers || []).filter(l => l.caseIds.includes(docCaseId)) : (lawyers || []);
+        // The lawyer who RETURNED it in a quick review, within 30 days
+        // (2026-12-09): the server lets it go back to them (quick_review.resend_request).
+        const qrDone = (quickReqs && quickReqs.docId === workspace.document_id ? quickReqs.items : null) || [];
+        const returnedBy = detail?.review_status === "returned"
+            ? qrDone.find(r => r.status === "completed" && r.closed_at && Date.now() - new Date(r.closed_at).getTime() < 30 * 864e5)
+            : null;
+        const shownLawyers = returnedBy && !engagedShown.some(l => l.id === returnedBy.lawyer_id)
+            ? [...engagedShown, { id: returnedBy.lawyer_id, name: returnedBy.lawyer_name || "Your reviewer", sub: "Reviewed it for you — send your changes back", caseIds: docCaseId ? [docCaseId] : [] }]
+            : engagedShown;
+        // Only a lawyer on this list (2026-12-09): one chosen for another
+        // document stayed selected, hidden, and was sent to.
+        const canSend = Boolean(revision?.revision_id && sendForm.lawyerId && shownLawyers.some(l => l.id === sendForm.lawyerId)
+            && sendForm.confirmed && !dirty && !locked && !sending);
         const sectionLabel = text => <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: t.textMuted, margin: "4px 2px 8px" }}>{text}</div>;
         /* SEND FOR REVIEW, A PAGE OF ITS OWN (2026-10-11). It replaced a narrow
          * side panel. Laid out like a checkout: three steps on the left -- is it
@@ -1710,13 +1751,14 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const clip = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
         const rupees = n => (n == null ? "—" : `Rs ${Number(n).toLocaleString("en-PK")}`);
         const qrItems = quickReqs && quickReqs.docId === workspace.document_id ? quickReqs.items : null;
-        const openReq = (qrItems || []).find(r => r.status === "requested") || null;
+        // "accepting" is the lawyer's accept under way: still waiting (2026-12-09).
+        const openReq = (qrItems || []).find(r => r.status === "requested" || r.status === "accepting") || null;
         // The newest request that ended without a review, said once above the list.
         const lastClosed = !openReq && ["declined", "expired", "stale"].includes(qrItems?.[0]?.status) ? qrItems[0] : null;
         const closedText = r => r.status === "declined"
-            ? `${r.lawyer_name} could not take your last request. Nothing was shared or charged — choose another lawyer.`
+            ? `${r.lawyer_name} could not take your last request. Nothing was shared — choose another lawyer.`
             : r.status === "expired"
-                ? `${r.lawyer_name} did not answer in time. Nothing was shared or charged — choose another lawyer.`
+                ? `${r.lawyer_name} did not answer in time. Nothing was shared — choose another lawyer.`
                 : `You changed the document after asking ${r.lawyer_name}, so nothing was sent. Request a review of this version.`;
         const openRequestDialog = l => { setQrIssue(null); setQrForm({ note: "", confirmed: false }); setQrAsk(l); };
         /* A lawyer who reviews documents: one row, the terms in view, one action.
@@ -1790,7 +1832,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                 <div style={label}>HOW IT WORKS</div>
                 <ol aria-label="How it works" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
                     {[["1", "Request a review", "They see only the title and your note."],
-                      ["2", "They accept within 24 hours", "Otherwise it closes — nothing is shared or charged."],
+                      ["2", "They accept within 24 hours", "Otherwise it closes — nothing is shared."],
                       ["3", "Approved, or back with edits", "You see every change they made."]].map(([n, title, sub], i) => (
                         <li key={n} style={{ display: "flex", gap: 10 }}>
                             <b style={{ width: 24, height: 24, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 12, background: i === 0 ? t.primary : "transparent", color: i === 0 ? onPrimary(t) : t.textMuted, border: i === 0 ? "none" : `1.5px solid ${t.border}` }}>{n}</b>
@@ -1823,7 +1865,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                     </ol>
                     <span style={{ flex: 1 }} />
                     <div style={{ padding: "12px 16px", borderRadius: 14, border: `1px dashed ${t.danger}66`, fontSize: 13, color: t.textMuted, lineHeight: 1.5 }}>
-                        <b style={{ color: t.danger }}>If they decline or don't answer in time</b> — nothing is shared or charged, and you can choose another lawyer.
+                        <b style={{ color: t.danger }}>If they decline or don't answer in time</b> — nothing is shared, and you can choose another lawyer.
                     </div>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                         <Btn onClick={() => setPanel(null)} style={{ minHeight: 44, borderRadius: 999 }}>Back to the document</Btn>
@@ -1882,7 +1924,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                     <div className="rq-body">
                         <dl className="rq-sum">
                             <div><dt>Document</dt><dd><LIcon name="fileText" size={15} /><span>{workspace.title || "Untitled document"}</span><em>Version {workspace.base_version}</em></dd></div>
-                            <div><dt>Review fee</dt><dd><b>{rupees(qrAsk.fee)}</b><em>due only if they accept</em></dd></div>
+                            <div><dt>Review fee</dt><dd><b>{rupees(qrAsk.fee)}</b><em>their listed fee — agree payment with them; the app doesn't charge it</em></dd></div>
                             <div><dt>Turnaround</dt><dd><b>{qrAsk.hours} hours</b><em>after they accept</em></dd></div>
                             <div><dt>Reply window</dt><dd><span>24 hours to accept or decline</span></dd></div>
                         </dl>
@@ -2007,7 +2049,10 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                         </section>
                     )}
 
-                    {lawyers !== null && (hasLawyer ? reviewersSection : (
+                    {/* A document on a case that has its own lawyer goes to that
+                        lawyer; the server refuses quick reviews for it, so none are
+                        offered (2026-12-09). */}
+                    {lawyers !== null && (hasLawyer ? (docCaseId ? null : reviewersSection) : (
                         <div style={{ display: "grid", gridTemplateColumns: "minmax(260px,320px) minmax(0,1fr)", gap: 20, alignItems: "start" }}>
                             {docAside}
                             {reviewersSection}
@@ -2180,6 +2225,9 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                         <span style={{ flex: 1 }}>You are reading <b>version {viewRev.version}</b> (read only). Edit, Save, Checks, Ask AI and Send work on the current <b>version {workspace.base_version}</b>{dirty ? ", where your unsaved changes are kept" : ""}.</span>
                         <Btn onClick={() => setViewRev(null)} style={{ minHeight: 32 }}>Back to current</Btn>
                         {!locked && <Btn kind="primary" data-restore-version disabled={busy} onClick={() => restoreVersion(viewRev.rev)} style={{ minHeight: 32 }}>Restore this version</Btn>}
+                    </div>}
+                    {workspace?.template_type === "uploaded_document" && <div data-uploaded-draft-note role="note" style={{ margin: "10px 18px 0", padding: "8px 12px", borderRadius: 10, background: `${t.warn}14`, border: `1px solid ${t.warn}45`, fontSize: 13, color: t.text }}>
+                        Drafted from a template the admin added. Fill the details still marked in the text (Placeholders) and have a lawyer check it before you sign or file it.
                     </div>}
                     {workspace?.template_type === GENERAL_DOC && <div data-ai-draft-note role="note" style={{ margin: "10px 18px 0", padding: "8px 12px", borderRadius: 10, background: `${t.warn}14`, border: `1px solid ${t.warn}45`, fontSize: 13, color: t.text }}>
                         AI draft written from your description, with no template. Fill in the [placeholders] and have a lawyer check it before you sign or file it.

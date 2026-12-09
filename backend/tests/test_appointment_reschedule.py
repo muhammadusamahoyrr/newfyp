@@ -2318,12 +2318,11 @@ async def test_a_move_inside_the_lawyers_hours_still_works_when_enforced(parties
     assert out["scheduled_at"].replace(tzinfo=timezone.utc) == later
 
 
-async def test_hours_are_not_checked_on_a_move_when_not_enforced(parties, enforced_hours):
+async def test_published_hours_are_checked_on_a_move_even_with_the_switch_off(parties, enforced_hours):
+    """2026-12-08: a lawyer's published hours always apply, switch or not."""
     from app.core.config import settings
     settings.appointment_working_hours_enforced = False
     appt = await _book(parties, _pkt_in_days(10, 10))
-    late = _pkt_in_days(11, 20)
 
-    out = await _move(parties, appt["id"], late)
-
-    assert out["scheduled_at"].replace(tzinfo=timezone.utc) == late
+    with pytest.raises(AppValidationError, match="outside this lawyer's working hours"):
+        await _move(parties, appt["id"], _pkt_in_days(11, 20))

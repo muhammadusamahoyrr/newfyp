@@ -340,3 +340,24 @@ async def test_closing_an_account_revokes_its_sessions(people):
 
     user = await get_users_col().find_one({"_id": "SEM-CLIENT"})
     assert user.get(TOKENS_VALID_FROM) is not None
+
+
+async def test_admin_cases_filter_by_lawyer(mongo):
+    """'View cases' from a lawyer's details (2026-12-09)."""
+    import secrets
+    from app.db.collections import get_cases_col
+    from app.services import admin_service
+    tag = secrets.token_hex(3)
+    await get_cases_col().insert_many([
+        {"_id": f"AF-{tag}-1", "lawyer_id": f"L-{tag}", "client_id": "c", "title": "Mine", "status": "open"},
+        {"_id": f"AF-{tag}-2", "lawyer_id": f"L2-{tag}", "client_id": "c", "title": "Other", "status": "open"},
+    ])
+    try:
+        out = await admin_service.list_admin_cases(1, 50, None, None, False, f"L-{tag}")
+        ids = {c.get("id") or c.get("_id") for c in (out["items"] if isinstance(out, dict) else out.items)}
+        assert f"AF-{tag}-1" in ids and f"AF-{tag}-2" not in ids
+        out = await admin_service.list_admin_cases(1, 50, None, None, False, None, "c")
+        ids = {c.get("id") or c.get("_id") for c in (out["items"] if isinstance(out, dict) else out.items)}
+        assert {f"AF-{tag}-1", f"AF-{tag}-2"} <= ids, "client filter"
+    finally:
+        await get_cases_col().delete_many({"_id": {"$regex": f"^AF-{tag}"}})

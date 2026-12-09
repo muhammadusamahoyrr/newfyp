@@ -439,6 +439,13 @@ def main(src, out_js):
               " * These are developer corrections -- a lawyer should review before filing. */\n")
     js = header + "export const LIBRARY = " + json.dumps(lib, ensure_ascii=False, indent=1) + ";\n"
     Path(out_js).write_text(js, encoding="utf-8")
+    # The same library for the server (2026-12-09): the lawyers' drafting page
+    # reads it from there so the admin can hide a template or put it on a
+    # plan; the JS copy above stays as the fallback when the server is not
+    # reached. A drift test keeps the two identical.
+    out_json = Path(__file__).resolve().parents[2] / "backend" / "app" / "assets" / "lawyer_template_library.json"
+    out_json.write_text(json.dumps(lib, ensure_ascii=False, indent=1) + "
+", encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(report))
     print(f"{len(lib)} templates -> {out_js}")

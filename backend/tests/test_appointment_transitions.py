@@ -746,7 +746,8 @@ async def test_the_wording_states_the_fact_and_offers_recourse(parties):
 
     note = (await _no_show_notifications(appt["id"]))[0]
     assert "did not attend" in note["body"]
-    assert "contact them" in note["body"].lower(), (
+    # 2026-12-09 (#16 D): the recourse is the in-app report, not "contact them".
+    assert "report a problem" in note["body"].lower(), (
         "a client accused of missing a consultation needs a way to dispute it")
     # Not described as a cancellation — the client did not call it off.
     assert "cancel" not in note["body"].lower()

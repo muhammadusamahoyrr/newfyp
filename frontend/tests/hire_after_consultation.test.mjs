@@ -360,6 +360,9 @@ test("with no case to send, a new matter is created and then named by the reques
 
 test("an intake draft is offered, and confirmed before it is sent", async () => {
     api.__respond("confirmCase", { data: { _id: "D1", status: "open" } });
+    // 2026-12-09: sending from here asks first (it skips Legal Intake's last step).
+    const realConfirm = globalThis.window?.confirm;
+    if (globalThis.window) globalThis.window.confirm = () => true;
     const ui = await mountLawyersFromLink([consult("A1")],
         { hire: "L1", hire_name: "Adv Ayesha Khan", appointment: "A1" },
         [{ _id: "D1", title: "Tenancy dispute", status: "draft", lawyer_id: null }]);
@@ -369,6 +372,7 @@ test("an intake draft is offered, and confirmed before it is sent", async () => 
     await ui.click("Send Hire Request");
     assert.deepEqual(api.__calls("confirmCase").map(c => c.args[0]), ["D1"]);
     assert.equal(api.__calls("requestEngagement")[0].args[0].case_id, "D1");
+    if (globalThis.window) globalThis.window.confirm = realConfirm;
     await ui.unmount();
 });
 

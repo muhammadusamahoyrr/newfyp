@@ -40,6 +40,36 @@ class UserProfileResponse(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+# Profile keys that never leave the server in the public directory: KYC files,
+# review outcomes and internal markers (all `kyc_*` but the approved badge),
+# identity numbers and search embeddings.
+def _private_profile_key(key: str) -> bool:
+    k = key.lower()
+    return ((k.startswith("kyc_") and k != "kyc_verified")
+            or "cnic" in k or "embedding" in k or k.endswith("_hash") or k in ("documents",))
+
+
+class LawyerDirectoryEntry(UserProfileResponse):
+    """A lawyer as any signed-in user sees them in the directory (2026-12-08).
+
+    The directory used to send every lawyer's email and phone number, and the
+    whole stored profile (KYC file records, a rejection reason) to every
+    client. Contact details are shared through the platform once there is an
+    appointment or an engagement, not handed out to browse."""
+    email: str | None = Field(default=None, exclude=True)
+    phone: str | None = Field(default=None, exclude=True)
+    # Flows the admin turned off for this lawyer ("appointments", "documents",
+    # "cases"): the client's buttons for them are disabled (2026-12-08).
+    modules_off: list[str] = []
+
+    @field_validator("lawyer_profile")
+    @classmethod
+    def _public_profile(cls, v: dict | None) -> dict | None:
+        if not v:
+            return v
+        return {k: val for k, val in v.items() if not _private_profile_key(k)}
+
+
 class MyProfileResponse(UserProfileResponse):
     """The signed-in user's OWN profile (/users/me only). Date of birth and
     gender are personal: they are not on UserProfileResponse, which the public
@@ -56,7 +86,9 @@ Gender = Literal["male", "female", "other", "prefer_not_to_say"]
 
 
 class UserUpdate(BaseModel):
-    full_name: str | None = None
+    # Capped (2026-12-08): a 3,000-character name was accepted and then
+    # printed on every PDF, notice and list that shows the account.
+    full_name: str | None = Field(default=None, min_length=2, max_length=100)
     phone: str | None = None
     province: Province | None = None
     date_of_birth: date | None = None
@@ -72,6 +104,14 @@ class UserUpdate(BaseModel):
         if v < date(1900, 1, 1):
             raise ValueError("Enter a real date of birth")
         return v
+
+    @field_validator("phone")
+    @classmethod
+    def _pk_phone(cls, v: str | None) -> str | None:
+        # Checked and stored as +92... (2026-12-08); any text used to pass.
+        # Blank clears it (None).
+        from app.utils.validators import normalize_pk_phone
+        return normalize_pk_phone(v)
 
 
 class PasswordChange(BaseModel):

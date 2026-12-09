@@ -1,6 +1,6 @@
 import json
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.ai.answer_citations import (
     build_generation_evidence,
@@ -98,7 +98,15 @@ class IntakeOutput(BaseModel):
     summary: str
     law_citations: list[LawCitation] = []
     recommended_actions: list[RecommendedAction] = []
-    risk_level: str
+    risk_level: str | None = None
+
+    # Only low / medium / high are kept (2026-12-09); anything else the model
+    # returns is dropped rather than stored and shown.
+    @field_validator("risk_level", mode="before")
+    @classmethod
+    def _risk(cls, v):
+        v = str(v or "").strip().lower()
+        return v if v in ("low", "medium", "high") else None
 
 
 def intake_node(state: AgentState) -> dict:

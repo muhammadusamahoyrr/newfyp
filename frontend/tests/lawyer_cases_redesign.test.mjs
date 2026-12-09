@@ -364,9 +364,12 @@ test("Add task opens Tasks with the new-task box focused", async () => {
 
 test("recording an outcome creates the ticked follow-up tasks before the next date", async () => {
     let n = 0;
-    api.__respond("recordHearingOutcome", { data: SOON, error: null });
+    // A hearing whose day has come: "Record outcome" is offered only then (2026-12-09).
+    const DUE = kase(9, "in_progress", [hearing("h9", addDays(0), "Framing of issues")]);
+    api.__respond("listCases", { data: { items: [LATER, DUE, NONE, SHUT] }, error: null });
+    api.__respond("recordHearingOutcome", { data: DUE, error: null });
     api.__respond("addTask", (caseId, body) => ({ data: { _id: `t${++n}`, title: body.title, due: body.due, done: false }, error: null }));
-    const view = await mount({ openAt: SOON.case_number });
+    const view = await mount({ openAt: DUE.case_number });
     await click(tab(view.container, "Schedule"));
     await click(buttonText(view.container, "Record outcome"));
     const next = addDays(30);

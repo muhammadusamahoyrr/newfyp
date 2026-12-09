@@ -187,8 +187,15 @@ async def list_clients(lawyer_id: str, now: datetime | None = None) -> dict:
         elif open_cases:
             message = {"kind": "case", "target_id": targets["case_id"], "case_number": targets["case_number"]}
         else:
-            thread = targets["next_appointment_id"] or targets["outcome_appointment_id"] or first_id(rec["completed"])
-            message = {"kind": "appointment", "target_id": thread} if thread else None
+            # Only a chat that can still be written in (2026-12-09): a held
+            # meeting's thread is read-only, and "Message" opened it with no
+            # way to send. That one is offered as "read" instead.
+            thread = targets["next_appointment_id"] or targets["outcome_appointment_id"]
+            if thread:
+                message = {"kind": "appointment", "target_id": thread}
+            else:
+                past = first_id(rec["completed"])
+                message = {"kind": "appointment", "target_id": past, "read_only": True} if past else None
 
         dated = rec["requests"] + rec["outcomes"] + rec["upcoming"] + rec["completed"]
         dates = [d for d in ([_utc(a.get("scheduled_at")) for a in dated]

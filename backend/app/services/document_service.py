@@ -923,8 +923,9 @@ async def get_document(doc_id: str, requester_id: str, role: str = "client") -> 
     if doc.get("client_id") == requester_id:
         return await _compat(doc)
     if role == "lawyer":
-        # The reviewing lawyer can always access a document submitted to them
-        if doc.get("submitted_to") == requester_id:
+        # The reviewing lawyer, while it is with them (2026-12-09): `submitted_to`
+        # survives a decision on legacy rows, so this granted access forever.
+        if doc.get("submitted_to") == requester_id and doc.get("review_status") == "submitted":
             return await _compat(doc)
         case = await case_repo.find_by_id(doc["case_id"]) if doc.get("case_id") else None
         if not case or case.get("lawyer_id") != requester_id:

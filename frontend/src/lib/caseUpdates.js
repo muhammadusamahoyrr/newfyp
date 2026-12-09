@@ -64,7 +64,8 @@ export function caseDetails({ caseInfo = {}, engagement = null, feeText = "", pa
     const caseRows = [["Type", type], ["Case no.", caseInfo.caseNumber], ["Court", caseInfo.court], ["Opened", caseInfo.filed]]
         .filter(([, v]) => known(v)).map(([k, v]) => ({ k, v }));
     const paid = payments.filter(p => p.status === "paid").reduce((s, p) => s + Number(p.amount || 0), 0);
-    const due = payments.filter(p => p.status === "created" || p.status === "pending").reduce((s, p) => s + Number(p.amount || 0), 0);
+    // Failed is still payable (2026-12-09), as on the Payments tab and the server.
+    const due = payments.filter(p => p.status === "created" || p.status === "pending" || p.status === "failed").reduce((s, p) => s + Number(p.amount || 0), 0);
     const moneyRows = [
         engagement?.status === "accepted" && feeText ? { k: "Agreed fee", v: feeText } : null,
         engagement?.status === "terms_proposed" && feeText ? { k: "Proposed fee", v: feeText } : null,

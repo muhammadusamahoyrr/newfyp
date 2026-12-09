@@ -174,14 +174,15 @@ async def drain_once(limit: int = _BATCH, owner: str = "drainer") -> dict:
             await get_event_outbox_col().update_one(
                 {"_id": entry["_id"]},
                 {"$set": {"status": STATUS_DEAD, "error_class": "UnknownDestination",
-                          "updated_at": _now()}})
+                          "updated_at": _now(), "finished_at": _now()}})
+            logger.error("event_outbox: %s is DEAD (unknown destination %s)", entry["_id"], dest)
             dead += 1
             continue
         try:
             await fn(entry["payload"])
             await get_event_outbox_col().update_one(
                 {"_id": entry["_id"]},
-                {"$set": {"status": STATUS_DELIVERED, "updated_at": _now()}})
+                {"$set": {"status": STATUS_DELIVERED, "updated_at": _now(), "finished_at": _now()}})
             delivered += 1
         except Exception as exc:  # noqa: BLE001
             attempts = entry.get("attempts", 0) + 1
@@ -200,7 +201,11 @@ async def drain_once(limit: int = _BATCH, owner: str = "drainer") -> dict:
                 await get_event_outbox_col().update_one(
                     {"_id": entry["_id"]},
                     {"$set": {"status": STATUS_DEAD, "attempts": attempts,
-                              "error_class": error_class, "updated_at": now}})
+                              "error_class": error_class, "updated_at": now,
+                              "finished_at": now}})
+                # Loud (2026-12-09): a dead row is a notice nobody will get.
+                logger.error("event_outbox: %s is DEAD after %d attempts (%s)",
+                             entry["_id"], attempts, error_class)
                 dead += 1
             else:
                 await get_event_outbox_col().update_one(

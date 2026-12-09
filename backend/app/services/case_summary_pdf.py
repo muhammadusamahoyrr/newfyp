@@ -27,8 +27,16 @@ DISCLAIMER = ("Informational only. This summary was prepared by Attorney.AI from
 
 def _when(value) -> str:
     if isinstance(value, datetime):
-        return value.strftime("%d %B %Y")
+        # Pakistan's date (2026-12-09), not UTC's.
+        from app.core.pkt import PKT
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(PKT).strftime("%d %B %Y")
     return str(value or "")[:10]
+
+
+# What the intake stores when its AI step failed (2026-12-09): never a summary.
+_FAILED_PLACEHOLDERS = ("AI structuring unavailable",)
 
 
 async def _analysis_for(case: dict) -> dict:
@@ -40,7 +48,7 @@ async def _analysis_for(case: dict) -> dict:
     if not intake or intake.get("client_id") != case.get("client_id"):
         return {}
     analysis = intake.get("ai_structured_case") or {}
-    if analysis.get("summary") in (None, "", "pending"):
+    if analysis.get("summary") in (None, "", "pending") or str(analysis.get("summary")).startswith(_FAILED_PLACEHOLDERS):
         return {}
     from app.services.intake_service import _jurisdiction_view
     return _jurisdiction_view(analysis, case.get("province")) or {}
@@ -50,7 +58,14 @@ def summary_content(case: dict, analysis: dict, lawyer_name: str | None) -> dict
     """What goes in the PDF, as plain data (tested without rendering)."""
     summary = (case.get("ai_summary") or analysis.get("summary") or "").strip()
     if not summary:
-        raise AppValidationError("This case has no summary yet. Finish the AI review of your intake first.")
+        # A case opened without the AI intake (by a lawyer, or before the
+        # intake existed) still has its own facts. Said plainly, so it is not
+        # mistaken for an AI review (2026-12-08).
+        facts = str(case.get("description") or "").strip()
+        if facts:
+            summary = f"From the case details (no AI review was done for this case): {facts}"
+    if not summary:
+        raise AppValidationError("This case has no summary or details yet to put in a PDF.")
     laws = []
     for c in analysis.get("law_citations") or []:
         line = " ".join(str(x) for x in (c.get("statute"), c.get("section") and f"s. {c.get('section')}") if x).strip()
@@ -97,7 +112,7 @@ def render(content: dict) -> bytes:
     if content["actions"]:
         story.append(P("Recommended next steps", s["heading"]))
         story += [P(f"{i}. {a}", s["body"]) for i, a in enumerate(content["actions"], 1)]
-    stamp = datetime.now(timezone.utc).strftime("%d %B %Y")
+    stamp = _when(datetime.now(timezone.utc))
     story += [Spacer(1, 14), P(DISCLAIMER, s["small"]), P(f"Downloaded on {stamp}.", s["small"])]
     doc.build(story)
     return buf.getvalue()

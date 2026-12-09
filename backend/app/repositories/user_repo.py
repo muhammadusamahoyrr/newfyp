@@ -221,7 +221,8 @@ class UserRepository(BaseRepository):
         from app.db.collections import get_lawyer_reviews_col
 
         cursor = get_lawyer_reviews_col().aggregate([
-            {"$match": {"lawyer_id": lawyer_id}},
+            # A review support hid does not count (2026-12-09).
+            {"$match": {"lawyer_id": lawyer_id, "hidden": {"$ne": True}}},
             {"$group": {"_id": None,
                         "avg": {"$avg": "$stars"},
                         "n": {"$sum": 1}}},
@@ -257,7 +258,7 @@ class UserRepository(BaseRepository):
                 super().__init__(get_lawyer_reviews_col)
 
         return await _Reviews().paginate(
-            {"lawyer_id": lawyer_id},
+            {"lawyer_id": lawyer_id, "hidden": {"$ne": True}},
             page=page,
             page_size=page_size,
             sort=[("created_at", DESCENDING)],

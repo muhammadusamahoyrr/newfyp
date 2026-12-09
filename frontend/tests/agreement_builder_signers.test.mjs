@@ -146,8 +146,9 @@ test("the review step claims no signature before the send has happened", () => {
 test("the wizard carries a list of signers, not one counterparty", () => {
     // A list either way: empty, or (started from a matter, 2026-11-25) the
     // matter's lawyer as its first, required entry.
-    assert.ok(/const \[signers, setSigners\] = useState\(\(\) => \(matter\?\.lawyerId\s*\?\s*\[\{[\s\S]*?required: true \}\]\s*:\s*\[\]\)\)/.test(BUILDER),
-              "signers should start as a list: [] or [the matter's required lawyer]");
+    // 2026-12-08: a revision / amendment starts with the original's signers.
+    assert.ok(/const \[signers, setSigners\] = useState\(\(\) => \((?:followup[\s\S]*?:\s*)?matter\?\.lawyerId\s*\?\s*\[\{[\s\S]*?required: true \}\]\s*:\s*\[\]\)\)/.test(BUILDER),
+              "signers should start as a list: [] or [the matter's required lawyer] (or a follow-up's signers)");
     assert.ok(!/const \[counterparty, setCounterparty\]/.test(BUILDER),
               "the single-counterparty state should be gone");
     assert.ok(BUILDER.includes('"Add Signers"'),
@@ -367,7 +368,9 @@ test("the counter-signer's method reaches the server, not a hardcoded one", () =
     for (const [name, src] of [["client", BUILDER], ["lawyer", LAWYER]]) {
         assert.ok(!/signAgreement\([^)]*["']typed["']/.test(src),
                   `${name} hardcodes the signature method`);
-        assert.ok(/signAgreement\([^)]*signSig\.method[^)]*signSig\.data/.test(src),
+        // 2026-12-09: the ADOPTED signature -- the one on the paper -- not
+        // the pad's live state.
+        assert.ok(/signAgreement\([^)]*adopted\.method[^)]*adopted\.data/.test(src),
                   `${name} does not send the chosen method and data`);
     }
     assert.ok(/method: sig\.method/.test(SIGN_PAGE));
@@ -378,7 +381,7 @@ test("registered counter-signers must consent and send that consent", async () =
     for (const [name, src] of [["client", BUILDER], ["lawyer", LAWYER]]) {
         assert.ok(src.includes("signConsent"), `${name} has no consent state`);
         assert.ok(src.includes("checked={signConsent}"), `${name} has no consent checkbox`);
-        assert.ok(/signAgreement\([\s\S]{0,160}signSig\.data, true\)/.test(src),
+        assert.ok(/signAgreement\([\s\S]{0,160}adopted\.data, true\)/.test(src),
                   `${name} does not send affirmative consent`);
     }
 

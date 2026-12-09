@@ -1,11 +1,11 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.rate_limit import limiter
 from app.dependencies import get_current_user
-from app.services.whisper_service import whisper_service
+from app.services.whisper_service import UnreadableAudio, whisper_service
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -49,7 +49,37 @@ async def transcribe_audio(
     try:
         # Queued: _alock in the service serialises CPU inference across concurrent requests
         result = await whisper_service.transcribe_async(content, audio.filename or "audio.wav", language)
+    except UnreadableAudio:
+        raise HTTPException(status_code=422, detail="This recording could not be read. Please record again.")
     except Exception:
         raise HTTPException(status_code=500, detail="Transcription failed. Please try again.")
 
     return result
+
+
+class RomanizeRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+
+
+class RomanizeResult(BaseModel):
+    text: str
+    changed: bool
+
+
+@router.post("/romanize", response_model=RomanizeResult)
+@limiter.limit("20/minute")
+async def romanize_text(
+    request: Request,
+    body: RomanizeRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Write an Urdu-script transcript in Roman Urdu (letters only; see
+    services/romanize.py). A failure says so; the caller keeps the Urdu."""
+    from app.services import romanize
+    if not romanize.has_urdu_script(body.text):
+        return {"text": body.text, "changed": False}
+    try:
+        out = await romanize.to_roman(body.text)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Could not write this in Roman Urdu right now. The Urdu text is kept.")
+    return {"text": out, "changed": out != body.text}

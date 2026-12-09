@@ -20,8 +20,15 @@ import { requestDocumentsView, requestOpenDocument, DOCUMENTS_SHOWN_EVENT } from
 import { requestAgreementsView, AGREEMENTS_SHOWN_EVENT } from "@/lib/agreementsNav.js";
 import { useAgreementBuilderOn } from "./useAgreementBuilder.js";
 import Ic from "./Ic.jsx";
-import { clientNotificationTarget } from "@/lib/notificationTarget.js";
+import { clientNotificationTarget, notificationCategory } from "@/lib/notificationTarget.js";
 import { requestNewMatter } from "./newMatter.js";
+import ModuleLinkGuard from "@/components/shared/ModuleLinkGuard.jsx";
+
+// Each client module's own page(s), for ModuleLinkGuard (2026-12-08).
+const CLIENT_MODULE_PATHS = {
+    intake: ["/intake"], chatbot: ["/chat"], lawyers: ["/lawyers"], documents: ["/documents"],
+    agreements: ["/agreements"], tracking: ["/tracking", "/cases"], appointments: ["/appointments"],
+};
 
 // Each screen is its own chunk, loaded the first time it is opened. They were
 // all imported up front (~1.8 MB of source), so the first visit to ANY client
@@ -149,7 +156,7 @@ const SUB_ITEMS = {
 
 /* ─── Notification Drawer ───────────────────────────────────── */
 const NotifDrawer = ({ open, onClose, onOpenDocument, onOpenReviewRequest, onNavigate, t }) => {
-    const { notifications, markNotificationDone, markAllNotificationsDone, unreadCount } = useCase();
+    const { notifications, markNotificationDone, markAllNotificationsDone, unreadCount, notifError, clearNotifError } = useCase();
     const drawerRef = useRef(null);
 
     useEffect(() => {
@@ -174,9 +181,10 @@ const NotifDrawer = ({ open, onClose, onOpenDocument, onOpenReviewRequest, onNav
         return t.textMuted;
     };
 
+    // By the server's type (2026-12-09): almost every row showed the same bell.
     const typeIcon = {
-        hearing: "⚖️", deadline: "🗓", reminder: "🔔",
-        document: "📄", response: "💬", status: "📊", appointment: "📅",
+        hearing: "⚖️", reminder: "⏰", message: "💬", case: "📁", payment: "💳",
+        document: "📄", appointment: "📅", dispute: "🛟", info: "🔔",
     };
 
     if (!open) return null;
@@ -212,10 +220,10 @@ const NotifDrawer = ({ open, onClose, onOpenDocument, onOpenReviewRequest, onNav
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         {unreadCount > 0 && (
-                            <button onClick={markAllNotificationsDone} style={{
-                                fontSize: 11, fontWeight: 700, color: t.primary,
-                                background: t.primaryGlow2,
-                                border: `1px solid ${t.primary}40`,
+                            <button onClick={markAllNotificationsDone} data-mark-all-read style={{
+                                fontSize: 11, fontWeight: 700, color: "#04212A",
+                                background: t.primary,
+                                border: `1px solid ${t.primary}`,
                                 borderRadius: 8, padding: "5px 10px", cursor: "pointer",
                             }}>
                                 Mark all read
@@ -230,6 +238,13 @@ const NotifDrawer = ({ open, onClose, onOpenDocument, onOpenReviewRequest, onNav
                     </div>
                 </div>
 
+                {notifError && (
+                    <div role="alert" data-notif-error style={{ margin: "10px 16px 0", padding: "8px 12px", borderRadius: 10, fontSize: 12.5,
+                        background: `${t.danger}14`, border: `1px solid ${t.danger}45`, color: t.text, display: "flex", gap: 8, alignItems: "center" }}>
+                        <span style={{ flex: 1 }}>{notifError}</span>
+                        <button type="button" onClick={clearNotifError} style={{ border: 0, borderRadius: 6, background: t.inputBg, color: t.text, cursor: "pointer", padding: "2px 8px" }}>OK</button>
+                    </div>
+                )}
                 {/* List */}
                 <div style={{ flex: 1, overflowY: "auto", padding: "8px 0" }}>
                     {notifications.length === 0 && (
@@ -272,7 +287,7 @@ const NotifDrawer = ({ open, onClose, onOpenDocument, onOpenReviewRequest, onNav
                                 border: `1px solid ${urgencyColor(n.urgency)}30`,
                                 display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15,
                             }}>
-                                {typeIcon[n.type] || "🔔"}
+                                {typeIcon[notificationCategory(n.rawType || n.type)] || typeIcon[n.type] || "🔔"}
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
@@ -414,6 +429,17 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
         if (refined) body.setAttribute("data-refined", "");
         return () => { body.removeAttribute("data-client-theme"); body.removeAttribute("data-mode"); body.removeAttribute("data-refined"); };
     }, [t.mode, refined]);
+    // A click anywhere in a date or time box opens its picker, not only on the
+    // small icon (2026-12-09). Client screens only: removed when the app unmounts.
+    useEffect(() => {
+        const open = e => {
+            const el = e.target;
+            if (!(el instanceof HTMLInputElement) || !["date", "time", "datetime-local"].includes(el.type) || el.disabled || el.readOnly) return;
+            try { el.showPicker?.(); } catch { /* the icon still opens it */ }
+        };
+        document.addEventListener("click", open);
+        return () => document.removeEventListener("click", open);
+    }, []);
 
     // Choosing a theme is SEEN: the new theme spreads from the button that was
     // clicked (View Transitions), or fades where the browser lacks them; none of
@@ -569,12 +595,13 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
             <HeaderActionsCtx.Provider value={headerActionsCtx}>
                 <style>{CLIENT_TOKENS_CSS}</style>
                 {CLIENT_THEME_REFINED && <style>{CLIENT_REFINED_CSS}</style>}
+                <ModuleLinkGuard mods={moduleOn} paths={CLIENT_MODULE_PATHS} />
 
                 <NotifDrawer
                     open={drawerOpen}
                     onClose={() => setDrawerOpen(false)}
                     onOpenDocument={id => { requestOpenDocument(id); if (tab !== "documents") goTo("/documents"); }}
-                    onOpenReviewRequest={id => goTo(reviewRequestDeepLink(id))}
+                    onOpenReviewRequest={id => { goTo(reviewRequestDeepLink(id)); try { window.dispatchEvent(new CustomEvent("aai:open-review-request", { detail: id })); } catch { /* no DOM */ } }}
                     onNavigate={to => goTo(to)}
                     t={t}
                 />
@@ -647,7 +674,7 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                         )}
 
                         {/* ══ NEW MATTER: the one primary action ══ */}
-                        <button type="button" className="cs-new" aria-label={T("New case", "نیا مقدمہ")}
+                        <button type="button" className="cs-new" data-module-link="intake" aria-label={T("New case", "نیا مقدمہ")}
                             title={isCollapsed ? T("New case", "نیا مقدمہ") : undefined}
                             onClick={() => { setDocMenuOpen(false); requestNewMatter(); goTo("/intake"); setMobileNavOpen(false); }}>
                             <Ic n="plus" s={isCollapsed ? 18 : 16} c="currentColor" />
@@ -814,9 +841,11 @@ const DashboardInner = ({ go, isDark, toggleTheme, themePref, setThemePref, refi
                                     <button type="button" role="menuitem" onClick={() => { setAcctOpen(false); goTo("/profile"); setMobileNavOpen(false); }}>
                                         {T("Profile", "پروفائل")} <Ic n="user" s={17} />
                                     </button>
-                                    <button type="button" role="menuitem" onClick={() => toggleLang()}>
+                                    {/* "View in Urdu" removed from the menu (2026-12-08). Kept only as
+                                        the way BACK for someone already in Urdu, so nobody is stranded. */}
+                                    {lang === "ur" && <button type="button" role="menuitem" onClick={() => toggleLang()}>
                                         {T("اردو میں دیکھیں", "Switch to English")} <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h7M8 3v2M5 9c1.5 3 4 5 6 6M11 5c-1 4-3 7-6 9M13 21l4-10 4 10M14.5 17h5" /></svg>
-                                    </button>
+                                    </button>}
                                     {CLIENT_THEME_REFINED && setThemePref ? (
                                         <div className="cs-theme" role="group" aria-label={T("Theme", "تھیم")}>
                                             <span>{T("Theme", "تھیم")}</span>

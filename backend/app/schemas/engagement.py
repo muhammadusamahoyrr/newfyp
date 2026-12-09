@@ -22,7 +22,9 @@ class EngagementTerms(BaseModel):
     letter said "as mutually agreed" about a number nobody had named.
     """
 
-    fee_amount: float = Field(ge=0)
+    # Finite and capped (2026-12-09): `Infinity` and 1e300 passed `ge=0` and
+    # became the fee snapshot billing reads.
+    fee_amount: float = Field(ge=0, le=100_000_000, allow_inf_nan=False)
     fee_type: EngagementFeeType
     scope_note: str | None = Field(default=None, max_length=2000)
 

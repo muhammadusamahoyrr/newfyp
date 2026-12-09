@@ -111,6 +111,25 @@ class IntakeRepository(BaseRepository):
             }},
         )
 
+    async def append_clarification(self, token: str, entry: dict, expected_len: int) -> bool:
+        """Add one question, only onto a list of `expected_len` (2026-12-09)."""
+        return await self.update_one(
+            {"session_token": token, "completed": {"$ne": True},
+             "conversion_claim_owner": {"$exists": False},
+             "conversion_claimed_at": {"$exists": False},
+             "$expr": {"$eq": [{"$size": {"$ifNull": ["$clarification_qa", []]}}, expected_len]}},
+            {"$push": {"clarification_qa": entry}, "$set": {"updated_at": datetime.now(timezone.utc)}},
+        )
+
+    async def client_evidence_bytes(self, client_id: str) -> int:
+        """Bytes of evidence this client has stored across every intake."""
+        rows = await self.col.aggregate([
+            {"$match": {"client_id": client_id}},
+            {"$unwind": "$evidence_files"},
+            {"$group": {"_id": None, "n": {"$sum": {"$ifNull": ["$evidence_files.size", 0]}}}},
+        ]).to_list(length=1)
+        return int(rows[0]["n"]) if rows else 0
+
     async def save_clarification_qa(self, token: str, qa_list: list) -> bool:
         return await self.update_one(
             {"session_token": token, "completed": {"$ne": True},
@@ -180,7 +199,9 @@ class IntakeRepository(BaseRepository):
                 # Evidence deletion removes the source and its derived OCR as
                 # one logical operation.  Conversion must not snapshot the
                 # intake between those two steps.
-                "evidence_deletion_claim": {"$exists": False},
+                # A deletion claim older than ten minutes was left by a crash
+                # and no longer fences conversion (2026-12-09).
+                "$nor": [{"evidence_deletion_claim.claimed_at": {"$gte": now - timedelta(minutes=10)}}],
                 "$or": [
                     {"conversion_claim_expires_at": {"$lte": now}},
                     {"$and": [
@@ -228,6 +249,8 @@ class IntakeRepository(BaseRepository):
                 "$or": [
                     {"evidence_deletion_claim": {"$exists": False}},
                     {"evidence_deletion_claim.file_id": file_id},
+                    # One a crash left behind expires (2026-12-09).
+                    {"evidence_deletion_claim.claimed_at": {"$lt": now - timedelta(minutes=10)}},
                 ],
             },
             {"$set": {

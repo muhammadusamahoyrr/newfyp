@@ -141,7 +141,9 @@ async def revoke(appt_id: str, user: dict) -> dict:
 
 async def read(appt_id: str, user: dict) -> dict:
     appt, side = await _appointment(appt_id, user)
-    if side == "lawyer" and _status(appt) not in _LAWYER_READS:
+    # A lawyer removed from the case no longer reads it (2026-12-09).
+    if side == "lawyer" and (_status(appt) not in _LAWYER_READS
+                             or (appt.get("thread_closed") and appt.get("thread_closed_reason") != "completed")):
         return {"shared": False}
     row = await _summaries().find_one({"_id": appt_id})
     if not row or row.get("revoked_at") or not row.get("text"):

@@ -69,6 +69,49 @@ async def is_on(user: dict, key: str) -> bool:
         return True
 
 
+# The modules whose switch the OTHER side of a flow must respect, and the
+# sentence that side is shown (2026-12-08).
+COUNTERPART_MESSAGES = {
+    ("lawyer", "appointments"): "This lawyer isn't taking appointments in the app right now. Choose another lawyer.",
+    ("lawyer", "documents"): "This lawyer can't take review requests right now. Choose another lawyer.",
+    ("lawyer", "cases"): "This lawyer can't take case requests in the app right now.",
+    ("lawyer", "agreements"): "This lawyer can't receive agreements in the app right now.",
+    ("client", "agreements"): "This client can't receive agreements in the app right now.",
+    ("client", "tracking"): "This client can't see meeting proposals in the app right now.",
+}
+# What the client directory tells the client about a lawyer.
+DIRECTORY_KEYS = ("appointments", "documents", "cases")
+
+
+def off_keys(user: dict, defaults: dict, keys=DIRECTORY_KEYS) -> list[str]:
+    """Which of `keys` the admin turned off for this user. `defaults` from
+    `role_defaults()`, read once by the caller for a whole list."""
+    role = user.get("role")
+    if role not in MODULES:
+        return []
+    try:
+        eff = _effective(role, defaults, user.get("module_overrides"))
+    except Exception:  # noqa: BLE001 -- unreadable settings: nothing is off
+        return []
+    return [k for k in keys if k in KEYS[role] and eff.get(k) is False]
+
+
+async def assert_counterpart_on(user_or_id, key: str) -> None:
+    """Refuse (409) an action whose recipient has `key` turned off.
+
+    Fails OPEN like `is_on`: an unreadable setting never blocks anyone."""
+    from app.core.exceptions import ConflictError
+
+    user = user_or_id
+    if not isinstance(user, dict):
+        user = await _users().find_one({"_id": user_or_id}, {"role": 1, "module_overrides": 1})
+    if not user:
+        return
+    if not await is_on(user, key):
+        msg = COUNTERPART_MESSAGES.get((user.get("role"), key)) or OFF_MESSAGE
+        raise ConflictError(msg)
+
+
 def module_guard(key: str):
     """A route dependency: refuse with 403 `module_off` when THIS user's module is off.
 

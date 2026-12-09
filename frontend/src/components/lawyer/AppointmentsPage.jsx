@@ -2,7 +2,7 @@
 import { Fragment, useState, useEffect, useCallback, useRef, forwardRef, useMemo } from "react";
 import {
     formatPkt, isPktToday, pktHourMinute, pktDayKey, pktSlotToUtcISO, isPktSlotPast,
-    pktMonthGridKeys, pktWeekDayKeys, shiftMonth, pktToday, dayOfMonth,
+    pktMonthGridKeys, pktWeekDayKeys, shiftMonth, pktToday, dayOfMonth, pktMaxDate, BOOKING_HORIZON_DAYS,
 } from "@/lib/bookingTime.js";
 import { useTheme, ThemeCtx } from "./theme.js";
 import { DRAFTING_TOKENS_CSS, draftingMode, themeOnTokens } from "./draftingTheme.js";
@@ -485,6 +485,9 @@ function WorkingHours({ t }) {
         setRows(data.working_hours || []);
         setDays(data.exceptions || []);
         setConfigured(Boolean(data.configured));
+        // The server enforces any published schedule (2026-12-08): after the
+        // first save the editor kept saying "booking does not enforce them".
+        setEnforced(Boolean(data.enforced ?? data.configured));
         setSavedAt(new Date().toISOString());
     };
 
@@ -561,8 +564,9 @@ function WorkingHours({ t }) {
 
             {!configured && box(
                 "You have not set any working hours yet. Until you do, clients " +
-                "are told your availability is not configured — they are not " +
-                "shown guessed office hours.")}
+                "can request any free time between 9:00 AM and 9:00 PM (PKT) — " +
+                "outside your hearings, diary entries and other appointments — " +
+                "and you accept or decline each request.")}
 
             {configured && !enforced && box(
                 "These hours are shown to clients, but booking does not enforce " +
@@ -1107,7 +1111,8 @@ function AppointmentDetail({ apt, now, onClose, gates, actions, onOpenCase, clas
     // Only a case this lawyer can actually open (2026-10-19): before a hire the
     // case is the client's, and the link led to "not in your list".
     if (apt.caseId && caseAccessible) buttons.push(btn("Case messages", () => onOpenCase(apt.caseId)));
-    if (apt.status === "Upcoming") buttons.push(btn("Cancel", () => actions.cancel(apt), { kind: "danger" }));
+    // Not once it has started (2026-12-09): from then the outcome is recorded instead.
+    if (apt.status === "Upcoming" && !started(apt, now)) buttons.push(btn("Cancel", () => actions.cancel(apt), { kind: "danger" }));
 
     return (
         <Card style={{ padding: 0 }}>
@@ -2010,7 +2015,7 @@ function PendingCard({ t, total, items, now, canAccept, onReview, onAcceptAll, c
     );
 }
 
-function TodayCard({ t, items, workMinutes, now, pendingCount }) {
+function TodayCard({ t, items, workMinutes, now, pendingCount, todayRequests = 0 }) {
     const today = pktToday();
     const bookedMin = items.reduce((m, a) => m + (a.at && a.endAt ? (a.endAt - a.at) / 60000 : 0), 0);
     const hours = bookedMin / 60;
@@ -2018,9 +2023,12 @@ function TodayCard({ t, items, workMinutes, now, pendingCount }) {
     const share = workMinutes > 0 ? Math.min(bookedMin / workMinutes, 1) : 0;
     const next = items.filter(a => a.at && a.at.getTime() > now).sort((x, y) => x.at - y.at)[0];
     const R = 27, C = 2 * Math.PI * R;
-    const message = next ? `Next: ${label12(pktHourMinute(next.at))} with ${next.client}.`
+    const base = next ? `Next: ${label12(pktHourMinute(next.at))} with ${next.client}.`
         : items.length ? "No more meetings today."
         : pendingCount > 0 ? "Day is free — good time to clear requests." : "Day is free.";
+    const message = todayRequests > 0
+        ? `${base} ${todayRequests} request${todayRequests === 1 ? "" : "s"} for today still to answer.`
+        : base;
     return (
         <section aria-label="Today" data-stat="today" style={dashCard(t, { gridArea: "today", display: "flex", flexDirection: "column", gap: 9, ...tinted(t, TINT.today) })}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -2265,7 +2273,7 @@ function JoinCallModal({ apt, onClose, onSaveLink, t }) {
                     </>)}
 
                     {/* In-app video (Daily) first: it needs no link. Renders nothing unless set up. */}
-                    <VideoJoin apptId={apt.id} status={apt.status === "Upcoming" ? "confirmed" : ""} mode={apt.type === "Video Call" ? "video" : ""} accent="#13806b" muted="var(--muted)" danger="var(--danger)" dark={!t || t.mode !== "light"} />
+                    <VideoJoin apptId={apt.id} scheduledAt={apt.at ? apt.at.getTime() : null} status={apt.status === "Upcoming" ? "confirmed" : ""} mode={apt.type === "Video Call" ? "video" : ""} accent="#13806b" muted="var(--muted)" danger="var(--danger)" dark={!t || t.mode !== "light"} />
 
                     {showField && (
                         <div className="de-field">
@@ -2347,7 +2355,7 @@ export const APPTS_THEME_CSS = `[data-appts-ws]{height:100%;box-sizing:border-bo
 [data-appts-ws] .wh-mini:disabled{opacity:.35;cursor:not-allowed}
 [data-appts-ws] .wh-off{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--surface-2)}
 [data-appts-ws] .wh-off label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
-[data-appts-ws] .wh-off input{height:42px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font:inherit;font-size:14px;outline:none;box-sizing:border-box;color-scheme:light dark}
+[data-appts-ws] .wh-off input{height:42px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font:inherit;font-size:14px;outline:none;box-sizing:border-box}
 [data-appts-ws] .wh-off input:focus{border-color:var(--focus)}
 [data-appts-ws] .wh-add{align-self:flex-start;height:38px;padding:0 14px;border-radius:12px;border:1px dashed var(--line-strong);background:transparent;color:var(--ink);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
 [data-appts-ws] .wh-add:hover{border-color:var(--hover-line);color:var(--hover-ink);background:var(--hover-tint)}
@@ -2369,7 +2377,7 @@ export const APPTS_THEME_CSS = `[data-appts-ws]{height:100%;box-sizing:border-bo
 [data-appts-ws] .de-field > label{font-size:13px;font-weight:600;color:var(--muted)}
 [data-appts-ws] .de-req{color:var(--danger)}
 [data-appts-ws] .de-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-[data-appts-ws] .de-field input,[data-appts-ws] .de-field select,[data-appts-ws] .de-field textarea{width:100%;box-sizing:border-box;min-height:42px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font:inherit;font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s;color-scheme:light dark}
+[data-appts-ws] .de-field input,[data-appts-ws] .de-field select,[data-appts-ws] .de-field textarea{width:100%;box-sizing:border-box;min-height:42px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--ink);font:inherit;font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s}
 [data-appts-ws] .de-field textarea{padding:10px 13px;min-height:64px;resize:vertical;line-height:1.5}
 [data-appts-ws] .de-field select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background:var(--input) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23E5EAF0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center}
 [data-appts-ws][data-mode="light"] .de-field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23334' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
@@ -2854,7 +2862,7 @@ function LawyerApptCard({ apt, now, clashes, caseTitle, gates, on, engagement = 
                         <button type="button" className="ad-btn lc-btn" data-message-client onClick={() => on.message(apt)}>Message client{thread?.unread ? ` (${thread.unread})` : ""}</button>
                     )}
 
-                    {!ended && (
+                    {!started(apt, now) && (
                         <button type="button" className="ad-btn danger lc-btn" aria-label="Cancel appointment" title="Cancel appointment"
                             onClick={() => on.cancel(apt)}>Cancel</button>
                     )}
@@ -2873,7 +2881,10 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
     // A clash is the lawyer's call, not a block: a diary entry can often be
     // moved. But it is said once more and ticked, never accepted by accident.
     const [ack, setAck] = useState(false);
-    const blocked = clashes.length > 0 && !ack;
+    // A clash only the server saw (2026-12-09): shown here, ticked like the rest.
+    const [serverClash, setServerClash] = useState(null);
+    const hasClash = clashes.length > 0 || Boolean(serverClash);
+    const blocked = hasClash && !ack;
     const panel = useRef(null);
     useDialogFocus(panel, "[data-accept-confirm]");
     useEffect(() => {
@@ -2888,8 +2899,9 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
     const submit = async () => {
         if (busy || linkBad || blocked) return;
         setBusy(true);
-        await onConfirm(video && trimmed ? trimmed : null);
+        const r = await onConfirm(video && trimmed ? trimmed : null, { allowClash: hasClash && ack });
         setBusy(false);
+        if (r?.clash) { setServerClash(r.clash); setAck(false); }
     };
     return (
         <div className="ld-backdrop" onClick={() => { if (!busy) onClose(); }}>
@@ -2909,7 +2921,9 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
                         <div><dt>About</dt><dd>{apt.caseId ? (caseTitle || "Linked case") : "General consultation"}</dd></div>
                         <div><dt>Your diary</dt><dd>{clashes.length
                             ? <span className="ld-warn">Clashes with: {clashText(clashes)}</span>
-                            : <span className="ld-ok">✓ No clash with your appointments or hearings</span>}</dd></div>
+                            : serverClash
+                                ? <span className="ld-warn" data-server-clash>{serverClash}</span>
+                                : <span className="ld-ok">✓ No clash with your appointments or hearings</span>}</dd></div>
                     </dl>
                     {apt.note && <p className="lc-note" style={{ margin: 0 }}>“{apt.note}”</p>}
                     {video && (
@@ -2920,10 +2934,10 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
                             <span className={linkBad ? "ld-warn" : "de-hint"}>{linkBad ? "Use a full link starting with https://" : inAppVideo ? "Not needed: you and the client can join the in-app video from the appointment." : "No link yet? Add it later from this card with “Add joining link”."}</span>
                         </div>
                     )}
-                    {clashes.length > 0 && (
+                    {hasClash && (
                         <label data-clash-ack className="ld-ack">
                             <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
-                            <span>I know this clashes with {clashes.length === 1 ? "an entry" : `${clashes.length} entries`} in my diary — accept anyway.</span>
+                            <span>I know this clashes with {clashes.length > 1 ? `${clashes.length} entries` : "an entry"} in my diary — accept anyway.</span>
                         </label>
                     )}
                     <div className="ld-note">{apt.client} is notified that it is confirmed{video && trimmed && !linkBad ? ", with the joining link" : ""}.</div>
@@ -2931,7 +2945,7 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
                 <div className="ld-foot">
                     <button type="button" className="ad-btn" onClick={onClose} disabled={busy}>Cancel</button>
                     <button type="button" className="ad-btn primary" data-accept-confirm onClick={submit} disabled={busy || linkBad || blocked}>
-                        {busy ? "Accepting…" : clashes.length ? "Accept anyway" : "Accept & confirm"}
+                        {busy ? "Accepting…" : hasClash ? "Accept anyway" : "Accept & confirm"}
                     </button>
                 </div>
             </div>
@@ -3019,7 +3033,7 @@ function ProposeTimeDialog({ apt, onClose, onSent }) {
                     <div className="de-field">
                         <label>New time (PKT)</label>
                         <div style={{ display: "flex", gap: 8 }}>
-                            <input type="date" aria-label="New date" value={day} min={pktToday()} onChange={e => setDay(e.target.value)} style={{ height: 42, flex: 1 }} />
+                            <input type="date" aria-label="New date" value={day} min={pktToday()} max={pktMaxDate(BOOKING_HORIZON_DAYS)} onChange={e => setDay(e.target.value)} style={{ height: 42, flex: 1 }} />
                             <select aria-label="New time" value={time} onChange={e => setTime(e.target.value)} style={{ height: 42, width: 130 }}>
                                 {HALF_HOURS.map(h => <option key={h} value={h}>{label12(h)}</option>)}
                             </select>
@@ -3088,7 +3102,7 @@ function SuggestTimesDialog({ apt, onClose, onSent }) {
                         <div key={i} className="de-field" data-suggest-row={i}>
                             <label>Option {i + 1} (PKT)</label>
                             <div style={{ display: "flex", gap: 8 }}>
-                                <input type="date" aria-label={`Option ${i + 1} date`} value={r.day} min={pktToday()} onChange={e => set(i, "day", e.target.value)} style={{ height: 42, flex: 1 }} />
+                                <input type="date" aria-label={`Option ${i + 1} date`} value={r.day} min={pktToday()} max={pktMaxDate(BOOKING_HORIZON_DAYS)} onChange={e => set(i, "day", e.target.value)} style={{ height: 42, flex: 1 }} />
                                 <select aria-label={`Option ${i + 1} time`} value={r.time} onChange={e => set(i, "time", e.target.value)} style={{ height: 42, width: 130 }}>
                                     {HALF_HOURS.map(h => <option key={h} value={h}>{label12(h)}</option>)}
                                 </select>
@@ -3120,8 +3134,10 @@ function SuggestTimesDialog({ apt, onClose, onSent }) {
 /** Close a consultation that has ended: it took place (with private notes),
  *  or the client did not attend. Same guarded endpoints as before. */
 function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome = null }) {
-    // Opened before the meeting's end (the client never joined): only "The
-    // client didn't attend" is open; the rest wait for the end.
+    // Opened before the meeting's end (the client never joined): "It took
+    // place" waits for the end; the no-show and "I couldn't attend" / "It didn't
+    // take place" are open from the start, as the server allows (2026-12-09) —
+    // Cancel is no longer offered once a meeting has begun.
     const early = Boolean(apt.endAt && +apt.endAt > Date.now()) && apt.videoMet !== true;
     const [outcome, setOutcome] = useState(early ? "no_show" : "held");
     const [refused, setRefused] = useState(null);   // the server's reason, shown in the dialog
@@ -3160,7 +3176,7 @@ function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome 
                     <div role="radiogroup" aria-label="What happened" className="ld-opts">
                         {[["held", "It took place"], ["no_show", "The client didn't attend"], ...(onOutcome ? [["lawyer_no_show", "I couldn't attend"], ["did_not_take_place", "It didn't take place"]] : [])].map(([k, label]) => (
                             <button key={k} type="button" role="radio" aria-checked={outcome === k}
-                                disabled={k === "no_show" ? !canNoShow : early} onClick={() => setOutcome(k)}
+                                disabled={k === "no_show" ? !canNoShow : k === "held" ? early : false} onClick={() => setOutcome(k)}
                                 className={`ld-opt${outcome === k ? " on" : ""}`}>
                                 <i aria-hidden="true" />{label}
                             </button>
@@ -3237,7 +3253,9 @@ function AppointmentsScreen() {
                     const iso = pktSlotToUtcISO(day, h.time || "10:00");
                     if (!iso) return;
                     out.push({ key: `${c._id}-${h._id || i}`, at: new Date(iso), title: c.title || "Case",
-                               purpose: h.purpose || "", court: h.court || "", caseId: c._id, held: Boolean(h.outcome) });
+                               purpose: h.purpose || "", court: h.court || "", caseId: c._id, held: Boolean(h.outcome),
+                               // For the clash check, as the server reckons (2026-12-09).
+                               untimed: !h.time, closed: c.status === "closed" || c.status === "dismissed" });
                 });
             }
             setHearings(out);
@@ -3340,6 +3358,9 @@ function AppointmentsScreen() {
     const [diaryVersion, setDiaryVersion] = useState(0);
     // The lawyer's own meetings and events for the month on screen.
     const [calDiary, setCalDiary] = useState([]);
+    // Diary entries on the days of the pending requests, read in ANY view
+    // (2026-12-09): the clash check used to see the diary only in calendar view.
+    const [reqDiary, setReqDiary] = useState([]);
     const [diaryState, setDiaryState] = useState("loading");   // loading | ready | error
     const [createKind, setCreateKind] = useState(null);        // null | "meeting" | "event"
     const [createDay, setCreateDay] = useState(null);
@@ -3358,6 +3379,11 @@ function AppointmentsScreen() {
     const tabs = ["All", "Needs outcome", "Upcoming", "Pending", "Completed", "Cancelled", "No Show", "Expired"];
 
     const calDays = calendarDays(calItems, calDiary, hearings);
+    // What a request could clash with (2026-12-09): the month's diary plus the
+    // pending days' diary, and only the hearings the server holds (not held,
+    // case not closed).
+    const clashDiary = [...calDiary, ...reqDiary.filter(e => !calDiary.some(c => c.id === e.id))];
+    const clashDays = calendarDays(calItems, clashDiary, hearings.filter(h => !h.held && !h.closed));
 
     const mapApiAppt = (a) => ({
         id: a.id,
@@ -3455,6 +3481,8 @@ function AppointmentsScreen() {
     });
     const reload = async (tab = statusF) => {
         const mine = ++requestToken.current;
+        // The sidebar's waiting count follows what changed here (2026-12-09).
+        window.dispatchEvent(new Event("attorney:appointments-changed"));
         if (tab === "Needs outcome") {
             setAppointments([]); setPageNo(1); setPagesTotal(1); setListTotal(null);
             setFirstPageError(null); setMoreError(null); setLoading(false);
@@ -3694,6 +3722,19 @@ function AppointmentsScreen() {
         return () => { cancelled = true; };
     }, [viewMode, calMonth, calVersion, diaryVersion]);
 
+    const pendingDays = appointments.filter(a => a.status === "Pending" && a.at).map(a => pktDayKey(a.at)).filter(Boolean).sort();
+    const pendingSpan = pendingDays.length ? `${pendingDays[0]}|${pendingDays[pendingDays.length - 1]}` : "";
+    useEffect(() => {
+        if (!pendingSpan) { setReqDiary([]); return undefined; }
+        let cancelled = false;
+        const [first, last] = pendingSpan.split("|");
+        listLawyerEvents(pktRange(first, last)).then(({ data, error }) => {
+            if (cancelled || error || !Array.isArray(data)) return;
+            setReqDiary(data);
+        });
+        return () => { cancelled = true; };
+    }, [pendingSpan, diaryVersion]);
+
     useEffect(() => {
         let cancelled = false;
         getMyWorkingHours().then(({ data, error }) => {
@@ -3727,9 +3768,20 @@ function AppointmentsScreen() {
         const iso = day && time ? pktSlotToUtcISO(day, time) : null;
         if (!iso) return [];
         const s0 = +new Date(iso), e0 = s0 + minutes * 60000;
-        return (calDays.get(day) || []).filter(i => {
+        return (clashDays.get(day) || []).filter(i => {
             if (i.key === skipKey) return false;
-            const st = +i.at, en = st + itemSpan(i).dur * 60000;
+            let st = +i.at, en = st + itemSpan(i).dur * 60000;
+            if (i.kind === "court") {
+                // The server's hold (lawyer_availability_service): 180 minutes
+                // from the listed time, the whole Pakistan day when untimed.
+                if (i.hearing?.untimed) {
+                    const dayStart = pktSlotToUtcISO(day, "00:00");
+                    st = dayStart ? +new Date(dayStart) : st;
+                    en = st + 24 * 3600000;
+                } else {
+                    en = st + 180 * 60000;
+                }
+            }
             return st < e0 && en > s0;
         });
     };
@@ -3844,9 +3896,8 @@ function AppointmentsScreen() {
         }
     };
 
-    const handleAccept = async (id, meetingLink = null) => {
+    const handleAccept = async (id, meetingLink = null, opts = {}) => {
         const apt = appointments.find(a => a.id === id) || calItems.find(a => a.id === id);
-        setAcceptFor(null);
 
         // THE VERSION DISPLAYED WHEN ACCEPT WAS CLICKED, not one read fresh.
         //
@@ -3856,6 +3907,7 @@ function AppointmentsScreen() {
         // would agree to whatever the appointment says now, which is exactly
         // the time the lawyer has not seen.
         if (!Number.isInteger(apt?.scheduleVersion)) {
+            setAcceptFor(null);
             // Nothing safe to send. Reload rather than guess a version.
             toast.show("Reload this page before accepting — its details are out of date.",
                        "warn", 4000);
@@ -3864,12 +3916,20 @@ function AppointmentsScreen() {
         }
 
         // The joining link goes WITH the confirmation when the lawyer has one.
-        const { error, status } = await apiConfirm(id, meetingLink
-            ? { schedule_version: apt.scheduleVersion, meeting_link: meetingLink }
-            : { schedule_version: apt.scheduleVersion });
+        const { error, status } = await apiConfirm(id, {
+            schedule_version: apt.scheduleVersion,
+            ...(meetingLink ? { meeting_link: meetingLink } : {}),
+            ...(opts.allowClash ? { allow_clash: true } : {}),
+        });
 
         if (error) {
             const errMsg = error.message || "Could not confirm appointment";
+            // The server found a hearing or diary clash this page had not
+            // (2026-12-09): back to the dialog, which asks to accept anyway.
+            if (status === 409 && /clashes with a court hearing or a diary entry/i.test(errMsg)) {
+                return { clash: errMsg };
+            }
+            setAcceptFor(null);
             toast.show(errMsg, "danger", 4000);
             addNotif({ type: "appointment", title: "Failed to Confirm", body: errMsg, time: "Just now" });
             // A 409 means the request moved underneath us — most often the
@@ -3881,6 +3941,7 @@ function AppointmentsScreen() {
             return;
         }
 
+        setAcceptFor(null);
         // Re-read rather than patching local state: the server owns the
         // outcome, and the confirmed row carries the version any later action
         // has to pin against.
@@ -3911,10 +3972,12 @@ function AppointmentsScreen() {
     const handleReject = async (id, reason) => {
         const apt = appointments.find(a => a.id === id) || calItems.find(a => a.id === id);
         const declined = apt?.status === "Pending";
-        const { error } = await apiCancel(id, reason);
+        const { error, status } = await apiCancel(id, reason);
         if (error) {
             const errMsg = error.message || (declined ? "Could not decline the request" : "Could not cancel the appointment");
             toast.show(errMsg, "danger", 4000);
+            // Changed meanwhile (withdrawn, moved): show what it is now.
+            if ([404, 409].includes(status)) { reload(); setCalVersion(v => v + 1); }
             return errMsg;
         }
         setCancelFor(null);
@@ -3958,7 +4021,15 @@ function AppointmentsScreen() {
         addNotif({ type: "appointment", title: "Appointment Completed", body: msg, time: "Just now" });
     };
     // A proposal to move a confirmed appointment: withdraw ours, or answer theirs.
+    const proposalInFlight = useRef(false);
     const handleProposal = async (action, apt) => {
+        // A double click (or Accept then Decline) sent both (2026-12-09): the
+        // move succeeded and a red "no longer active" toast came with it.
+        if (proposalInFlight.current) return;
+        proposalInFlight.current = true;
+        try { await answerProposal(action, apt); } finally { proposalInFlight.current = false; }
+    };
+    const answerProposal = async (action, apt) => {
         const call = action === "withdraw" ? withdrawNewTime(apt.id)
             : action === "decline" ? declineNewTime(apt.id) : acceptNewTime(apt.id, apt.proposal?.id);
         const { error } = await call;
@@ -4016,17 +4087,23 @@ function AppointmentsScreen() {
      *  must be accepted on its own, where the clash is shown. */
     const acceptAll = async (targets) => {
         let ok = 0;
-        let failed = 0;
+        const failedNames = [];   // who was left out, so the lawyer knows which to open (2026-12-09)
+        let lastReason = "";      // and, for a single one, the server's reason
         for (const a of targets.filter(x => requestClashes(x).length === 0)) {
-            if (!Number.isInteger(a.scheduleVersion)) { failed += 1; continue; }
+            if (!Number.isInteger(a.scheduleVersion)) { failedNames.push(a.client); continue; }
+            // No allow_clash: a hearing or diary clash the page missed is
+            // refused by the server and left for a one-by-one Accept.
             const { error } = await apiConfirm(a.id, { schedule_version: a.scheduleVersion });
-            if (error) failed += 1; else ok += 1;
+            if (error) { failedNames.push(a.client); lastReason = error.message || ""; } else ok += 1;
         }
+        const failed = failedNames.length;
         await reload();
         setCalVersion(v => v + 1);
         toast.show(failed
-            ? `Accepted ${ok}; ${failed} could not be accepted — check them in the list.`
-            : `Accepted ${ok} request${ok === 1 ? "" : "s"}.`, failed ? "warn" : "success", 4000);
+            ? (failed === 1 && lastReason
+                ? `Accepted ${ok}; not accepted: ${failedNames[0]} — ${lastReason}`
+                : `Accepted ${ok}; not accepted: ${failedNames.join(", ")} — open ${failed === 1 ? "it" : "them"} to see why.`)
+            : `Accepted ${ok} request${ok === 1 ? "" : "s"}.`, failed ? "warn" : "success", 5000);
         if (ok) addNotif({ type: "appointment", title: "Appointments Accepted", body: `${ok} request${ok === 1 ? "" : "s"} confirmed`, time: "Just now" });
     };
     // "Review requests" / "View all" / a request in the card (2026-10-19): it
@@ -4115,7 +4192,10 @@ function AppointmentsScreen() {
 
     // The overview reads every appointment (calItems), not the list's page.
     const pendingItems = calItems.filter(a => a.status === "Pending").sort((x, y) => (x.at || 0) - (y.at || 0));
-    const todayItems = calItems.filter(a => a.at && _isToday(a.at) && !DID_NOT_HAPPEN.has(a.status));
+    // Booked = accepted (2026-12-09): a request nobody has accepted is not a
+    // meeting yet, and "Next:" must not name someone the lawyer hasn't agreed to.
+    const todayItems = calItems.filter(a => a.at && _isToday(a.at) && !DID_NOT_HAPPEN.has(a.status) && a.status !== "Pending");
+    const todayRequests = calItems.filter(a => a.at && _isToday(a.at) && a.status === "Pending" && +a.at > now).length;
     const todayWeekday = (new Date(`${pktToday()}T12:00:00Z`).getUTCDay() + 6) % 7;
     const todayWorkMinutes = hours.configured ? hours.rows
         .filter(r => Number(r.weekday) === todayWeekday)
@@ -4138,7 +4218,7 @@ function AppointmentsScreen() {
                         onSent={async () => { setSuggestFor(null); await reload(); toast.show("Times sent — the client picks one.", "success", 3200); }} />}
                     {acceptFor && (
                         <AcceptDialog apt={acceptFor} clashes={requestClashes(acceptFor)} caseTitle={caseTitles[acceptFor.caseId]}
-                            onClose={() => setAcceptFor(null)} onConfirm={(link) => handleAccept(acceptFor.id, link)} />
+                            onClose={() => setAcceptFor(null)} onConfirm={(link, opts) => handleAccept(acceptFor.id, link, opts)} />
                     )}
                     {closeFor && (
                         <CloseDialog apt={closeFor} canNoShow={canNoShow(closeFor)} onClose={() => setCloseFor(null)}
@@ -4187,7 +4267,7 @@ function AppointmentsScreen() {
                             canAccept={canAccept} onReview={reviewRequests} onAcceptAll={acceptAll}
                             clashes={a => requestClashes(a).length > 0} />
                         <TodayCard t={t} items={todayItems} workMinutes={todayWorkMinutes} now={now}
-                            pendingCount={pendingItems.length} />
+                            pendingCount={pendingItems.length} todayRequests={todayRequests} />
                         <WeekCard t={t} items={calItems} />
                         <CompletedCard t={t} items={calItems} />
                         <HoursCard t={t} hours={hours} onOpen={() => setHoursOpen(true)} />

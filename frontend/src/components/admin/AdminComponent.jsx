@@ -157,12 +157,12 @@ export const Modal = ({ open, onClose, title, children, T }) => {
 };
 
 // ─── Input ────────────────────────────────────────────────────────────────────
-export const Input = ({ label, value, onChange, type = "text", placeholder, T }) => {
+export const Input = ({ label, value, onChange, type = "text", placeholder, T, maxLength, autoComplete }) => {
   const [f, setF] = useState(false);
   return (
     <div style={{ marginBottom: 14 }}>
       {label && <label style={{ display: "block", color: T.textMuted, fontSize: 11.5, fontWeight: 700, marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.6 }}>{label}</label>}
-      <input type={type} value={value} onChange={onChange} placeholder={placeholder}
+      <input type={type} value={value} onChange={onChange} placeholder={placeholder} maxLength={maxLength} autoComplete={autoComplete}
         onFocus={() => setF(true)} onBlur={() => setF(false)}
         style={{ width: "100%", background: f ? T.inputFocus : T.inputBg, border: `1px solid ${f ? T.primary : T.border}`, borderRadius: 9, padding: "9px 13px", color: T.text, fontSize: 13.5, outline: "none", transition: "all 0.18s", boxSizing: "border-box" }} />
     </div>

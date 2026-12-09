@@ -110,3 +110,24 @@ def test_stored_reason_is_a_fixed_vocabulary_not_the_provider_body():
     assert ph.cooldown_reason("groq", "m") == "rate_limit (429)"
     blob = str(ph.snapshot())
     assert secret not in blob and "org_01kqzr" not in blob
+
+
+# ── a failure that made the caller wait parks that model briefly (2026-12-08) ──
+
+def test_a_slow_unclassified_failure_parks_only_that_model():
+    """OpenRouter said 200 OK, stalled 88 s, then failed: every next request
+    waited the same 90 s because an unclassified failure had no cooldown."""
+    ev = ph.record_failure("openrouter", "llama", "main", FakeErr("stalled"), latency_ms=92_084)
+    assert ev["cooldown_s"] == ph.SLOW_FAILURE_COOLDOWN_S and ev["scope"] == ph.SCOPE_MODEL
+    assert ph.is_eligible("openrouter", "llama") is False
+    assert ph.is_eligible("openrouter", "other-model") is True, "a slow model must not disable the account"
+
+
+def test_a_fast_unclassified_failure_still_has_no_cooldown():
+    ev = ph.record_failure("openrouter", "llama", "main", FakeErr("odd"), latency_ms=1_500)
+    assert ev["cooldown_s"] == 0 and ph.is_eligible("openrouter", "llama") is True
+
+
+def test_a_slow_transient_failure_parks_the_model_too():
+    ev = ph.record_failure("groq", "m", "main", FakeErr("boom", 503), latency_ms=30_000)
+    assert ev["cooldown_s"] == ph.SLOW_FAILURE_COOLDOWN_S

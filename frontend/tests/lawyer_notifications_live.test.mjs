@@ -108,7 +108,10 @@ test("every server type has a destination page and a category", () => {
     assert.deepEqual(nt.lawyerNotificationTarget("hearing_scheduled", { case_id: "x" }), { page: "cases", caseId: "x" });
     assert.deepEqual(nt.lawyerNotificationTarget("hearing_reminder", { case_id: "x" }), { page: "cases", caseId: "x" });
     assert.equal(nt.notificationCategory("hearing_reminder"), "hearing");
-    assert.deepEqual(nt.lawyerNotificationTarget("engagement_requested", { case_id: "x", engagement_id: "e" }), { page: "cases", caseId: "x" });
+    // 2026-12-09: a request the lawyer has not taken opens on New requests,
+    // on that request -- its case is not in their list yet.
+    assert.deepEqual(nt.lawyerNotificationTarget("engagement_requested", { case_id: "x", engagement_id: "e" }), { page: "cases", caseId: null, requestId: "e" });
+    assert.deepEqual(nt.lawyerNotificationTarget("engagement_accepted", { case_id: "x" }), { page: "cases", caseId: "x" });
     assert.equal(nt.lawyerNotificationTarget("appointment_booked", { appointment_id: "a" }).page, "appointments");
     assert.equal(nt.lawyerNotificationTarget("document_submitted").page, "documents");
     assert.equal(nt.lawyerNotificationTarget("review_request_submitted").page, "review-queue");
@@ -145,14 +148,17 @@ test("clicking an appointment notification opens Appointments", async () => {
     await ui.unmount();
 });
 
-test("the sidebar badges count unread case messages and booking requests", async () => {
+test("the sidebar badges count unread case messages and requests waiting to be answered", async () => {
     serve([
         NOTE("m1", "case_message", { case_id: CASE._id }), NOTE("m2", "case_message", { case_id: CASE._id }),
         NOTE("m3", "case_message", { case_id: CASE._id }, true), NOTE("a1", "appointment_booked"),
     ]);
+    // Appointments (2026-12-09): the SERVER's count of requests still waiting
+    // for an answer (lawyer-actions), not unread "booked" notices.
+    api.__respond("getLawyerActions", { data: { appointment_requests: 3 } });
     const ui = await mount();
     assert.equal(ui.navBadge("Cases"), "2");
-    assert.equal(ui.navBadge("Appointments"), "1");
+    assert.equal(ui.navBadge("Appointments"), "3");
     await ui.unmount();
 });
 

@@ -46,7 +46,14 @@ async def mark_read(
     return StatusResponse(success=True, message="Marked as read")
 
 
+class ReadAllBody(BaseModel):
+    # The newest notice the reader had loaded (2026-12-09); optional.
+    before: datetime | None = None
+
+
 @router.post("/read-all", response_model=StatusResponse)
-async def mark_all_read(current_user: dict = Depends(get_current_user)):
-    await notification_service.mark_all_read(current_user["_id"])
+async def mark_all_read(body: ReadAllBody | None = None,
+                        current_user: dict = Depends(get_current_user)):
+    await notification_service.mark_all_read(
+        current_user["_id"], before=(body.before if body else None))
     return StatusResponse(success=True, message="All notifications marked as read")

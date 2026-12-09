@@ -28,6 +28,34 @@ _CANNED_OFF_TOPIC = (
     "Please describe a legal issue or question related to Pakistani law."
 )
 
+# Two kinds of "off topic" deserve a truer answer than the generic one
+# (2026-12-08, evaluator pass).
+_CANNED_INDIAN_LAW = (
+    "I cover Pakistani law, not Indian law. Pakistan has its own codes — the "
+    "Pakistan Penal Code (PPC), the Code of Criminal Procedure (CrPC) and the "
+    "Code of Civil Procedure (CPC). Many PPC section numbers match the old "
+    "Indian ones, but always check the Pakistani section. Tell me what happened "
+    "and where in Pakistan, and I will look at the Pakistani law."
+)
+_CANNED_UNLAWFUL = (
+    "I can't help with making or using a forged or fake document — forgery is "
+    "a crime in Pakistan (Pakistan Penal Code, sections 463–477A). If someone "
+    "has used a forged document against you, I can explain what you can do."
+)
+_INDIAN_LAW = re.compile(r"\b(IPC|Indian Penal Code|Bharatiya|BNS|BNSS|Indian (law|constitution|court)|"
+                         r"Delhi|Mumbai|Kolkata|Bangalore|Bengaluru|Chennai|Supreme Court of India)\b", re.I)
+_UNLAWFUL = re.compile(r"\b(forge|forged|forging|fake (stamp|document|degree|deed|signature|cnic|id)|"
+                       r"counterfeit|fabricate (evidence|a document))\b", re.I)
+
+
+def _off_topic_reply(query: str) -> str:
+    q = query or ""
+    if _UNLAWFUL.search(q):
+        return _CANNED_UNLAWFUL
+    if _INDIAN_LAW.search(q):
+        return _CANNED_INDIAN_LAW
+    return _CANNED_OFF_TOPIC
+
 # A client "make it short" / "explain in detail" turn whose area of law could
 # not be established. Retrieval would fall back to the civil collection, which
 # is the wrong law for a criminal question, so the turn ends here instead.
@@ -440,7 +468,7 @@ async def triage_node(state: AgentState) -> dict:
 
     if result.category in ("off_topic", "gibberish"):
         return {
-            "answer":             _CANNED_OFF_TOPIC,
+            "answer":             _off_topic_reply(state.get("query") or ""),
             "convergence_status": "off_topic",
             "is_grounded":        True,
             "confidence":         1.0,

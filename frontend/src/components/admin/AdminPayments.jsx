@@ -7,25 +7,31 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Ic } from "./components.jsx";
 import { IC } from "./icons.js";
 import { Toast } from "./adminKit.jsx";
-import { adminListPayments, adminDownloadPaymentReceipt } from "@/lib/api.js";
+import { adminListPayments, adminDownloadPaymentReceipt, adminRecordRefund, adminClearPaymentReview } from "@/lib/api.js";
 
 const DAY = 864e5;
 const PERIODS = [[30, "Last 30 days"], [91, "Last 3 months"], [365, "Last 12 months"], [0, "All time"]];
 const TYPE = { professional_fee: "Professional fee", peshi_fee: "Peshi fee", subscription: "Lawyer plan" };
 const ST = { paid: "Paid", waiting: "Waiting", expired: "Expired", failed: "Failed", refunded: "Refunded", cancelled: "Cancelled" };
 const PER = 8;
+const STILL_OWED = new Set(["waiting", "failed"]);
 const GREEN = "#6DBBA2", ORANGE = "#F7AE97", TREND = "#9CCFBE";
 
 const pk = n => (n == null ? "—" : Math.round(n).toLocaleString("en-PK"));
-const day = d => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
+// Pakistan time (2026-12-09), the same day the receipt shows.
+const day = d => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" }) : "—");
 const typeOf = p => TYPE[p.purpose] || (p.kind === "subscription" ? "Lawyer plan" : "Fee");
 const isPlan = p => p.kind === "subscription";
-const csvText = rows => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+// A cell starting with = + - @ (or a tab/CR) runs as a formula in Excel even
+// when quoted, and names/titles are user input: it is prefixed with ' (2026-12-09).
+const cell = v => { const s = String(v ?? ""); return typeof v === "number" ? s : /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; };
+const csvText = rows => rows.map(r => r.map(v => `"${cell(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
 function saveCsv(name, rows) {
-  const head = ["Payment ID", "Asked", "Paid", "From", "To", "Case", "Type", "Amount PKR", "Platform fee PKR", "Lawyer gets PKR", "Status"];
+  const head = ["Payment ID", "Asked", "Paid", "From", "To", "Case", "Type", "Amount PKR", "Platform fee PKR", "Lawyer gets PKR", "Status", "Needs review"];
   const body = rows.map(p => [p.id, day(p.created_at), day(p.paid_at), p.payer_name, p.payee_name, p.case_title || "", typeOf(p), p.amount,
-    p.platform_fee ?? "", isPlan(p) ? "" : (p.net_to_payee ?? ""), ST[p.status] || p.status]);
-  const url = URL.createObjectURL(new Blob([csvText([head, ...body])], { type: "text/csv" }));
+    p.platform_fee ?? "", isPlan(p) ? "" : (p.net_to_payee ?? ""), ST[p.status] || p.status, p.needs_review ? "Yes" : ""]);
+  // UTF-8 with a BOM, so Excel shows Urdu names and titles (2026-12-09).
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + csvText([head, ...body])], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -82,7 +88,7 @@ const CSS = `
 .py-tf{display:flex;align-items:center;gap:10px;padding:10px 18px;border-top:1px solid var(--ak-line);font-size:12.5px;color:var(--ak-muted)}
 .py-pg{width:28px;height:28px;border-radius:8px;border:1px solid var(--ak-line);background:var(--ak-card);color:var(--ak-ink);cursor:pointer}.py-pg[disabled]{opacity:.4;cursor:not-allowed}
 .py-empty{padding:22px;text-align:center;color:var(--ak-muted);font-size:13px}
-.py-dr{position:fixed;top:0;right:0;bottom:0;width:380px;max-width:100%;background:var(--ak-pop);color:var(--ak-ink);box-shadow:-20px 0 50px -20px rgba(0,0,0,.45);display:flex;flex-direction:column;z-index:70}
+.py-dr{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(560px,calc(100% - 40px));max-height:88vh;border-radius:18px;border:1px solid var(--ak-line-hi);background:var(--ak-pop);color:var(--ak-ink);box-shadow:0 30px 80px -24px rgba(5,30,30,.55);display:flex;flex-direction:column;overflow:hidden;z-index:991}
 .py-dr-h{display:flex;align-items:flex-start;gap:10px;padding:14px 18px;border-bottom:1px solid var(--ak-line)}.py-dr-h h3{margin:0;font-size:17px}.py-dr-h p{margin:2px 0 0;color:var(--ak-muted);font-size:12.5px}
 .py-x{margin-left:auto;width:32px;height:32px;border-radius:50%;border:0;background:var(--ak-fill-h);color:var(--ak-ink);cursor:pointer;display:grid;place-items:center;flex:none}
 .py-dr-b{flex:1;overflow:auto;padding:14px 18px;display:grid;gap:12px;align-content:start}
@@ -112,7 +118,7 @@ function FlowChart({ items, days, from, now }) {
   const V = useMemo(() => B.map(([s, e]) => {
     const inB = d => d && new Date(d) >= s && new Date(d) < e;
     return [items.filter(p => p.status === "paid" && inB(p.paid_at)).reduce((x, p) => x + (p.amount || 0), 0),
-            items.filter(p => p.status !== "paid" && inB(p.created_at)).reduce((x, p) => x + (p.amount || 0), 0)];
+            items.filter(p => STILL_OWED.has(p.status) && inB(p.created_at)).reduce((x, p) => x + (p.amount || 0), 0)];
   }), [B, items]);
   // The line: the paid amount averaged over this and the two buckets before it.
   const avg = V.map((_, i) => { const w = V.slice(Math.max(0, i - 2), i + 1); return w.reduce((x, y) => x + y[0], 0) / w.length; });
@@ -160,15 +166,47 @@ function FlowChart({ items, days, from, now }) {
   );
 }
 
-export const Payments = ({ go }) => {
+export const Payments = ({ go, args }) => {
   const [days, setDays] = useState(365);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [q, setQ] = useState("");
-  const [st, setSt] = useState("all");
+  // Opened from a client's details with their name filled in (2026-12-09).
+  const [q, setQ] = useState(args?.search || "");
+  const [st, setSt] = useState(args?.review ? "review" : "all");   // the bell opens the flagged ones (2026-12-09)
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState(() => new Set());
   const [open, setOpen] = useState(null);
+  const [acting, setActing] = useState(false);
+  const [actErr, setActErr] = useState(null);
+  useEffect(() => { setActErr(null); }, [open]);
+  // Support records a refund made in the provider's dashboard, or marks a
+  // flagged payment as looked at (2026-12-09). No money moves from here.
+  const act = async (p, kind) => {
+    let res;
+    if (kind === "refund") {
+      const note = window.prompt(`Record a refund of PKR ${pk(p.amount)}?\nMake the refund in the payment provider's dashboard first.\n\nHow was it refunded? (kept on the record)`);
+      if (note === null) return;
+      setActing(true); res = await adminRecordRefund(p.id, note.trim());
+    } else if (kind === "duplicate") {
+      // Only an EXTRA charge went back (2026-12-09): the fee stays paid.
+      const note = window.prompt(`Record that a DUPLICATE charge of PKR ${pk(p.amount)} was refunded?\nThe payment itself stays paid and its receipt stays.\n\nHow was it refunded? (kept on the record)`);
+      if (note === null) return;
+      setActing(true); res = await adminRecordRefund(p.id, note.trim(), "duplicate");
+    } else {
+      setActing(true); res = await adminClearPaymentReview(p.id);
+    }
+    setActing(false);
+    if (res?.error) { setActErr(res.error.message || "That did not work. Try again."); return; }
+    setOpen(null);
+    await load();
+  };
+  // The details form closes on Escape too (2026-12-09: now centred, like Add user).
+  useEffect(() => {
+    if (!open) return undefined;
+    const k = e => { if (e.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [open]);
   const [toast, setToast] = useState(null);
   const showToast = (text, ok = true) => { setToast({ text, ok }); setTimeout(() => setToast(null), ok ? 2600 : 4500); };
 
@@ -189,8 +227,13 @@ export const Payments = ({ go }) => {
   const paid = items.filter(p => p.status === "paid" && inPeriod(p.paid_at));
   const collected = paid.reduce((s, p) => s + (p.amount || 0), 0);
   const earned = paid.reduce((s, p) => s + (p.platform_fee || 0), 0);
+  // The rate each fee saved, not a hard-coded "5%" (2026-12-09).
+  const rates = [...new Set(paid.filter(p => !isPlan(p) && p.platform_fee != null && p.amount).map(p => Math.round(p.platform_fee / p.amount * 100)))];
+  const rateText = rates.length === 1 ? `${rates[0]}%` : "The platform fee";
   const noFee = paid.filter(p => p.platform_fee == null).length;
-  const notPaid = items.filter(p => p.status !== "paid").reduce((s, p) => s + (p.amount || 0), 0);
+  // Only what is still payable (2026-12-09): expired, cancelled and refunded
+  // rows read as money owed, abandoned plan checkouts included.
+  const notPaid = items.filter(p => STILL_OWED.has(p.status)).reduce((s, p) => s + (p.amount || 0), 0);
   const waiting = items.filter(p => p.status === "waiting");
 
   const filtered = useMemo(() => {
@@ -199,14 +242,14 @@ export const Payments = ({ go }) => {
   }, [items, q]);
   const counts = useMemo(() => {
     const c = { all: filtered.length };
-    for (const p of filtered) c[p.status] = (c[p.status] || 0) + 1;
+    for (const p of filtered) { c[p.status] = (c[p.status] || 0) + 1; if (p.needs_review) c.review = (c.review || 0) + 1; }
     return c;
   }, [filtered]);
-  const rows = st === "all" ? filtered : filtered.filter(p => p.status === st);
+  const rows = st === "all" ? filtered : st === "review" ? filtered.filter(p => p.needs_review) : filtered.filter(p => p.status === st);
   const pages = Math.max(1, Math.ceil(rows.length / PER));
   const pageNow = Math.min(page, pages);
   const view = rows.slice((pageNow - 1) * PER, pageNow * PER);
-  const pills = [["all", "All"], ...Object.entries(ST).filter(([k]) => k === "paid" || k === "waiting" || counts[k])];
+  const pills = [["all", "All"], ...(counts.review ? [["review", "Needs review"]] : []), ...Object.entries(ST).filter(([k]) => k === "paid" || k === "waiting" || counts[k])];
 
   const pick = (id, on) => setPicked(prev => { const n = new Set(prev); on ? n.add(id) : n.delete(id); return n; });
   const allOnPage = view.length > 0 && view.every(p => picked.has(p.id));
@@ -232,7 +275,7 @@ export const Payments = ({ go }) => {
       </div>
 
       <div className="py-bar">
-        <label className="py-fld"><Ic d={IC.search} size={16} /><input data-pay-search value={q} onChange={e => { setQ(e.target.value); setPage(1); }} placeholder="Search name, case, amount…" /></label>
+        <label className="py-fld"><Ic d={IC.search} size={16} /><input data-pay-search type="search" autoComplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} placeholder="Search name, case, amount…" /></label>
         <label className="py-fld"><select data-period aria-label="Period" value={days} onChange={e => setDays(Number(e.target.value))}>{PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <span className="py-fld"><Ic d={IC.calendar} size={16} />{day(from)} – {day(now)}</span>
       </div>
@@ -242,9 +285,9 @@ export const Payments = ({ go }) => {
       <div className="py-top">
         <div className="py-card py-bal">
           <div className="in">
-            <h3 title="5% of every fee a client pays a lawyer, plus lawyer plans">Platform earned</h3>
+            <h3 title={`${rateText} of every fee a client pays a lawyer, plus lawyer plans`}>Platform earned</h3>
             <div className="big"><div className="cur">PKR</div><div className="amt" data-pay-earn>{data ? pk(earned) : "…"}</div></div>
-            <div className="lbl">{noFee ? `${noFee} older payment${noFee === 1 ? " has" : "s have"} no 5% fee saved` : "5% of fees + lawyer plans"}</div>
+            <div className="lbl">{noFee ? `${noFee} older payment${noFee === 1 ? " has" : "s have"} no platform fee saved` : `${rateText} of fees + lawyer plans`}</div>
           </div>
           <div className="acts">
             <button type="button" className="py-btn" data-pay-waiting onClick={() => { setSt("waiting"); setPage(1); }}><Ic d={IC.clock} size={16} />Waiting ({waiting.length})</button>
@@ -276,7 +319,7 @@ export const Payments = ({ go }) => {
             <div className="py-tr" key={p.id} data-pay-row={p.id}>
               <span><input type="checkbox" aria-label="Select" data-pay-pick={p.id} checked={picked.has(p.id)} onChange={e => pick(p.id, e.target.checked)} /></span>
               <span>{day(p.created_at)}</span>
-              <span><span className={`py-st ${p.status}`}>{ST[p.status] || p.status}</span></span>
+              <span><span className={`py-st ${p.status}`}>{ST[p.status] || p.status}</span>{p.needs_review && <span className="py-st failed" data-pay-review={p.id} title={(p.review_reasons || []).join("; ")} style={{ marginLeft: 6 }}>Review</span>}</span>
               <span>{typeOf(p)}</span>
               <span className="py-ell" title={`${p.payer_name} → ${p.payee_name}${p.case_title ? `, ${p.case_title}` : ""}`}>{p.payer_name} → {p.payee_name}{p.case_title ? `, ${p.case_title}` : ""}</span>
               <span>{pk(p.amount)} PKR</span>
@@ -297,6 +340,8 @@ export const Payments = ({ go }) => {
       {open && (() => {
         const done = open.status === "paid" || open.status === "refunded", plan = isPlan(open);
         return (
+          <>
+          <div className="ak-scrim" onClick={() => setOpen(null)} aria-hidden />
           <aside className="py-dr" data-pay-drawer role="dialog" aria-label="Payment">
             <div className="py-dr-h"><div><h3>{typeOf(open)}</h3>
               <p>Asked {day(open.created_at)}{open.paid_at ? ` · paid ${day(open.paid_at)}` : open.status === "waiting" && open.expires_at ? ` · expires ${day(open.expires_at)}` : ""}</p></div>
@@ -313,14 +358,25 @@ export const Payments = ({ go }) => {
                 <div className="py-kv"><span>Platform fee</span><b>{open.platform_fee == null ? "Not saved" : `PKR ${pk(open.platform_fee)}`}</b></div>
                 <div className="py-kv t"><span>{plan ? "Platform keeps" : "Lawyer gets"}</span><b>{plan ? `PKR ${pk(open.amount)}` : open.net_to_payee == null ? "Not saved" : `PKR ${pk(open.net_to_payee)}`}</b></div>
               </div>
-              <div className="py-note">{open.platform_fee == null ? "Older record: saved before the 5% fee was kept on each payment." : "Admins can only look. Refunds happen at the payment provider."}</div>
+              {open.needs_review && (
+                <div className="py-box" data-pay-review-box style={{ borderColor: "color-mix(in srgb,var(--ak-red) 40%,transparent)" }}>
+                  <b style={{ color: "var(--ak-red)" }}>Needs review</b>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 13 }}>{(open.review_reasons || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
+                </div>
+              )}
+              {actErr && <div role="alert" className="ak-err" style={{ margin: 0 }}>{actErr}</div>}
+              <div className="py-note">{open.platform_fee == null ? "Older record: saved before the platform fee was kept on each payment." : "Admins move no money. A refund is made in the payment provider's dashboard, then recorded here."}</div>
             </div>
             <div className="py-dr-f">
               <button type="button" className="py-btn mint" disabled={open.status !== "paid"} onClick={() => receipt(open)}>Receipt</button>
               <button type="button" className="py-btn" disabled={plan || !open.case_id} onClick={() => openCase(open)}>Open case</button>
+              {open.needs_review && <button type="button" className="py-btn" data-pay-review-done disabled={acting} onClick={() => act(open, "review")}>Mark reviewed</button>}
+              {open.status === "paid" && open.needs_review && <button type="button" className="py-btn" data-pay-duplicate-refund disabled={acting} onClick={() => act(open, "duplicate")}>Record duplicate refund</button>}
+              {open.status === "paid" && <button type="button" className="py-btn" data-pay-refund disabled={acting} onClick={() => act(open, "refund")}>{plan ? "Record refund (ends plan time)" : "Record refund"}</button>}
               <span style={{ flex: 1 }} /><button type="button" className="py-btn" onClick={() => setOpen(null)}>Close</button>
             </div>
           </aside>
+          </>
         );
       })()}
       <Toast toast={toast} />

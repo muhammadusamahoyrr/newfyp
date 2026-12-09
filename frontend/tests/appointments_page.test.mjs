@@ -53,6 +53,9 @@ async function mountPage({ standalone = "appointments" } = {}) {
 }
 
 test.beforeEach(() => {
+    // Back drops ?appointment= from the address (2026-12-09), so each test
+    // starts on the linked appointment again.
+    dom.window.history.replaceState(null, "", "/appointments?appointment=a-up");
     api.__reset();
     api.__respond("bootstrapAuth", true);
     api.__respond("getMe", { data: { _id: "c1", role: "client" } });
@@ -116,6 +119,8 @@ test("a video appointment's page: the lawyer, how to join, the checklist, and th
     assert.ok([...page.querySelectorAll("button")].some(b => b.textContent.includes("Cancel appointment")));
     await click(page.querySelector("[data-back-to-hub]"));
     assert.ok(ui.container.querySelector("[data-appointments-hub]"));
+    assert.equal(new URL(dom.window.location.href).searchParams.get("appointment"), null,
+        "Back clears the link, so the same link or notice opens it again");
     await ui.unmount();
 });
 

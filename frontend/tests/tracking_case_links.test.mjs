@@ -530,7 +530,10 @@ test("a reply is sent to the case conversation and the feed re-reads", async () 
     const reads = api.__calls("listMessages").length;
     await click(ui.container.querySelector("[data-case-send]"));
     await act(async () => { await new Promise(r => realSetTimeout(r, 30)); });
-    assert.deepEqual(api.__calls("sendMessage")[0].args, ["C1", "Thanks"]);
+    // 2026-12-09: a third argument, the message's own key (a retry reuses it).
+    const sent = api.__calls("sendMessage")[0].args;
+    assert.deepEqual(sent.slice(0, 2), ["C1", "Thanks"]);
+    assert.match(sent[2], /^cm-/);
     assert.ok(api.__calls("listMessages").length > reads, "the feed did not re-read after sending");
     await ui.unmount();
 });
@@ -613,7 +616,7 @@ test("a link naming only a tab opens My matters, never an unrelated case", async
 test("My matters counts appointment times that require the client", async () => {
     api.__respond("listAppointments", { data: { items: [
         { id: "A-WAIT", case_id: "C1", status: "pending", lawyer_name: "Adv Noor",
-            time_suggestion: { options: ["2026-12-01T10:00:00Z"] } },
+            time_suggestion: { options: ["2099-12-01T10:00:00Z"] } },
     ], page: 1, pages: 1, total: 1 } });
     const ui = await mountTracking({});
     assert.match(ui.container.querySelector("[data-matters-summary]").textContent, /2 things are waiting on you/);
@@ -625,7 +628,7 @@ test("My matters counts appointment times that require the client", async () => 
 test("a case-less appointment action is shown under Other actions and opens exactly", async () => {
     api.__respond("listAppointments", { data: { items: [
         { id: "A-FREE", case_id: null, status: "pending", lawyer_name: "Adv Noor",
-            time_suggestion: { options: ["2026-12-01T10:00:00Z"] } },
+            time_suggestion: { options: ["2099-12-01T10:00:00Z"] } },
     ], page: 1, pages: 1, total: 1 } });
     const ui = await mountTracking({});
     assert.ok(ui.container.querySelector("[data-other-actions]"));
@@ -976,7 +979,7 @@ test("My matters: a draft shows as 'Not submitted yet' with Continue intake (as 
     assert.ok(draft, "the draft is missing");
     assert.match(draft.textContent, /Share in father's house/);
     assert.match(draft.textContent, /Not submitted yet/);
-    assert.equal(draft.querySelector("[data-continue-intake]").getAttribute("href"), "/intake");
+    assert.equal(draft.querySelector("[data-continue-intake]").getAttribute("href"), "/intake?case=D1");   // THIS draft (2026-12-09)
     assert.match(ui.container.querySelector('[data-case-filter="drafts"]').textContent, /Drafts\s*1/);
     assert.match(ui.container.querySelector('[data-case-filter="closed"]').textContent, /Closed\s*0/);
     // The Drafts tab lists only drafts; In progress never lists one.
@@ -1733,7 +1736,7 @@ test("messages: date separators, bubbles by sender, and a quick reply fills the 
     assert.match(chat.textContent, /25 Nov 2026[\s\S]*JazakAllah[\s\S]*26 Nov 2026/);
     const sends = api.__calls("sendMessage").length;
     await click(chat.querySelector("[data-quick-reply]"));
-    assert.equal(chat.querySelector('input[placeholder^="Ask your lawyer"]').value, "Thank you");
+    assert.equal(chat.querySelector('textarea[placeholder^="Ask your lawyer"]').value, "Thank you");
     assert.equal(api.__calls("sendMessage").length, sends, "a quick reply sent without the client pressing Send");
     await ui.unmount();
 });

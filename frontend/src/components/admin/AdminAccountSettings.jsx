@@ -46,10 +46,13 @@ export function AccountSettings({ T }) {
       </div>
       <div className="ak-card" style={{ padding: 22 }}>
         <b style={{ fontSize: 16, display: 'block', marginBottom: 14 }}>Change password</b>
-        <Input T={T} label="Current password" type="password" value={pwd.current} onChange={set('current')} />
-        <Input T={T} label="New password" type="password" value={pwd.next} onChange={set('next')}
+        {/* For password managers: whose password this is, so the browser does not
+            put the email into a search box elsewhere (2026-12-09). */}
+        <input type="text" name="username" autoComplete="username" value={user?.email || ''} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
+        <Input T={T} label="Current password" type="password" autoComplete="current-password" value={pwd.current} onChange={set('current')} />
+        <Input T={T} label="New password" type="password" autoComplete="new-password" value={pwd.next} onChange={set('next')}
           placeholder="8+ characters, a number and an uppercase letter" />
-        <Input T={T} label="Confirm new password" type="password" value={pwd.confirm} onChange={set('confirm')} />
+        <Input T={T} label="Confirm new password" type="password" autoComplete="new-password" value={pwd.confirm} onChange={set('confirm')} />
         {issue && <div role="alert" style={{ color: T.danger, fontSize: 12.5, margin: '0 0 12px' }}>{issue}</div>}
         <Btn T={T} onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Change password'}</Btn>
       </div>

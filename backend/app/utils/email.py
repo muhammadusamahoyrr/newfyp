@@ -169,10 +169,14 @@ async def send_agreement_invitation_email(
     # The signing page reads it once and immediately scrubs the address bar.
     link = f"{settings.frontend_url}/sign#token={token}"
     greeting = f"Hello {_esc(signer_name)}," if signer_name else "Hello,"
-    expiry_line = (
-        f"<p>This link stops working on "
-        f"{expires_at.strftime('%d %b %Y')}.</p>" if expires_at else ""
-    )
+    expiry_line = ""
+    if expires_at:
+        # Pakistan's date (2026-12-09), not UTC's.
+        from datetime import timezone as _tz
+        from app.core.pkt import PKT
+        at = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=_tz.utc)
+        expiry_line = (f"<p>This link stops working for signing on "
+                       f"{at.astimezone(PKT).strftime('%d %b %Y')}.</p>")
     html = f"""
     <h2>An agreement is waiting for your signature</h2>
     <p>{greeting}</p>
@@ -189,6 +193,24 @@ async def send_agreement_invitation_email(
     """
     return await _send(
         email, f"{sender_name} asked you to sign “{title}”", html)
+
+
+async def send_agreement_executed_email(email: str, *, title: str,
+                                        signer_name: str | None = None) -> bool:
+    """Tell an invited (no-account) signer the agreement is fully signed.
+
+    No link and no document here, as with the invitation: the copy stays behind
+    the signing link they already hold, which keeps working for reading and
+    downloading once they have signed."""
+    greeting = f"Hello {_esc(signer_name)}," if signer_name else "Hello,"
+    html = f"""
+    <h2>Your agreement is fully signed</h2>
+    <p>{greeting}</p>
+    <p>Everyone has now signed &ldquo;{_esc(title)}&rdquo; on Attorney.AI.</p>
+    <p>Open the signing link from your earlier email to read it and download
+       the signed copy. It keeps working for that after the signing window.</p>
+    """
+    return await _send(email, f"“{title}” is fully signed", html)
 
 
 async def send_kyc_result_email(

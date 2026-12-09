@@ -74,6 +74,15 @@ async def revoke(owner_id: str, link_id: str) -> None:
         raise NotFoundError("Link")
 
 
+async def revoke_all_for_document(owner_id: str, doc_id: str) -> int:
+    """Turn off every live link to a document (2026-12-09): deleting it to the
+    trash used to leave them waiting, and a restore brought them back to life
+    without the owner being told."""
+    res = await _col().update_many({"doc_id": doc_id, "owner_id": owner_id, "revoked_at": None},
+                                   {"$set": {"revoked_at": _now(), "revoked_reason": "document_deleted"}})
+    return res.modified_count
+
+
 async def open_link(token: str) -> tuple[bytes, dict]:
     """The PDF a link points to, or NotFoundError for any link that does not work."""
     if not token or len(token) > 100:

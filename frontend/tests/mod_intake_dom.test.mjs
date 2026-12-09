@@ -1250,18 +1250,141 @@ test("the server's resumable draft is offered the same way", async () => {
     await unmount();
 });
 
-test("voice input asks which language will be spoken, Urdu by default", async () => {
+test("voice input: Urdu, English or both by default, and words written in Roman Urdu by default", async () => {
     reset();
     seedToken();
     api.__respond("intakeGet", { data: onStep2() });
     const { container, unmount } = await mountIntake();
     await click(findButton(container, "Voice Input"));
+    const auto = container.querySelector('[data-speak-lang="auto"]');
     const ur = container.querySelector('[data-speak-lang="ur"]');
     const en = container.querySelector('[data-speak-lang="en"]');
-    assert.ok(ur && en, "no language choice before recording");
-    assert.equal(ur.getAttribute("aria-checked"), "true");
+    assert.ok(auto && ur && en, "no language choice before recording");
+    assert.equal(auto.getAttribute("aria-checked"), "true", "a mixed speaker had to pick one language");
     await click(en);
     assert.equal(en.getAttribute("aria-checked"), "true");
+    assert.equal(container.querySelector('[data-answer-script="roman"]').getAttribute("aria-checked"), "true");
+    assert.equal(findButton(container, "Convert to Text"), undefined, "the extra Convert step is still there");
+    await unmount();
+});
+
+/* A microphone and recorder the test drives: stop() hands over one chunk and
+   fires onstop, as a browser does. */
+function fakeMic() {
+    class FakeRecorder {
+        constructor(stream, opts) { this.stream = stream; this.mimeType = (opts && opts.mimeType) || "audio/webm"; this.state = "inactive"; }
+        static isTypeSupported() { return true; }
+        start() { this.state = "recording"; }
+        stop() { this.state = "inactive"; this.ondataavailable?.({ data: new dom.window.Blob(["x"], { type: "audio/webm" }) }); this.onstop?.(); }
+    }
+    dom.window.MediaRecorder = FakeRecorder;
+    globalThis.MediaRecorder = FakeRecorder;
+    Object.defineProperty(dom.window.navigator, "mediaDevices", { configurable: true,
+        value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } });
+}
+
+test("speaking the story: text arrives on stop, in Roman Urdu, and is ADDED to what was typed", async () => {
+    reset();
+    seedToken();
+    fakeMic();
+    const data = onStep2();
+    data.steps[3] = { incident_description: "My landlord kept my deposit." };
+    api.__respond("intakeGet", { data });
+    api.__respond("transcribeAudio", { data: { transcript: "میں نے اکتوبر میں گھر خالی کیا", language: "ur", language_name: "Urdu", language_probability: null } });
+    api.__respond("romanizeText", { data: { text: "Maine October mein ghar khali kiya", changed: true } });
+    const { container, unmount } = await mountIntake();
+    await click(findButton(container, "Voice Input"));
+    await click(container.querySelector(".in-mic"));          // start
+    await click(container.querySelector(".in-mic"));          // stop -> text, no Convert click
+    await tick(80);
+    assert.equal(api.__calls("transcribeAudio").length, 1, "stopping did not turn the recording into text");
+    const box = container.querySelector('textarea[aria-label="Transcript"]');
+    assert.equal(box.value, "Maine October mein ghar khali kiya");
+    assert.equal(box.getAttribute("dir"), "auto");
+    assert.ok(container.querySelector("[data-check-hint]"), "no reminder to check names, dates and amounts");
+    // The verbatim Urdu is one click away while the text is untouched.
+    await click(container.querySelector('[data-answer-script="urdu"]'));
+    assert.equal(container.querySelector('textarea[aria-label="Transcript"]').value, "میں نے اکتوبر میں گھر خالی کیا");
+    await click(container.querySelector('[data-answer-script="roman"]'));
+    await tick();
+    await click(findButton(container, "Use this text"));
+    const story = container.querySelector("#in-story-text").value;
+    assert.match(story, /^My landlord kept my deposit\./, "the typed story was replaced");
+    assert.match(story, /Maine October mein ghar khali kiya$/);
+    await unmount();
+});
+
+test("Roman Urdu arrives after the Urdu is shown, and never overwrites an edit made meanwhile", async () => {
+    reset();
+    seedToken();
+    fakeMic();
+    api.__respond("intakeGet", { data: onStep2() });
+    api.__respond("transcribeAudio", { data: { transcript: "میں نے گھر خالی کیا", language: "ur", language_name: "Urdu" } });
+    let release;
+    api.__respond("romanizeText", () => new Promise(r => { release = () => r({ data: { text: "Maine ghar khali kiya", changed: true } }); }));
+    const { container, unmount } = await mountIntake();
+    await click(findButton(container, "Voice Input"));
+    await click(container.querySelector(".in-mic"));
+    await click(container.querySelector(".in-mic"));
+    await tick(60);
+    const box = () => container.querySelector('textarea[aria-label="Transcript"]');
+    // The words as heard, at once, with a note that Roman Urdu is coming.
+    assert.equal(box().value, "میں نے گھر خالی کیا");
+    assert.equal(container.querySelector('[data-roman-status]')?.dataset.romanStatus, "working");
+    // The client corrects a word while the conversion is still running.
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(box(), "میں نے مکان خالی کیا");
+        box().dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await act(async () => { release(); await new Promise(r => setTimeout(r, 30)); });
+    assert.equal(box().value, "میں نے مکان خالی کیا", "the late Roman Urdu overwrote the edit");
+    assert.equal(container.querySelector('[data-roman-status]'), null);
+    await unmount();
+});
+
+test("when Roman Urdu fails the Urdu stays, with Try again and Keep Urdu script", async () => {
+    reset();
+    seedToken();
+    fakeMic();
+    api.__respond("intakeGet", { data: onStep2() });
+    api.__respond("transcribeAudio", { data: { transcript: "میں نے گھر خالی کیا", language: "ur", language_name: "Urdu" } });
+    api.__respond("romanizeText", { data: null, error: { message: "down" }, status: 503 });
+    const { container, unmount } = await mountIntake();
+    await click(findButton(container, "Voice Input"));
+    await click(container.querySelector(".in-mic"));
+    await click(container.querySelector(".in-mic"));
+    await tick(60);
+    assert.equal(container.querySelector('textarea[aria-label="Transcript"]').value, "میں نے گھر خالی کیا");
+    assert.equal(container.querySelector('[data-roman-status]').dataset.romanStatus, "failed");
+    api.__respond("romanizeText", { data: { text: "Maine ghar khali kiya", changed: true } });
+    await click(container.querySelector("[data-roman-retry]"));
+    await tick(40);
+    assert.equal(container.querySelector('textarea[aria-label="Transcript"]').value, "Maine ghar khali kiya");
+    await unmount();
+});
+
+test("a question can be heard aloud and answered by voice, in the same answer box", async () => {
+    reset();
+    seedToken();
+    fakeMic();
+    const spoken = [];
+    dom.window.speechSynthesis = { getVoices: () => [{ lang: "en-GB", name: "English" }], speak: u => spoken.push(u.text), cancel() {} };
+    dom.window.SpeechSynthesisUtterance = function (text) { this.text = text; };
+    api.__respond("intakeGet", { data: onStep2() });
+    api.__respond("intakeClarify", { data: { question: "When did you leave the house?", done: false, round: 1 } });
+    api.__respond("transcribeAudio", { data: { transcript: "October 2026 mein", language: "ur", language_name: "Urdu" } });
+    const { container, unmount } = await mountIntake();
+    await click(container.querySelector("[data-step2-continue]"));
+    await tick(80);
+    await click(container.querySelector('[data-listen="1"]'));
+    assert.deepEqual(spoken, ["When did you leave the house?"]);
+    const field = container.querySelector("#in-a1");
+    assert.ok(field && field.closest(".in-afield"), "the answer box is missing");
+    assert.equal(field.getAttribute("dir"), "auto");
+    const mic = field.closest(".in-afield").querySelector("[data-voice-button]");
+    assert.ok(mic, "no microphone in the answer box");
+    assert.equal(mic.getAttribute("aria-label"), "Speak your answer");
+    delete dom.window.speechSynthesis;
     await unmount();
 });
 

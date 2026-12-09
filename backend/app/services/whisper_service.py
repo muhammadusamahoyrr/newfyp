@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import io
 import logging
 import os
@@ -42,6 +43,13 @@ class GroqUnavailable(Exception):
     """Groq could not transcribe this audio; the caller falls back to local."""
 
 
+class UnreadableAudio(Exception):
+    """The recording itself cannot be read (Groq says it is not valid media).
+    The local model could not read it either, so there is no fallback: the
+    caller is told to record again (2026-12-08; it used to be a 500 after a
+    slow local-model load)."""
+
+
 def _groq_keys() -> list[str]:
     from app.core.config import settings
     return [k for k in (settings.groq_api_key, settings.groq_api_key_2) if k]
@@ -69,6 +77,8 @@ async def _groq_call(audio_bytes: bytes, filename: str, fields: dict) -> dict:
                 raise GroqUnavailable(exc.__class__.__name__) from exc
             if res.status_code == 200:
                 return res.json()
+            if res.status_code == 400 and re.search(r"media|audio|file|decode", res.text or "", re.I):
+                raise UnreadableAudio(res.text[:200])
             last = f"http {res.status_code}"
             if res.status_code != 429:
                 break
@@ -242,6 +252,8 @@ class WhisperService:
         if settings.voice_provider == "groq" and _groq_keys():
             try:
                 return await transcribe_with_groq(audio_bytes, filename, language)
+            except UnreadableAudio:
+                raise
             except GroqUnavailable as exc:
                 logger.warning("voice: Groq transcription unavailable (%s) — using the local model", exc)
             except Exception as exc:  # noqa: BLE001 -- any provider surprise falls back

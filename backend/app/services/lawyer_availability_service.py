@@ -72,7 +72,7 @@ def _public_view(schedule: dict | None) -> dict:
     configured = policy.is_configured(schedule)
     return {
         "configured": configured,
-        "enforced": enforcement_enabled(),
+        "enforced": configured or enforcement_enabled(),
         "timezone": policy.SCHEDULE_TZ_NAME,
         "working_hours": (schedule or {}).get("working_hours", []) if configured else [],
         # DATES ONLY. Whether a lawyer is away is needed to book; why they are
@@ -85,18 +85,15 @@ def _public_view(schedule: dict | None) -> dict:
 def _configuration_message(configured: bool) -> str:
     """What to tell a reader, in words that do not overclaim.
 
-    When enforcement is off, even a configured schedule is advisory: booking
-    will still accept times outside it, so calling those times "available"
-    would be describing a guarantee that is not switched on.
+    A published schedule is always enforced at booking (2026-12-08). A lawyer
+    without one can be sent a request for a time between 09:00 and 21:00
+    Pakistan time, which they confirm or decline -- never shown as availability.
     """
     if not configured:
         return ("This lawyer has not set their working hours yet, so we cannot "
                 "show when they are available. You can still send a request "
-                "for a time that suits you, and they will confirm or decline.")
-    if not enforcement_enabled():
-        return ("These are the times this lawyer has listed. They are not yet "
-                "enforced at booking, so a request outside them is still "
-                "possible — and still subject to the lawyer confirming.")
+                "for a time between 9:00 AM and 9:00 PM (Pakistan time), and "
+                "they will confirm or decline.")
     return "These are the times this lawyer is available."
 
 
@@ -124,7 +121,7 @@ async def read_own(actor_id: str, actor_role: str, lawyer_id: str) -> dict:
     return {
         "lawyer_id": lawyer_id,
         "configured": policy.is_configured(schedule),
-        "enforced": enforcement_enabled(),
+        "enforced": policy.is_configured(schedule) or enforcement_enabled(),
         "timezone": policy.SCHEDULE_TZ_NAME,
         "working_hours": (schedule or {}).get("working_hours", []),
         "exceptions": (schedule or {}).get("exceptions", []),
@@ -256,6 +253,16 @@ def _half_hours(start: datetime, minutes: int) -> set[datetime]:
     return out
 
 
+def _any_hhmm(value) -> "time | None":
+    """A real "HH:MM" on any minute, else None (a legacy value like "10am")."""
+    import re
+    from datetime import time as _time
+    if isinstance(value, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        hh, mm = value.split(":")
+        return _time(int(hh), int(mm))
+    return None
+
+
 async def _hearing_slots(lawyer_id: str, window_start: datetime, window_end: datetime,
                          schedule: dict | None = None) -> set[datetime]:
     from app.db.collections import get_cases_col
@@ -276,9 +283,13 @@ async def _hearing_slots(lawyer_id: str, window_start: datetime, window_end: dat
             day = (_as_utc(when) + timedelta(hours=5)).date()
             moment = None
             if h.get("time"):
-                try:
-                    moment = policy.parse_hhmm(h.get("time"), "start")
-                except Exception:  # noqa: BLE001
+                # Any real HH:MM (2026-12-08). The hearing form and its
+                # schema take 14:15; the strict slot parser refused it, so the
+                # hearing fell through to the legacy hold below -- the wrong
+                # hours, or none at all for a lawyer without published hours.
+                # `_half_hours` floors to the grid: 14:15 holds 14:00 onwards.
+                moment = _any_hhmm(h.get("time"))
+                if moment is None:
                     # A legacy value the schema now refuses ("10am"). It used
                     # to block the whole day. Hold the START of the lawyer's own
                     # working day instead (courts sit in the morning) — their
@@ -357,23 +368,35 @@ async def bookable_slots(
     configured = policy.is_configured(schedule)
     now = now or datetime.now(timezone.utc)
 
-    taken = await _taken_slots(lawyer_id, days) if configured else set()
+    # Taken for an unconfigured lawyer too (2026-12-08): their client screen
+    # used to offer every time 09:00-20:00 even when the lawyer had a
+    # confirmed appointment, a hearing or a diary entry then -- refused only
+    # after the client sent it.
+    taken = await _taken_slots(lawyer_id, days)
 
     out_days = []
     for day in days:
         slots = (policy.bookable_slots(schedule, day, duration_minutes, taken, now)
                  if configured else [])
-        out_days.append({
+        entry = {
             "date": day.isoformat(),
             "weekday": day.weekday(),
             "slots": [{"start": s.isoformat().replace("+00:00", "Z"),
                        "local_time": policy.local_label(s)} for s in slots],
-        })
+        }
+        if not configured and DEFAULT_WINDOW_ENFORCED:
+            # The starts a REQUEST can be sent for: the ordinary day
+            # (policy.DEFAULT_SCHEDULE, the window `assert_bookable` applies),
+            # minus what the lawyer already has, for this duration.
+            entry["request_times"] = [
+                policy.local_label(s) for s in policy.bookable_slots(
+                    policy.DEFAULT_SCHEDULE, day, duration_minutes, taken, now)]
+        out_days.append(entry)
 
     return {
         "lawyer_id": lawyer_id,
         "configured": configured,
-        "enforced": enforcement_enabled(),
+        "enforced": configured or enforcement_enabled(),
         "timezone": policy.SCHEDULE_TZ_NAME,
         "duration_minutes": duration_minutes,
         "days": out_days,
@@ -383,36 +406,38 @@ async def bookable_slots(
 
 # ── Booking acceptance ────────────────────────────────────────────────────────
 
+# The 09:00-21:00 window for lawyers without a schedule. On in the app. The
+# test suite turns it off by default (tests/conftest.py): hundreds of tests
+# book "48 hours from now", which falls outside the window whenever the suite
+# runs at night, so they would pass or fail by the clock. The tests about the
+# window turn it back on.
+DEFAULT_WINDOW_ENFORCED = True
+
 async def assert_bookable(
     lawyer_id: str, scheduled_at: datetime, duration_minutes: int,
 ) -> None:
-    """Refuse a booking outside this lawyer's schedule — ONLY when enforcing.
+    """Refuse a booking at a time the lawyer cannot be met (2026-12-08: flexible).
 
-    While the flag is off this returns immediately and the booking contract is
-    exactly what it was. That is not a placeholder: every lawyer on the system
-    today signed up without a schedule, and enforcing against an absent one
-    would make all of them unbookable the moment this deployed. The switch
-    exists so that becomes a decision somebody takes, per environment, after
-    lawyers have had the chance to fill their hours in.
+    * A lawyer who published working hours is booked only inside them.
+    * A lawyer who has not is still bookable -- refusing everyone without a
+      schedule would empty the directory -- but only in the ordinary day,
+      09:00-21:00 Pakistan time (policy.DEFAULT_SCHEDULE), never at 3 a.m.
+    * Either way, not while they are in court or have a diary entry.
 
-    When the flag is on, an unconfigured lawyer cannot be booked at all. That
-    is the honest consequence of enforcing: with no schedule there is no time
-    the system can say they agreed to.
+    `appointment_working_hours_enforced` (the old all-or-nothing switch) no
+    longer gates this; it only tells the booking screen whether an
+    unconfigured lawyer may be sent a request, which it may.
     """
-    if not enforcement_enabled():
-        return
-
     schedule = await get_schedule(lawyer_id)
-    if not policy.is_configured(schedule):
+    if policy.is_configured(schedule):
+        if not policy.covers(schedule, scheduled_at, duration_minutes):
+            raise AppValidationError(
+                "That time is outside this lawyer's working hours. Choose one of "
+                "the times they have listed as available.")
+    elif DEFAULT_WINDOW_ENFORCED and not policy.covers(policy.DEFAULT_SCHEDULE, scheduled_at, duration_minutes):
         raise AppValidationError(
-            "This lawyer has not set their working hours yet, so appointments "
-            "cannot be booked with them at the moment. Please contact them "
-            "directly or try another lawyer.")
-
-    if not policy.covers(schedule, scheduled_at, duration_minutes):
-        raise AppValidationError(
-            "That time is outside this lawyer's working hours. Choose one of "
-            "the times they have listed as available.")
+            "Appointments can be booked between 9:00 AM and 9:00 PM (Pakistan "
+            "time). Choose a time in that window.")
 
     # Inside working hours is not enough: the lawyer may be in court or have
     # a meeting in their diary then. (Other appointments are refused by the
@@ -425,3 +450,43 @@ async def assert_bookable(
         raise AppValidationError(
             "The lawyer is not available at that time. Choose one of the "
             "times they have listed as available.")
+
+
+async def court_or_diary_clash(
+    lawyer_id: str, scheduled_at: datetime, duration_minutes: int,
+) -> bool:
+    """True when the time overlaps a court hearing or a diary entry, by the
+    same reckoning booking uses (hearings held 180 min / untimed = whole day).
+    Used when a lawyer ACCEPTS a request (2026-12-09)."""
+    wanted = occupied_slots(_as_utc(scheduled_at), duration_minutes)
+    lo = _as_utc(scheduled_at) - timedelta(days=1)
+    hi = _as_utc(scheduled_at) + timedelta(days=1)
+    busy = await _hearing_slots(lawyer_id, lo, hi) | await _diary_slots(lawyer_id, lo, hi)
+    return bool(busy & set(wanted))
+
+
+async def assert_offerable(
+    lawyer_id: str, scheduled_at: datetime, duration_minutes: int,
+    *, label: str | None = None,
+) -> None:
+    """A time someone OFFERS for an existing appointment (2026-12-08).
+
+    A lawyer's "suggest other times" and either side's "propose a new time"
+    used to check only alignment and the future, so a time booking would
+    refuse (03:00, during a hearing, 2099) was offered -- and then either
+    refused when the other side picked it, or saved past every booking rule.
+    The offer now meets the booking rule up front: the 180-day horizon and
+    `assert_bookable`. `label` names the option in the error ("Option 2").
+    """
+    from app.schemas.appointment import BOOKING_HORIZON_DAYS
+
+    prefix = f"{label}: " if label else ""
+    if _as_utc(scheduled_at) > datetime.now(timezone.utc) + timedelta(days=BOOKING_HORIZON_DAYS):
+        raise AppValidationError(
+            f"{prefix}Appointments can be booked up to {BOOKING_HORIZON_DAYS} days ahead.")
+    try:
+        await assert_bookable(lawyer_id, scheduled_at, duration_minutes)
+    except AppValidationError as exc:
+        if not prefix:
+            raise
+        raise AppValidationError(prefix + str(exc.detail)) from exc

@@ -71,6 +71,10 @@ class AgreementCreate(BaseModel):
     # only by the legacy `create_pending_engagement_letter`; no external
     # caller may supply one (D2 rule 10).
     case_id: str | None = None
+    # 2026-12-08: this agreement REVISES a declined one (after "Request
+    # changes") or AMENDS an executed one. The service checks the source and
+    # who may derive from it; the source itself is never edited.
+    derived_from: "DerivedFrom | None" = None
 
 
 class AgreementCreateAndSend(AgreementCreate):
@@ -102,9 +106,37 @@ class SignatureSubmit(BaseModel):
     consent: bool
 
 
+class ChangeItem(BaseModel):
+    """One requested change: which clause (optional) and what should change."""
+    model_config = ConfigDict(extra="forbid")
+
+    clause: str | None = Field(default=None, max_length=120)
+    request: str = Field(..., min_length=3, max_length=600)
+
+
+class DerivedFrom(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agreement_id: str = Field(..., min_length=1, max_length=64)
+    kind: Literal["revise", "amend"]
+
+
 class AgreementDecline(BaseModel):
-    """A party refusing to sign. The reason is optional but bounded."""
+    """A party refusing to sign. The reason is optional but bounded.
+
+    `changes` (2026-12-08) turns a decline into "Request changes": the
+    agreement still ends -- signed text is never edited -- but the author is
+    told exactly what to change and can send a revised agreement."""
     reason: str | None = Field(default=None, max_length=2000)
+    changes: list[ChangeItem] | None = Field(default=None, max_length=10)
+
+
+class AmendmentRequest(BaseModel):
+    """A party asking the author to amend an EXECUTED agreement."""
+    model_config = ConfigDict(extra="forbid")
+
+    changes: list[ChangeItem] = Field(..., min_length=1, max_length=10)
+    note: str | None = Field(default=None, max_length=1000)
 
 
 # ── Response models ───────────────────────────────────────────────────────────
@@ -155,6 +187,27 @@ class DeclineOut(BaseModel):
     by_name: str | None = None
     at: datetime | None = None
     reason: str | None = None
+    # "declined" or "changes_requested" (2026-12-08).
+    kind: str | None = None
+    changes: list[ChangeItem] = Field(default_factory=list)
+
+
+class AmendmentRequestOut(BaseModel):
+    id: str
+    by_user_id: str | None = None
+    by_name: str | None = None
+    at: datetime | None = None
+    changes: list[ChangeItem] = Field(default_factory=list)
+    note: str | None = None
+    status: str = "open"          # "open" until an amendment is sent for it
+    answered_by: str | None = None
+
+
+class LinkOut(BaseModel):
+    agreement_id: str
+    kind: str
+    title: str | None = None
+    at: datetime | None = None
 
 
 class AgreementOut(BaseModel):
@@ -194,7 +247,25 @@ class AgreementOut(BaseModel):
     total_parties: int | None = None
     partially_signed: bool | None = None
     expires_at: datetime | None = None
+    expired: bool | None = None
+    author_is_lawyer: bool | None = None
     declined: DeclineOut | None = None
+    # 2026-12-08: what this agreement came from, and what came from it.
+    derived_from: LinkOut | None = None
+    followups: list[LinkOut] = Field(default_factory=list)
+    amendment_requests: list[AmendmentRequestOut] = Field(default_factory=list)
+
+
+class AgreementPrefill(BaseModel):
+    """What the builder needs to start a revision or an amendment."""
+    mode: Literal["revise", "amend"]
+    source_id: str
+    title: str
+    body_html: str
+    body_format: str
+    case_id: str | None = None
+    parties: list[dict] = Field(default_factory=list)
+    changes: list[ChangeItem] = Field(default_factory=list)
 
 
 class InvitationDelivery(BaseModel):
@@ -272,6 +343,8 @@ class AgreementCreated(AgreementOut):
     #: Replaces the short-lived `notified_in_app`, which reported the same
     #: conversion but could not say whether the email went out.
     account_notifications: list[AccountNotification] | None = None
+    # True when this answer replays an earlier send (2026-12-09).
+    replayed: bool | None = None
 
 
 # ── Gate 3F: the list is not the document ────────────────────────────────────
@@ -304,6 +377,10 @@ class AgreementListItem(BaseModel):
     parties: list[PartyOut] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    # 2026-12-09: so a list can say "Expired" instead of "Review & sign".
+    expires_at: datetime | None = None
+    expired: bool | None = None
+    author_is_lawyer: bool | None = None
     declined: DeclineOut | None = None
 
 
@@ -391,3 +468,7 @@ class BodyPreview(BaseModel):
 class BodyPreviewOut(BaseModel):
     body_html: str
     has_text: bool
+
+
+AgreementCreate.model_rebuild()
+AgreementCreateAndSend.model_rebuild()

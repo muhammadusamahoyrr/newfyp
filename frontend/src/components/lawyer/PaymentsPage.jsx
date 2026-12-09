@@ -1,11 +1,13 @@
 'use client';
 // Payments — lawyer raises peshi/professional fee requests on their cases and
 // tracks what's been collected. The client pays securely (Safepay; mock in dev).
-import { useEffect, useState } from "react";
+import { listAllCases } from "@/lib/allCases.js";
+import { formatPkt } from "@/lib/bookingTime.js";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "./theme.js";
 import { useToast } from "@/components/lawyer/Toast.jsx";
 import {
-    listPayments, paymentSummary, createFeeRequest, downloadReceipt, listCases,
+    listPayments, paymentSummary, createFeeRequest, downloadReceipt, listCases, cancelFeeRequest,
     listEngagements,
 } from "@/lib/api.js";
 
@@ -25,6 +27,8 @@ const STATUS_STYLE = {
     expired: { bg: "#6b728022", fg: "#9ca3af", label: "Expired" },
     failed:  { bg: "#ef444422", fg: "#ef4444", label: "Failed" },
     cancelled:{ bg: "#6b728022", fg: "#9ca3af", label: "Cancelled" },
+    // (2026-12-09) it showed as "Sent".
+    refunded: { bg: "#6b728022", fg: "#9ca3af", label: "Refunded" },
 };
 
 function StatusChip({ status }) {
@@ -44,6 +48,11 @@ function Tile({ t, label, value, accent }) {
 function RaiseFeeModal({ t, cases, engagements, engagementsError, onClose, onDone }) {
     const toast = useToast();
     const [caseId, setCaseId] = useState(cases[0]?._id || "");
+    // Cases arrive after the modal can open (2026-12-09): the select showed
+    // the first case while the state was still "" ("Pick a case").
+    useEffect(() => { if (!caseId && cases[0]?._id) setCaseId(cases[0]._id); }, [cases, caseId]);
+    // One id per open dialog: a retry after a lost reply is the same request.
+    const requestId = useRef(`fee-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     const [amount, setAmount] = useState("");
     const [purpose, setPurpose] = useState("peshi_fee");
     const [note, setNote] = useState("");
@@ -55,11 +64,12 @@ function RaiseFeeModal({ t, cases, engagements, engagementsError, onClose, onDon
         if (!amt || amt <= 0) return toast.show("Enter a valid amount", "error", 2500);
         // A failed engagements read is not "this case has no engagement".
         if (engagementsError) return toast.show("Could not load your engagements. Please try again.", "error", 3000);
+        if (engagements === null) return toast.show("Still loading your engagements — try again in a moment.", "info", 2500);
         const engagement = billableEngagementFor(engagements, caseId);
         if (!engagement) return toast.show("This case has no active engagement to bill under. New fees cannot be raised under a terminated engagement.", "error", 4000);
         setBusy(true);
         const { data, error } = await createFeeRequest({
-            case_id: caseId, amount: amt, purpose, note, engagement_id: engagement.id,
+            case_id: caseId, amount: amt, purpose, note, engagement_id: engagement.id, request_id: requestId.current,
         });
         setBusy(false);
         if (error) return toast.show("❌ " + (error.message || "Failed to raise fee"), "error", 3000);
@@ -93,10 +103,10 @@ function RaiseFeeModal({ t, cases, engagements, engagementsError, onClose, onDon
                 </div>
 
                 <label style={{ fontSize: 11, fontWeight: 700, color: t.textFaint }}>AMOUNT (PKR)</label>
-                <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" placeholder="e.g. 5000" style={{ ...field, marginTop: 4, marginBottom: 12 }} />
+                <input value={amount} onChange={e => setAmount(String(Math.min(Number(e.target.value.replace(/[^\d]/g, "").slice(0, 8)) || 0, 10000000) || ""))} inputMode="numeric" placeholder="e.g. 5000" style={{ ...field, marginTop: 4, marginBottom: 12 }} />
 
                 <label style={{ fontSize: 11, fontWeight: 700, color: t.textFaint }}>NOTE (optional)</label>
-                <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Hearing on 10 July" style={{ ...field, marginTop: 4, marginBottom: 18 }} />
+                <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Hearing on 10 July" maxLength={500} style={{ ...field, marginTop: 4, marginBottom: 18 }} />
 
                 <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                     <button onClick={onClose} style={{ padding: "0 18px", height: 40, borderRadius: 9, border: `1px solid ${t.border}`, background: "transparent", color: t.textMuted, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
@@ -113,7 +123,7 @@ function PaymentsPage() {
     const [summary, setSummary] = useState(null);
     const [payments, setPayments] = useState([]);
     const [cases, setCases] = useState([]);
-    const [engagements, setEngagements] = useState([]);
+    const [engagements, setEngagements] = useState(null);   // null = not read yet (2026-12-09)
     const [engagementsError, setEngagementsError] = useState(false);
     const [showModal, setShowModal] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -125,9 +135,24 @@ function PaymentsPage() {
         setLoading(false);
     };
 
+    // Withdraw an unpaid fee (2026-12-09); the client is told.
+    const cancelFee = async (p) => {
+        const reason = window.prompt(`Withdraw the fee of PKR ${Number(p.amount).toLocaleString()}? The client is told nothing is owed for it.\n\nOptional: why`);
+        if (reason === null) return;
+        const { error } = await cancelFeeRequest(p.id, reason.trim() || null);
+        if (error) { toast.show("❌ " + (error.message || "Could not cancel the fee"), "error", 3500); return; }
+        toast.show("Fee withdrawn — the client was told.", "success", 2500);
+        load();
+    };
+
     useEffect(() => {
         load();
-        listCases({ page_size: 50 }).then(({ data }) => { if (data?.items) setCases(data.items); });
+        // Every case (2026-12-09: only the first 50 were offered), and not
+        // walk-in cases: there is no client account to bill.
+        Promise.resolve().then(() => listAllCases(listCases)).then(res => {
+            const rows = Array.isArray(res?.data?.items) ? res.data.items : [];
+            setCases(rows.filter(c => !c.walk_in && c.client_id && !["closed", "dismissed"].includes(c.status)));
+        }).catch(() => {});
         listEngagements().then(({ data, error }) => {
             if (error || !Array.isArray(data)) setEngagementsError(true);
             else setEngagements(data);
@@ -166,12 +191,22 @@ function PaymentsPage() {
                             </div>
                             <div style={{ fontSize: 11.5, color: t.textMuted, marginTop: 2 }}>
                                 {(p.case_snapshot?.title) || "—"} · {p.payer_snapshot?.name || "Client"}
+                                {/* When (2026-12-09): rows had no date at all. */}
+                                {(p.paid_at || p.created_at) && ` · ${p.paid_at ? "paid" : "asked"} ${formatPkt(p.paid_at || p.created_at, { day: "numeric", month: "short", year: "numeric" })}`}
                                 {p.status === "paid" && <span style={{ color: "#10b981" }}> · net PKR {Number(p.net_to_payee).toLocaleString()}</span>}
                             </div>
                         </div>
                         <StatusChip status={p.status} />
+                        {["created", "failed", "expired"].includes(p.status) && (
+                            <button data-cancel-fee={p.id} onClick={() => cancelFee(p)}
+                                style={{ fontSize: 11, fontWeight: 700, color: "#E5534B", border: "1px solid #E5534B55", borderRadius: 8, padding: "5px 10px", background: "transparent", cursor: "pointer" }}>Cancel</button>
+                        )}
                         {p.status === "paid" && (
-                            <button onClick={() => downloadReceipt(p.id, `receipt-${p.id}.pdf`)} style={{ fontSize: 11, fontWeight: 700, color: t.primary, border: `1px solid ${t.primary}40`, borderRadius: 8, padding: "5px 10px", background: "transparent", cursor: "pointer", fontFamily: "inherit" }}>Receipt ↓</button>
+                            <button onClick={async () => {
+                                // Said, not swallowed (2026-12-09).
+                                const res = await downloadReceipt(p.id, `receipt-${p.id}.pdf`);
+                                if (res?.error) toast.show("❌ " + (typeof res.error === "string" ? res.error : (res.error.message || "Could not download the receipt")), "error", 3500);
+                            }} style={{ fontSize: 11, fontWeight: 700, color: t.primary, border: `1px solid ${t.primary}40`, borderRadius: 8, padding: "5px 10px", background: "transparent", cursor: "pointer", fontFamily: "inherit" }}>Receipt ↓</button>
                         )}
                     </div>
                 ))}
@@ -186,4 +221,4 @@ function PaymentsPage() {
     );
 }
 
-export { PaymentsPage };
+export { PaymentsPage, RaiseFeeModal, StatusChip, billableEngagementFor };

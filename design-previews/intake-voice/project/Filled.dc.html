@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intake step 3 — answer from voice</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;family=Noto+Nastaliq+Urdu:wght@600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5EE6B0}a:hover{color:#6FEBBB}
+textarea::placeholder{color:#93A4A8}
+</style>
+</helmet>
+<div style="width: 1200px; height: 880px; box-sizing: border-box; padding: 32px 48px; background: #403E42; font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #F1F5F6">
+  <div style="display: flex; align-items: flex-end; gap: 16px; margin: 4px 0 22px">
+    <div style="flex: 1; min-width: 0">
+      <h1 style="margin: 0; font: 600 34px/1.15 Literata, Georgia, serif; letter-spacing: -.2px">Legal Intake</h1>
+      <div style="margin-top: 6px; font: 400 14px Literata, Georgia, serif; color: #BFCACC">Tell us about your case — we turn it into a structured case you can send to a lawyer.</div>
+    </div>
+    <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #BFCACC"><span style="width: 7px; height: 7px; border-radius: 50%; background: #5EE6B0"></span>Saved after each step</span>
+    <button type="button" style="display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 14px; border-radius: 999px; border: 1px solid rgba(150,215,220,.22); background: #183840; color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5EE6B0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M9 13h6M9 17h4"></path></svg>
+      Case file <span style="min-width: 22px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.08); font-size: 11.5px; color: #BFCACC; text-align: center">4</span>
+    </button>
+  </div>
+
+  <nav aria-label="Intake steps" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 860px; margin: 0 auto 26px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #1E4F4A; color: #5EE6B0">1</span><span style="font-size: 13px; font-weight: 600">About you</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #1E4F4A; color: #5EE6B0">2</span><span style="font-size: 13px; font-weight: 600">Your story</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; box-shadow: 0 0 0 5px rgba(94,230,176,.2)">3</span><span style="font-size: 13px; font-weight: 700; color: #5EE6B0">A few questions</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">4</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">Review</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">5</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">Confirm</span></div>
+  </nav>
+
+  <section style="max-width: 860px; margin: 0 auto; box-sizing: border-box; padding: 26px 28px; border-radius: 22px; border: 1px solid rgba(150,215,220,.11); background: radial-gradient(60% 90% at 100% 0%, rgba(94,230,176,.08) 0%, transparent 60%), #183840">
+    <header style="display: flex; align-items: center; gap: 14px; margin-bottom: 22px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="#5EE6B0" aria-hidden="true" style="align-self: flex-start; margin-top: 2px"><path d="M12 1.5c.5 4.9 2.6 7.6 7.5 8.4-4.9.8-7 3.5-7.5 8.4-.5-4.9-2.6-7.6-7.5-8.4 4.9-.8 7-3.5 7.5-8.4zM19 15.5c.2 2 1 3 3 3.3-2 .3-2.8 1.3-3 3.2-.2-1.9-1-2.9-3-3.2 2-.3 2.8-1.3 3-3.3z"></path></svg>
+      <div style="flex: 1; min-width: 0">
+        <h2 style="margin: 0; font-size: 19px; font-weight: 700">A few questions to strengthen your case</h2>
+        <div style="margin-top: 3px; font-size: 13.5px; color: #BFCACC">One at a time. Answer what you know — "I don't know" is fine. Type it, or say it.</div>
+      </div>
+      <span style="display: flex; gap: 6px" role="img" aria-label="1 of up to 4 answered"><i style="width: 26px; height: 6px; border-radius: 6px; background: #5EE6B0"></i><i style="width: 26px; height: 6px; border-radius: 6px; background: linear-gradient(90deg,#5EE6B0 50%,rgba(150,215,220,.11) 50%)"></i><i style="width: 26px; height: 6px; border-radius: 6px; background: rgba(150,215,220,.11)"></i><i style="width: 26px; height: 6px; border-radius: 6px; background: rgba(150,215,220,.11)"></i></span>
+    </header>
+
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#5EE6B0" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M12 1.5c.5 4.9 2.6 7.6 7.5 8.4-4.9.8-7 3.5-7.5 8.4-.5-4.9-2.6-7.6-7.5-8.4 4.9-.8 7-3.5 7.5-8.4z"></path></svg>
+        <div style="font-size: 15.5px; line-height: 1.65"><span style="display: block; margin-bottom: 2px; font-size: 12.5px; font-weight: 600; color: #BFCACC">Question 1</span>Is there a written rent agreement between you and the landlord?</div>
+      </div>
+      <div style="align-self: flex-end; max-width: 70%; padding: 9px 15px; border-radius: 18px 18px 6px 18px; background: #1F4A45; font-size: 14.5px; line-height: 1.6">Haan, 11 mahine ka agreement hai, stamp paper par.</div>
+
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#5EE6B0" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M12 1.5c.5 4.9 2.6 7.6 7.5 8.4-4.9.8-7 3.5-7.5 8.4-.5-4.9-2.6-7.6-7.5-8.4 4.9-.8 7-3.5 7.5-8.4z"></path></svg>
+        <div style="flex: 1; font-size: 15.5px; line-height: 1.65">
+          <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 2px">
+            <span style="font-size: 12.5px; font-weight: 600; color: #BFCACC">Question 2</span>
+            <button type="button" aria-label="Listen to question 2" style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: #3CCFE0; color: #04212A; font: 700 12px 'Hanken Grotesk', sans-serif">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
+              Listen
+            </button>
+          </div>
+          When did you leave the house, and how much was the security deposit?
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-left: 32px">
+        <div style="display: flex; gap: 6px">
+          <button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(150,215,220,.22); background: transparent; color: #BFCACC; font: 600 12.5px 'Hanken Grotesk', sans-serif">I don't know</button>
+          <button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(150,215,220,.22); background: transparent; color: #BFCACC; font: 600 12.5px 'Hanken Grotesk', sans-serif">Not sure</button>
+        </div>
+        <div style="position: relative">
+          <label for="a2" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Your answer</label>
+          <textarea id="a2" rows="3" style="display: block; width: 100%; box-sizing: border-box; min-height: 92px; padding: 12px 64px 12px 14px; border-radius: 14px; border: 1px solid rgba(94,230,176,.55); background: #0F2429; color: #F1F5F6; font: 400 14.5px/1.55 'Hanken Grotesk', sans-serif; resize: vertical">Maine October 2026 mein ghar khali kiya tha. Security deposit 3 lakh rupay tha, aur landlord Kamran Aslam paint ke paise kaat ke dene ki baat kar raha hai.</textarea>
+          <button type="button" aria-label="Speak more" style="position: absolute; right: 10px; top: 12px; width: 42px; height: 42px; border: 0; border-radius: 50%; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; display: grid; place-items: center">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10v1a7 7 0 0 0 14 0v-1"></path><path d="M12 18v4"></path></svg>
+          </button>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+          <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #F1F5F6">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#5EE6B0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01"></path><path d="M11 12h1v5h1"></path></svg>
+            From your voice — check names, dates and amounts, and edit anything wrong.
+          </span>
+          <span role="group" aria-label="Write my answer in" style="display: flex; align-items: center; gap: 5px">
+            <button type="button" aria-pressed="true" style="height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; font: 700 12px 'Hanken Grotesk', sans-serif">Roman Urdu</button>
+            <button type="button" aria-pressed="false" style="height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Noto Nastaliq Urdu', serif">اردو</button>
+            <button type="button" aria-pressed="false" style="height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 12px 'Hanken Grotesk', sans-serif">English</button>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <footer style="display: flex; align-items: center; gap: 14px; margin-top: 26px; padding-top: 18px; border-top: 1px solid rgba(150,215,220,.11)">
+      <button type="button" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(150,215,220,.22); background: transparent; color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">← Back</button>
+      <span style="flex: 1; font-size: 12.5px; color: #BFCACC">Each answer helps a lawyer understand your case.</span>
+      <button type="button" style="display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13px 'Hanken Grotesk', sans-serif; box-shadow: 0 8px 20px -10px rgba(28,156,102,.8)">Next Question →</button>
+    </footer>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":880}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

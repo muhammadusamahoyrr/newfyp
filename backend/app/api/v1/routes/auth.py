@@ -103,7 +103,10 @@ async def resend_verification(request: Request, body: ResendVerificationRequest,
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("60/minute")
 async def login(request: Request, body: LoginRequest, response: Response):
-    await enforce_keyed_limit("5/minute", "login", body.email)
+    # 15 tries a minute per email (2026-12-08, owner's choice; was 5): a
+    # person mistyping on a phone was locked out too fast. Still per email, so
+    # one account's guesses never block another's sign-in.
+    await enforce_keyed_limit("15/minute", "login", body.email)
     result = await auth_service.login(
         body.email,
         body.password,

@@ -282,6 +282,21 @@ def _signature_encryption_key():
 
 
 @pytest.fixture(autouse=True)
+def _default_booking_window_off(monkeypatch):
+    """Bookings "N hours from now" would land outside the 09:00-21:00 window
+    for unscheduled lawyers whenever the suite runs at night. Off by default
+    here; tests of the window ask for it with `default_booking_window`."""
+    from app.services import lawyer_availability_service
+    monkeypatch.setattr(lawyer_availability_service, "DEFAULT_WINDOW_ENFORCED", False)
+
+
+@pytest.fixture
+def default_booking_window(monkeypatch):
+    from app.services import lawyer_availability_service
+    monkeypatch.setattr(lawyer_availability_service, "DEFAULT_WINDOW_ENFORCED", True)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_rate_limit_counters():
     """Each test starts with empty rate-limit counters.
 

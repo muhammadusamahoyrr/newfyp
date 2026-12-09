@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from app.dependencies import require_admin
@@ -47,6 +47,24 @@ async def view_kyc_document(
     return FileResponse(path, media_type=mime, filename=filename,
                         content_disposition_type="inline",
                         headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/reviews/reported")
+async def reported_reviews(current_user: dict = Depends(require_admin)):
+    """Lawyer reviews a lawyer reported, waiting for support (2026-12-09)."""
+    from app.services import lawyer_service
+    return await lawyer_service.admin_reported_reviews()
+
+
+class ReviewDecision(BaseModel):
+    hide: bool
+
+
+@router.post("/reviews/{review_id}/moderate", response_model=StatusResponse)
+async def moderate_review(review_id: str, body: ReviewDecision, current_user: dict = Depends(require_admin)):
+    from app.services import lawyer_service
+    await lawyer_service.admin_moderate_review(review_id, current_user["_id"], body.hide)
+    return StatusResponse(success=True, message="Review hidden" if body.hide else "Review kept")
 
 
 @router.get("/kyc/pending", response_model=list[UserProfileResponse])
@@ -170,9 +188,86 @@ async def admin_templates(current_user: dict = Depends(require_admin)):
     return {"items": await template_access.admin_list()}
 
 
+# Uploaded templates (2026-12-08). Registered BEFORE /templates/{template_type}
+# so "uploaded" and "parse" are never read as a template type.
+@router.post("/templates/parse")
+async def admin_parse_template(file: UploadFile = File(...), current_user: dict = Depends(require_admin)):
+    """Read a .docx and return its text and fields. Nothing is saved."""
+    from app.services import uploaded_templates as up
+    name = (file.filename or "").lower()
+    if not name.endswith(".docx"):
+        from app.core.exceptions import AppValidationError
+        raise AppValidationError("Upload a Word file (.docx).")
+    data = await file.read(up.MAX_FILE_BYTES + 1)
+    html = up.parse_docx(data)
+    return {"filename": (file.filename or "")[:120], "body_html": html, "fields": up.fields_in(html)}
+
+
+class UploadedTemplateIn(BaseModel):
+    label: str = Field(min_length=3, max_length=120)
+    category: str
+    audience: str = "hidden"
+    plan: str = "free"
+    body_html: str = Field(min_length=1, max_length=400_000)
+    filename: str | None = Field(default=None, max_length=120)
+
+
+class UploadedTemplatePatch(BaseModel):
+    label: str | None = Field(default=None, min_length=3, max_length=120)
+    category: str | None = None
+    audience: str | None = None
+    plan: str | None = None
+    body_html: str | None = Field(default=None, min_length=1, max_length=400_000)
+
+
+@router.post("/templates/uploaded", status_code=201)
+async def admin_create_uploaded_template(body: UploadedTemplateIn, current_user: dict = Depends(require_admin)):
+    from app.services import uploaded_templates as up
+    return await up.create(current_user, label=body.label, category=body.category, audience=body.audience,
+                           plan=body.plan, body_html=body.body_html, filename=body.filename)
+
+
+@router.get("/templates/uploaded/{tid}")
+async def admin_get_uploaded_template(tid: str, current_user: dict = Depends(require_admin)):
+    from app.services import uploaded_templates as up
+    return await up.admin_get(tid[:40])
+
+
+@router.put("/templates/uploaded/{tid}")
+async def admin_update_uploaded_template(tid: str, body: UploadedTemplatePatch,
+                                         current_user: dict = Depends(require_admin)):
+    from app.services import uploaded_templates as up
+    return await up.update(current_user, tid[:40], body.model_dump(exclude_none=True))
+
+
+@router.delete("/templates/uploaded/{tid}")
+async def admin_delete_uploaded_template(tid: str, current_user: dict = Depends(require_admin)):
+    from app.services import uploaded_templates as up
+    return await up.remove(current_user, tid[:40])
+
+
+@router.post("/templates/{template_type}/copy", status_code=201)
+async def admin_copy_template(template_type: str, current_user: dict = Depends(require_admin)):
+    """An uploaded copy (Hidden) of any template, to edit and show to anyone."""
+    from app.services import uploaded_templates as up
+    return await up.copy_from(current_user, template_type[:64])
+
+
 @router.put("/templates/{template_type}")
 async def admin_set_template_paid(template_type: str, body: dict, current_user: dict = Depends(require_admin)):
     from app.services import template_access
+    if template_type.startswith("lib_"):
+        # The lawyers' library (2026-12-09).
+        from app.services import lawyer_library
+        return await lawyer_library.set_flag(current_user, template_type[:12],
+                                             audience=body.get("audience"), plan=body.get("plan"))
+    if template_type.startswith("up_"):
+        # An uploaded template: plan / shown-to live on its own record.
+        from app.services import uploaded_templates as up
+        patch = {k: body[k] for k in ("plan", "audience") if k in body}
+        return await up.update(current_user, template_type[:40], patch)
+    if "audience" in body:  # who sees a built-in template (2026-12-08)
+        return await template_access.set_audience(current_user, template_type[:64], body.get("audience"))
     if "plan" in body:      # Free / Professional / Firm (2026-12-06); "paid" is the older yes/no
         return await template_access.set_plan(current_user, template_type[:64], body.get("plan"))
     return await template_access.set_paid(current_user, template_type[:64], body.get("paid"))
@@ -255,9 +350,11 @@ async def list_admin_cases(
     status: str | None = Query(None),
     search: str | None = Query(None),
     stale: bool = Query(False, description="Only live cases with no update for 30+ days"),
+    lawyer_id: str | None = Query(None, max_length=64, description="Only this lawyer's cases"),
+    client_id: str | None = Query(None, max_length=64, description="Only this client's cases"),
     current_user: dict = Depends(require_admin),
 ):
-    return await admin_service.list_admin_cases(page, page_size, status, search, stale)
+    return await admin_service.list_admin_cases(page, page_size, status, search, stale, lawyer_id, client_id)
 
 
 @router.post("/cases/{case_id}/end", response_model=StatusResponse)
@@ -420,10 +517,36 @@ async def list_payments(
     current_user: dict = Depends(require_admin),
 ):
     """Every fee and lawyer plan asked or paid in the last `days` days
-    (0 = all time). View only: an admin cannot refund, cancel or move money."""
+    (0 = all time). An admin moves no money: a refund made through the
+    gateway is RECORDED here (below), never initiated."""
     from app.services import payment_service
 
     return await payment_service.admin_list_payments(days or None)
+
+
+class _RefundBody(BaseModel):
+    note: str = Field(..., min_length=5, max_length=500)
+    # "full": the payment was refunded; "duplicate": only an extra charge was (2026-12-09).
+    scope: str = Field(default="full", pattern="^(full|duplicate)$")
+
+
+@router.post("/payments/{payment_id}/refund")
+async def record_payment_refund(payment_id: str, body: _RefundBody,
+                                current_user: dict = Depends(require_admin)):
+    """Record a refund made through the gateway's dashboard (2026-12-09)."""
+    from app.services import payment_service
+    out = await payment_service.admin_record_refund(payment_id, current_user["_id"], body.note, scope=body.scope)
+    await admin_service._audit(current_user, "payment.refund_recorded", payment_id, {"scope": body.scope})
+    return out
+
+
+@router.post("/payments/{payment_id}/review-done")
+async def clear_payment_review(payment_id: str, current_user: dict = Depends(require_admin)):
+    """A flagged payment has been looked at (2026-12-09)."""
+    from app.services import payment_service
+    out = await payment_service.admin_clear_review(payment_id, current_user["_id"])
+    await admin_service._audit(current_user, "payment.review_cleared", payment_id)
+    return out
 
 
 @router.get("/payments/{payment_id}/receipt")

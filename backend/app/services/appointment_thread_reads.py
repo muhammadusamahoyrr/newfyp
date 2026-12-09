@@ -31,8 +31,23 @@ def _utc(v: datetime) -> datetime:
     return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
 
 
-async def mark_read(appointment_id: str, user: dict) -> dict:
+async def mark_read(appointment_id: str, user: dict, up_to: datetime | None = None) -> dict:
     appt, _role = await _load_participant(appointment_id, user)
+    if up_to is not None:
+        # Up to the newest message the reader had loaded (2026-12-09): "now"
+        # also covered one that arrived after the list was read. Never moves
+        # a read mark backwards.
+        now = _utc(up_to)
+        uid = str(user["_id"])
+        await _reads().update_one(
+            {"_id": f"{appt['_id']}:{uid}",
+             "$or": [{"read_at": {"$lt": now}}, {"read_at": {"$exists": False}}]},
+            {"$set": {"appointment_id": appt["_id"], "user_id": uid, "read_at": now}},
+            upsert=False)
+        if not await _reads().find_one({"_id": f"{appt['_id']}:{uid}"}, {"_id": 1}):
+            await _reads().insert_one({"_id": f"{appt['_id']}:{uid}", "appointment_id": appt["_id"],
+                                       "user_id": uid, "read_at": now})
+        return {"appointment_id": appt["_id"], "read_at": now}
     # Read up to NOW or the newest message, whichever is later: a message
     # stamped a moment ahead (clock skew) must not stay "unread" after reading.
     now = datetime.now(timezone.utc)

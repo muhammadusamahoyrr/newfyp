@@ -2,6 +2,7 @@
 // Lawyer App — paste your code here
 import AnnouncementBanner from "@/components/shared/AnnouncementBanner.jsx";
 import useMyModules from "@/components/shared/useMyModules.js";
+import ModuleLinkGuard from "@/components/shared/ModuleLinkGuard.jsx";
 import ModuleOff from "@/components/shared/ModuleOff.jsx";
 import { useState, useEffect, useRef } from "react";
 import { DARK, LIGHT, ThemeCtx, ToggleCtx, CaseCtx, NotifCtx } from "./theme.js";
@@ -29,7 +30,9 @@ import { SettingsPage } from "./SettingsPage.jsx";
 import { DisputesInboxPage } from "./DisputesInboxPage.jsx";
 import { BailCheckerPage, CalculatorsPage } from "./LegalToolsPage.jsx";
 import { OnboardingPage, ONBOARDED_KEY, isLawyerOnboarded } from "./OnboardingPage.jsx";
-import { getMe, getNotifications, listReviewInbox, reviewQueueV2, markNotificationRead, markAllNotificationsRead, openNotificationSocket } from "@/lib/api.js";
+import { onNotification } from "@/lib/notificationTarget.js";
+import { quickReviewInbox } from "@/lib/api.js";
+import { getMe, getNotifications, listReviewInbox, reviewQueueV2, markNotificationRead, markAllNotificationsRead, openNotificationSocket, getLawyerActions } from "@/lib/api.js";
 import { lawyerNotificationTarget, broadcastNotification, reconnectDelay } from "@/lib/notificationTarget.js";
 
 const DocumentsPage = DocWorkflowApp;
@@ -57,6 +60,11 @@ export const PAGE_PATH = {
     "ai-legal": "/lawyer/ai-assistant", "overseas-disputes": "/lawyer/disputes", profile: "/lawyer/profile",
     "bail-checker": "/lawyer/tools/bail", calculators: "/lawyer/tools/calculators", settings: "/lawyer/settings",
 };
+// Each lawyer module's own page, for ModuleLinkGuard (2026-12-08).
+const LAWYER_MODULE_PATHS = Object.fromEntries(
+    ["appointments", "cases", "clients", "causelist", "ai-legal", "documents", "doc-automation",
+     "vault", "agreements", "caselaw", "bail-checker", "calculators"]
+        .filter(k => PAGE_PATH[k]).map(k => [k, [PAGE_PATH[k]]]));
 const pageOfPath = path => Object.keys(PAGE_PATH).find(p => PAGE_PATH[p] === path.replace(/\/+$/, "") ) || null;
 
 /* Pages hidden from lawyers for now (2026-10-19, user's request). Their code
@@ -159,16 +167,30 @@ export default function App({ initialPage = "dashboard" }) {
     const [pendingReviews, setPendingReviews] = useState(0);
     useEffect(() => {
         let alive = true;
-        const read = () => reviewQueueV2({ status: "submitted", limit: 1 }).then(res => {
-            if (alive) setPendingReviews(Number(res?.data?.counts?.submitted) || 0);
+        // Quick-review requests count too (2026-12-09): they expire in 24h and
+        // showed on no badge.
+        const read = () => Promise.all([
+            reviewQueueV2({ status: "submitted", limit: 1 }).catch(() => null),
+            Promise.resolve(quickReviewInbox()).catch(() => null),
+        ]).then(([res, quick]) => {
+            if (!alive) return;
+            const items = Array.isArray(quick?.data) ? quick.data : (quick?.data?.items || []);
+            const waiting = items.filter(r => r.status === "requested" && (!r.expires_at || new Date(r.expires_at) > new Date())).length;
+            setPendingReviews((Number(res?.data?.counts?.submitted) || 0) + waiting);
         }).catch(() => {});
         read();
         // A decision on Document review lowers it without a page change.
         window.addEventListener("attorney:review-decided", read);
-        return () => { alive = false; window.removeEventListener("attorney:review-decided", read); };
+        // ...and a new submission or a withdrawal moves it too (2026-12-09).
+        const off = onNotification(n => {
+            const ty = String(n?.type || "");
+            if (ty.startsWith("document_") || ty.startsWith("quick_review_") || ty.startsWith("review_request")) read();
+        });
+        return () => { alive = false; window.removeEventListener("attorney:review-decided", read); off(); };
     }, [page]);
     const [collapsed, setCollapsed] = useState(false);
     const [navOpen, setNavOpen] = useState(false);   // mobile sidebar drawer
+    const [apptRequests, setApptRequests] = useState(0);
     const [activeCase, setActiveCaseState] = useState(null);
     const [openCaseId, setOpenCaseId] = useState(null);           // FIX: global workspace state
     const [notifs, setNotifs] = useState([]);
@@ -185,13 +207,17 @@ export default function App({ initialPage = "dashboard" }) {
             payload: n.payload || {},
             route: n.payload?.route || null,
             time: _fmtAgo(n.created_at),
+            at: n.created_at || null,
             unread,
         });
         // The server's list, merged over what is shown: local-only notices
         // (this browser's own action results) stay; server rows are replaced.
+        // A row pushed while this read was in flight is kept (2026-12-09).
         const loadAll = () => getNotifications().then(({ data }) => {
             if (!Array.isArray(data)) return;
-            setNotifs(p => [...data.map(n => toNotif(n, !n.read)), ...p.filter(x => x.local)]);
+            const server = data.map(n => toNotif(n, !n.read));
+            const ids = new Set(server.map(r => r.id));
+            setNotifs(p => [...p.filter(x => !x.local && !ids.has(x.id) && x.unread), ...server, ...p.filter(x => x.local)]);
         }).catch(() => {});
         loadAll();
 
@@ -211,6 +237,14 @@ export default function App({ initialPage = "dashboard" }) {
         const connect = () => {
             if (cancelled) return;
             openNotificationSocket((msg) => {
+                // Read in another tab or device (2026-12-09).
+                if (msg?.type === "notifications_read") {
+                    const ids = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+                    const before = msg.before ? Date.parse(msg.before) : null;
+                    setNotifs(p => p.map(x => (ids.has(x.id) || (msg.all && !x.local
+                        && (before === null || (x.at && Date.parse(x.at) <= before)))) ? { ...x, unread: false } : x));
+                    return;
+                }
                 if (msg?.type !== "notification" || !msg.notification) return;
                 const n = msg.notification;
                 const row = toNotif(n, true);
@@ -222,7 +256,11 @@ export default function App({ initialPage = "dashboard" }) {
                 if (!sock) { scheduleRetry(); return; }
                 ws = sock;
                 sock.addEventListener?.("open", () => {
-                    if (attempt > 0) loadAll();   // catch up on what was missed
+                    // Catch up on every open, the first too (2026-12-09): a
+                    // notice made before the socket came up was never shown.
+                    loadAll();
+                    // Open threads re-read too after a drop (2026-12-09).
+                    if (attempt > 0) broadcastNotification({ type: "live_reconnected", payload: {} });
                     attempt = 0;
                 });
                 sock.addEventListener?.("close", () => { if (ws === sock) { ws = null; scheduleRetry(); } });
@@ -263,13 +301,29 @@ export default function App({ initialPage = "dashboard" }) {
     const clearNotif = (id) => {
         const row = notifs.find(n => n.id === id);
         setNotifs(p => p.map(n => n.id === id ? { ...n, unread: false } : n));
-        if (row && !row.local) markNotificationRead(id).catch(() => {});
+        // A failed write puts it back (2026-12-09): apiFetch returns {error},
+        // so the old .catch never ran and the row came back unread on reload.
+        if (row && !row.local) Promise.resolve(markNotificationRead(id)).then(r => {
+            if (r?.error) {
+                setNotifs(p => p.map(n => n.id === id ? { ...n, unread: true } : n));
+            }
+        }).catch(() => {});
+    };
+    /** Read every unread notice about one appointment's messages (2026-12-09):
+     *  reading the chat left them unread in the bell. */
+    const clearAppointmentMessages = (apptId) => {
+        notifs.filter(n => n.unread && !n.local && n.type === "appointment_message"
+            && n.payload?.appointment_id === apptId).forEach(n => clearNotif(n.id));
     };
     /** Open what a notification is about: its page, and its case if it has one. */
     const openNotif = (n) => {
         clearNotif(n.id);
         const target = lawyerNotificationTarget(n.type, n.payload);
         if (target) {
+            // A message opens the case ON its Messages tab (2026-12-09).
+            if (n.type === "case_message" && target.caseId) {
+                try { sessionStorage.setItem("attorney:lawyer-case-tab", "messages"); } catch { /* storage off */ }
+            }
             if (target.caseId) setOpenCaseId(target.caseId);
             // A document notification opens THAT document on Document review:
             // read on mount if the page is not open yet, heard live if it is.
@@ -297,6 +351,21 @@ export default function App({ initialPage = "dashboard" }) {
                 try { sessionStorage.setItem("attorney:lawyer-open-agreement", target.agreementId); } catch { /* storage off */ }
                 window.dispatchEvent(new CustomEvent("attorney:open-agreement", { detail: target.agreementId }));
             }
+            // A hire request opens on New requests, on THAT request (2026-12-09).
+            if (target.requestId !== undefined) {
+                try { sessionStorage.setItem("attorney:lawyer-open-request", target.requestId || ""); } catch { /* storage off */ }
+                window.dispatchEvent(new CustomEvent("attorney:open-request", { detail: target.requestId || "" }));
+            }
+            // A review request opens THAT request (2026-12-09): the queue reads
+            // ?request= when it mounts.
+            if (target.reviewRequestId) {
+                try {
+                    window.history.pushState({ lawyerPage: "review-queue" }, "",
+                        `${PAGE_PATH["review-queue"]}?request=${encodeURIComponent(target.reviewRequestId)}`);
+                } catch { /* history unavailable */ }
+                // Heard by an already-open queue (2026-12-09).
+                window.dispatchEvent(new CustomEvent("attorney:open-review-request", { detail: target.reviewRequestId }));
+            }
             setPage(target.page);
             return true;
         }
@@ -304,16 +373,46 @@ export default function App({ initialPage = "dashboard" }) {
         return false;
     };
     const clearAll = () => {
-        setNotifs(p => p.map(n => ({ ...n, unread: false })));
-        markAllNotificationsRead().catch(() => {});
+        let flipped = new Set();
+        const newest = notifs.filter(n => !n.local && n.at).map(n => n.at).sort().pop() || null;
+        setNotifs(p => { flipped = new Set(p.filter(n => n.unread).map(n => n.id)); return p.map(n => ({ ...n, unread: false })); });
+        Promise.resolve(markAllNotificationsRead(newest)).then(r => {
+            if (r?.error) {
+                setNotifs(p => p.map(n => flipped.has(n.id) ? { ...n, unread: true } : n));
+            }
+        }).catch(() => {});
     };
 
     // Sidebar badges, from unread SERVER notifications of the real types.
     const unreadMsgs = notifs.filter(n => n.type === "case_message" && n.unread && !n.local).length;
-    const unreadAppts = notifs.filter(n => n.type === "appointment_booked" && n.unread && !n.local).length;
+    // Appointments: requests still waiting for an answer, the SERVER's count
+    // (2026-12-09) -- the same number as the Pending card. It used to count
+    // unread "booked" notices, which stayed after every request was answered.
+    const unreadAppts = apptRequests;
 
-    const caseCtxVal = { activeCase, setActiveCase, openCaseId, setOpenCaseId, docs, setDocs, setPage };
-    const notifCtxVal = { notifs, addNotif, clearNotif, clearAll, openNotif };
+    // Re-read on a page change, on any appointment notice, and when the
+    // Appointments page changes something (accept / decline / cancel).
+    const apptNoticeCount = notifs.filter(n => String(n.type || "").startsWith("appointment")).length;
+    useEffect(() => {
+        let alive = true;
+        const read = () => getLawyerActions().then(({ data, error }) => {
+            if (alive) setApptRequests(error || !data ? 0 : Number(data.appointment_requests) || 0);
+        }).catch(() => {});
+        read();
+        window.addEventListener("attorney:appointments-changed", read);
+        return () => { alive = false; window.removeEventListener("attorney:appointments-changed", read); };
+    }, [page, apptNoticeCount]);
+
+    const caseCtxVal = { activeCase, setActiveCase, openCaseId, setOpenCaseId, docs, setDocs, setPage, moduleOn };
+    // A chat read in the dock clears its bell rows (2026-12-09).
+    const clearMsgsRef = useRef(clearAppointmentMessages);
+    clearMsgsRef.current = clearAppointmentMessages;
+    useEffect(() => {
+        const heard = (e) => { if (e?.detail) clearMsgsRef.current(e.detail); };
+        window.addEventListener("attorney:thread-read", heard);
+        return () => window.removeEventListener("attorney:thread-read", heard);
+    }, []);
+    const notifCtxVal = { notifs, addNotif, clearNotif, clearAll, openNotif, clearAppointmentMessages };
 
     const Page = (!HIDDEN_PAGES.has(page) && pageMap[page]) || DashboardPage;
     // Gates only the active-case banner now (off by design). The Topbar it also
@@ -322,6 +421,7 @@ export default function App({ initialPage = "dashboard" }) {
 
     return (
         <ToastContainer theme={t}>
+            <ModuleLinkGuard mods={moduleOn} paths={LAWYER_MODULE_PATHS} />
             <ThemeCtx.Provider value={t}><ToggleCtx.Provider value={toggle}>
                 <CaseCtx.Provider value={caseCtxVal}><NotifCtx.Provider value={notifCtxVal}>
                     {/* The shell is exactly the window's height and never scrolls

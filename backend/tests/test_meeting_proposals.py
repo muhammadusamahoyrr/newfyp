@@ -464,3 +464,21 @@ async def test_a_claim_from_before_this_fix_is_recovered(world):
     await get_meeting_proposals_col().update_one({"_id": p["id"]}, {"$set": {"status": "accepting"}})
     await svc.list_for(world["lawyer"], "lawyer")
     assert (await _raw(p["id"]))["status"] == "open"
+
+
+async def test_accepting_after_the_lawyers_appointments_were_turned_off_is_refused(world):
+    # 2026-12-09 (#16 E): booking checks the lawyer's Appointments module;
+    # accepting a proposal now does too, at the moment of accepting.
+    from app.core.exceptions import ConflictError
+    from app.db.collections import get_appointments_col, get_users_col
+    from app.services import meeting_proposal_service as svc
+
+    out = await svc.propose(world["lawyer"], _body(world))
+    await get_users_col().update_one({"_id": world["lawyer"]}, {"$set": {"module_overrides.appointments": False}})
+    with pytest.raises(ConflictError):
+        await svc.accept(out["id"], world["client"], 0)
+    assert await get_appointments_col().count_documents({"client_id": world["client"]}) == 0
+    # Still open: the client can choose again once it is back on.
+    await get_users_col().update_one({"_id": world["lawyer"]}, {"$unset": {"module_overrides": ""}})
+    done = await svc.accept(out["id"], world["client"], 0)
+    assert done["appointment"]["status"] == "confirmed"

@@ -34,6 +34,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.constants import AppointmentStatus, NotificationType
 from app.core.exceptions import AppValidationError, ConflictError
 from app.services import appointment_service as svc
+from app.services import lawyer_availability_service
 from app.services.appointment_slots import alignment_error, occupied_slots
 
 LIFETIME = timedelta(hours=48)
@@ -77,6 +78,10 @@ def _view(appt: dict, role: str) -> dict:
 
 async def propose(appt_id: str, user: dict, scheduled_at: datetime, note: str | None) -> dict:
     appt, role = await _load_confirmed(appt_id, user)
+    # As booking does (2026-12-09): the other side must be able to see it.
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(
+        str(appt["lawyer_id"] if role == "client" else appt["client_id"]), "appointments")
     now = _now()
     current_start = svc._as_utc(appt["scheduled_at"])
     if now >= current_start:
@@ -91,6 +96,11 @@ async def propose(appt_id: str, user: dict, scheduled_at: datetime, note: str | 
         raise AppValidationError("The new time must be in the future.")
     if new_start == current_start:
         raise AppValidationError("That is already the appointment's time.")
+    # The new time meets the same rule a booking does (2026-12-08): before,
+    # either side could propose 03:00, a time in the lawyer's hearing or a
+    # date in 2099, and the other side's accept saved it.
+    await lawyer_availability_service.assert_offerable(
+        str(appt["lawyer_id"]), new_start, appt.get("duration_minutes") or 60)
     note = (note or "").strip()
     if len(note) > NOTE_MAX:
         raise AppValidationError(f"The note can be at most {NOTE_MAX} characters.")
@@ -165,6 +175,10 @@ async def accept(appt_id: str, user: dict, proposal_id: str) -> dict:
     new_start = svc._as_utc(p["scheduled_at"])
     if new_start <= now:
         raise ConflictError("The proposed time has already passed.")
+    # Re-checked at accept: a hearing or diary entry may have been added, or
+    # the hours narrowed, since the proposal was made.
+    await lawyer_availability_service.assert_offerable(
+        str(appt["lawyer_id"]), new_start, duration)
     old_start = svc._as_utc(appt["scheduled_at"])
     version = svc.schedule_version_of(appt)
     flt = {"_id": appt_id, "status": AppointmentStatus.CONFIRMED.value,

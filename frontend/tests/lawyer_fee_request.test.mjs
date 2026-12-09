@@ -122,7 +122,8 @@ test.beforeEach(() => {
     api.__respond("paymentSummary", { data: { earned: 0, net: 0, pending: 0 } });
     api.__respond("listPayments", { data: [] });
     api.__respond("listCases", { data: { items: [
-        { _id: "K1", title: "Case one" }, { _id: "K2", title: "Case two" },
+        // A client to bill: walk-in cases are no longer offered (2026-12-09).
+        { _id: "K1", title: "Case one", client_id: "c1" }, { _id: "K2", title: "Case two", client_id: "c1" },
     ] } });
     api.__respond("createFeeRequest", { data: { id: "P1" } });
 });

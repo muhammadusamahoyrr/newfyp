@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intake step 1 — case type, role, province</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E7A55}a:hover{color:#0B6447}
+</style>
+</helmet>
+<div style="width: 1280px; height: 1420px; box-sizing: border-box; padding: 28px 40px; background: #EEF2F1; font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #1E2A2A">
+  <div style="display: flex; align-items: flex-end; gap: 14px">
+    <div style="flex: 1">
+      <h1 style="margin: 0; font: 600 36px/1.15 Literata, Georgia, serif">Legal Intake</h1>
+      <div style="margin-top: 6px; font-size: 15px; color: #4F5B59">Tell us about your case — we turn it into a structured case you can send to a lawyer.</div>
+    </div>
+    <span style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; background: #FFFFFF; border: 1px solid #DCE3E1; font-size: 13.5px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1c9c66"></span>Saved after each step</span>
+  </div>
+
+  <nav aria-label="Intake steps" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 960px; margin: 22px auto 22px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; box-shadow: 0 0 0 6px rgba(28,156,102,.18)">1</span><b style="font-size: 14px; color: #0E7A55">About you</b><span style="font-size: 12.5px; color: #4F5B59">Case type, a short form</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #fff; border: 2px solid #C9D2CF; color: #4F5B59">2</span><b style="font-size: 14px; font-weight: 600">Your story</b><span style="font-size: 12.5px; color: #4F5B59">Story, documents, urgency</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #fff; border: 2px solid #C9D2CF; color: #4F5B59">3</span><b style="font-size: 14px; font-weight: 600">A few questions</b><span style="font-size: 12.5px; color: #4F5B59">Up to 4, from the AI</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #fff; border: 2px solid #C9D2CF; color: #4F5B59">4</span><b style="font-size: 14px; font-weight: 600">Review</b><span style="font-size: 12.5px; color: #4F5B59">Your structured case</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #fff; border: 2px solid #C9D2CF; color: #4F5B59">5</span><b style="font-size: 14px; font-weight: 600">Confirm</b><span style="font-size: 12.5px; color: #4F5B59">Name it, then a lawyer</span></div>
+  </nav>
+
+  <section style="box-sizing: border-box; padding: 26px 30px; border-radius: 24px; background: #FFFFFF; border: 1px solid #DCE3E1; box-shadow: 0 10px 30px -22px rgba(15,76,74,.35)">
+    <h2 style="margin: 0; font-size: 21px; font-weight: 700">What is your case about?</h2>
+    <div style="margin-top: 4px; font-size: 14.5px; color: #4F5B59">Pick the closest one — you get a short form for it. Not sure? Choose “I'm not sure” and the AI will suggest one from your story.</div>
+
+    <div role="radiogroup" aria-label="Case type" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 16px">
+      <button type="button" role="radio" aria-checked="true" style="position: relative; text-align: left; padding: 16px; border-radius: 18px; border: 1.5px solid #3EC79A; background: linear-gradient(160deg,#DDF7EC,#F3FCF8); font: inherit; color: #1E2A2A; box-shadow: 0 0 0 4px rgba(62,199,154,.16)">
+        <span style="position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%; background: #1c9c66; display: grid; place-items: center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span>
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0E7A55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="3"></circle><circle cx="16.5" cy="8" r="2.5"></circle><path d="M2.5 20c.6-3.4 2.8-5.5 5.5-5.5s4.9 2.1 5.5 5.5"></path><path d="M13.5 15.2c.9-.8 1.9-1.2 3-1.2 2.4 0 4.2 1.9 4.8 5"></path></svg>
+        <b style="display: block; margin-top: 8px; font-size: 16px">Family</b>
+        <span style="display: block; margin-top: 2px; font-size: 13px; color: #4F5B59">Khula, divorce, custody, maintenance</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#B4532A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg>
+        <b style="display: block; margin-top: 8px; font-size: 16px">Criminal</b>
+        <span style="display: block; margin-top: 2px; font-size: 13px; color: #4F5B59">FIR, bail, cheque bounce</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#2C5FA8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"></path><path d="M5 10v10h14V10"></path><path d="M10 20v-5h4v5"></path></svg>
+        <b style="display: block; margin-top: 8px; font-size: 16px">Civil</b>
+        <span style="display: block; margin-top: 2px; font-size: 13px; color: #4F5B59">Property, rent, money owed</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6B4FB0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16"></path><path d="M6 10v8M10 10v8M14 10v8M18 10v8"></path><path d="M3 20h18"></path><path d="m12 3 9 5H3z"></path></svg>
+        <b style="display: block; margin-top: 8px; font-size: 16px">Constitutional</b>
+        <span style="display: block; margin-top: 2px; font-size: 13px; color: #4F5B59">Writ against a government body</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 16px; border-radius: 18px; border: 1.5px dashed #B8C4C1; background: #F6F8F7; font: inherit; color: #1E2A2A">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#4F5B59" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4"></path><path d="M12 17h.01"></path></svg>
+        <b style="display: block; margin-top: 8px; font-size: 16px">I'm not sure</b>
+        <span style="display: block; margin-top: 2px; font-size: 13px; color: #4F5B59">Tell us what happened — the AI suggests one</span>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: #F3FAF7; border: 1px solid #D5EDE3">
+      <span style="font-size: 13.5px; font-weight: 700; color: #0E7A55">Which family matter?</span>
+      <button type="button" aria-pressed="true" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13px 'Hanken Grotesk', sans-serif">Khula / divorce</button>
+      <button type="button" aria-pressed="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13px 'Hanken Grotesk', sans-serif">Custody of children</button>
+      <button type="button" aria-pressed="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13px 'Hanken Grotesk', sans-serif">Maintenance (nafqa)</button>
+      <button type="button" aria-pressed="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13px 'Hanken Grotesk', sans-serif">Dowry / jahez</button>
+      <button type="button" aria-pressed="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13px 'Hanken Grotesk', sans-serif">Something else</button>
+    </div>
+
+    <div style="margin-top: 14px; padding: 18px; border-radius: 18px; background: #FFFFFF; border: 1.5px solid #CDEBDD; box-shadow: 0 8px 22px -18px rgba(15,76,74,.4)">
+      <div style="display: flex; align-items: baseline; gap: 10px">
+        <h3 style="margin: 0; flex: 1; font-size: 17px; font-weight: 700">Khula / divorce — 3 quick questions</h3>
+        <span style="font-size: 13px; font-weight: 700; color: #0E7A55">3 of 3 done</span>
+      </div>
+      <div style="margin-top: 2px; font-size: 13.5px; color: #4F5B59">These change with your choice above. Skip what you don't know — the AI never fills a gap for you.</div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px">
+        <div>
+          <label for="nikah" style="font-size: 14px; font-weight: 700">When was the nikah? <span style="color: #C2410C">*</span></label>
+          <input id="nikah" value="March 2019" style="display: block; width: 100%; box-sizing: border-box; height: 44px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid #C9D2CF; background: #FFFFFF; color: #1E2A2A; font: 400 15px 'Hanken Grotesk', sans-serif">
+        </div>
+        <div>
+          <span style="font-size: 14px; font-weight: 700">Living together now? <span style="color: #C2410C">*</span></span>
+          <div role="radiogroup" aria-label="Living together" style="display: flex; gap: 8px; margin-top: 8px">
+            <button type="button" role="radio" aria-checked="false" style="flex: 1; height: 44px; border-radius: 12px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 14px 'Hanken Grotesk', sans-serif">Yes</button>
+            <button type="button" role="radio" aria-checked="true" style="flex: 1; height: 44px; border-radius: 12px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 14px 'Hanken Grotesk', sans-serif">Separated</button>
+          </div>
+        </div>
+        <div>
+          <label for="kids" style="font-size: 14px; font-weight: 700">Children <span style="font-weight: 500; color: #7A8583">(optional)</span></label>
+          <input id="kids" value="2 — ages 4 and 2" style="display: block; width: 100%; box-sizing: border-box; height: 44px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid #C9D2CF; background: #FFFFFF; color: #1E2A2A; font: 400 15px 'Hanken Grotesk', sans-serif">
+        </div>
+        <div style="grid-column: 1 / -1">
+          <span style="font-size: 14px; font-weight: 700">What do you want? <span style="color: #C2410C">*</span> <span style="font-weight: 500; color: #7A8583">choose all that apply</span></span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
+            <button type="button" aria-pressed="true" style="height: 38px; padding: 0 16px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13.5px 'Hanken Grotesk', sans-serif">End the marriage (khula / divorce)</button>
+            <button type="button" aria-pressed="true" style="height: 38px; padding: 0 16px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13.5px 'Hanken Grotesk', sans-serif">Maintenance</button>
+            <button type="button" aria-pressed="false" style="height: 38px; padding: 0 16px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13.5px 'Hanken Grotesk', sans-serif">Custody of children</button>
+            <button type="button" aria-pressed="false" style="height: 38px; padding: 0 16px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 600 13.5px 'Hanken Grotesk', sans-serif">Return of dowry / haq mehr</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top: 22px; font-size: 12.5px; font-weight: 800; letter-spacing: .08em; color: #4F5B59">YOUR ROLE <span style="color: #C2410C">*</span></div>
+    <div role="radiogroup" aria-label="Your role" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 10px">
+      <button type="button" role="radio" aria-checked="true" style="position: relative; text-align: left; padding: 16px 18px; border-radius: 18px; border: 1.5px solid #3EC79A; background: linear-gradient(160deg,#DDF7EC,#F3FCF8); font: inherit; color: #1E2A2A">
+        <span style="position: absolute; top: 14px; right: 14px; width: 24px; height: 24px; border-radius: 50%; background: #1c9c66; display: grid; place-items: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span>
+        <b style="font-size: 16px">I'm taking action</b> <span style="font-size: 13.5px; color: #0E7A55; font-weight: 700">· Plaintiff · مدعی</span>
+        <span style="display: block; margin-top: 4px; font-size: 13px; color: #4F5B59">e.g. seek khula or maintenance, recover money, claim property.</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 16px 18px; border-radius: 18px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A">
+        <b style="font-size: 16px">Someone acted against me</b> <span style="font-size: 13.5px; color: #2C7BB8; font-weight: 700">· Defendant · مدعا علیہ</span>
+        <span style="display: block; margin-top: 4px; font-size: 13px; color: #4F5B59">e.g. you got a legal notice, a summons or an FIR.</span>
+      </button>
+    </div>
+
+    <div style="margin-top: 22px; font-size: 12.5px; font-weight: 800; letter-spacing: .08em; color: #4F5B59">WHERE IS THE CASE? <span style="color: #C2410C">*</span></div>
+    <div role="radiogroup" aria-label="Province" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 10px">
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px; border-radius: 16px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A"><b style="display: block; font-size: 15px">Punjab</b><span style="font-size: 12.5px; color: #4F5B59">Lahore, Rawalpindi, Multan…</span></button>
+      <button type="button" role="radio" aria-checked="true" style="position: relative; text-align: left; padding: 14px; border-radius: 16px; border: 1.5px solid #E2725B; background: linear-gradient(160deg,#FBE3DC,#FFF6F3); font: inherit; color: #1E2A2A; box-shadow: 0 0 0 4px rgba(226,114,91,.14)"><span style="position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: #E2725B; display: grid; place-items: center"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span><b style="display: block; font-size: 15px">Sindh</b><span style="font-size: 12.5px; color: #4F5B59">Karachi, Hyderabad, Sukkur…</span></button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px; border-radius: 16px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A"><b style="display: block; font-size: 15px">KPK</b><span style="font-size: 12.5px; color: #4F5B59">Peshawar, Mardan, Swat…</span></button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px; border-radius: 16px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A"><b style="display: block; font-size: 15px">Balochistan</b><span style="font-size: 12.5px; color: #4F5B59">Quetta, Gwadar, Turbat…</span></button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px; border-radius: 16px; border: 1px solid #DCE3E1; background: #FFFFFF; font: inherit; color: #1E2A2A"><b style="display: block; font-size: 15px">Federal</b><span style="font-size: 12.5px; color: #4F5B59">Islamabad (ICT)</span></button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px">
+      <div>
+        <label for="city" style="font-size: 14px; font-weight: 700">Which city or district do you live in now? <span style="color: #C2410C">*</span></label>
+        <input id="city" value="Karachi East" style="display: block; width: 100%; box-sizing: border-box; height: 44px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid #C9D2CF; background: #FFFFFF; color: #1E2A2A; font: 400 15px 'Hanken Grotesk', sans-serif">
+      </div>
+      <div>
+        <label for="lastcity" style="font-size: 14px; font-weight: 700">Where did you last live together? <span style="font-weight: 500; color: #7A8583">(optional)</span></label>
+        <input id="lastcity" value="Hyderabad" style="display: block; width: 100%; box-sizing: border-box; height: 44px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid #C9D2CF; background: #FFFFFF; color: #1E2A2A; font: 400 15px 'Hanken Grotesk', sans-serif">
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #F6F8F7; font-size: 13px; color: #4F5B59">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0E7A55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
+      <span>Where you live decides which court can hear your case — not the address on your CNIC. We never ask you to upload your CNIC.</span>
+    </div>
+
+    <footer style="display: flex; align-items: center; gap: 14px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #E3E8E6">
+      <span style="flex: 1; font-size: 14px; color: #4F5B59">Next: your story, and the documents that help a khula case — attach them right there.</span>
+      <button type="button" style="display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 22px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 15px 'Hanken Grotesk', sans-serif; box-shadow: 0 10px 22px -12px rgba(28,156,102,.9)">Continue →</button>
+    </footer>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1420}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

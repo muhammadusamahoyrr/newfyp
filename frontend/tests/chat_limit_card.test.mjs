@@ -50,6 +50,6 @@ test("the chat swaps its box for the card at 0, and a daily-limit refusal does i
     const src = readFileSync(new URL("../src/components/client/ModChatbot.jsx", import.meta.url), "utf8");
     assert.match(src, /const limitReached = Boolean\(usage\?\.limit\) && usage\.remaining === 0;/);
     assert.match(src, /const composer = limitReached \? limitCard : \(/);
-    assert.match(src, /if \(msg\.arbitration_source === "limits:daily"\) setUsage\(u => \(\{ \.\.\.\(u \|\| \{\}\), limit: \(u && u\.limit\) \|\| 1, remaining: 0 \}\)\);/);
+    assert.match(src, /if \(msg\.arbitration_source === "limits:daily"\) setUsage\(u => \(\{ \.\.\.\(u \|\| \{\}\), limit: \(u && u\.limit\) \|\| null, remaining: 0 \}\)\);/);   // unknown, not "1" (2026-12-09)
     assert.match(src, /else loadUsage\(\);/);
 });

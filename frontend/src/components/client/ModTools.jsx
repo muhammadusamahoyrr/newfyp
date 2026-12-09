@@ -736,6 +736,7 @@ function InstantDocs() {
                 <Lbl>Describe what happened — names, places, dates, amounts</Lbl>
                 <textarea
                     value={text}
+                    maxLength={3000}
                     onChange={e => setText(e.target.value)}
                     rows={4}
                     placeholder={tmpl === "fia_cybercrime"

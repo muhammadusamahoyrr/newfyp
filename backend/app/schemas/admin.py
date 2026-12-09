@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 
 from app.core.constants import SPECIALIZATION_PATTERN, CaseStatus, Province, UserRole
 
@@ -31,7 +31,9 @@ class AnalyticsOverview(BaseModel):
 
 
 class AdminUserUpdate(BaseModel):
-    full_name: str | None = None
+    # Same bounds as a user's own name (2026-12-08): an admin could save an
+    # empty or 5,000-character name.
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
     role: UserRole | None = None
     is_active: bool | None = None
     # Only read when this edit PROMOTES someone to admin: the same written

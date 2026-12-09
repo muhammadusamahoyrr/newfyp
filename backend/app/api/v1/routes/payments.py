@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime
 
+from app.core.pkt import pkt_date
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -27,10 +28,13 @@ webhook_router = APIRouter(prefix="/webhooks", tags=["payments"])
 
 class FeeRequestBody(BaseModel):
     case_id: str
-    amount: float = Field(gt=0)
+    # Whole rupees from PKR 1 (the service also checks), never NaN/inf (2026-12-09).
+    amount: float = Field(ge=1, le=10_000_000, allow_inf_nan=False)
     purpose: str = "professional_fee"      # peshi_fee | professional_fee
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=500)
     hearing_id: str | None = None
+    # One per click (2026-12-09): a retry after a lost reply returns the first.
+    request_id: str | None = Field(default=None, max_length=64)
     # REQUIRED: the Hire this fee is billed under (§17 R5-5). The service
     # validates it against the case, the lawyer and the client.
     engagement_id: str = Field(min_length=1)
@@ -40,6 +44,17 @@ class FeeRequestBody(BaseModel):
 async def raise_fee(body: FeeRequestBody, current_user: dict = Depends(require_lawyer)):
     """Lawyer raises a fee (peshi/professional) on their case → client is billed."""
     return await payment_service.create_fee_request(current_user["_id"], body.model_dump())
+
+
+class CancelFeeBody(BaseModel):
+    reason: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/{payment_id}/cancel", response_model=PaymentOut)
+async def cancel_fee(payment_id: str, body: CancelFeeBody | None = None,
+                     current_user: dict = Depends(require_lawyer)):
+    """The lawyer withdraws an unpaid fee (2026-12-09)."""
+    return await payment_service.cancel_fee_request(payment_id, current_user["_id"], body.reason if body else None)
 
 
 @router.get("/summary", response_model=PaymentSummary)
@@ -101,7 +116,9 @@ def receipt_response(payment: dict, payment_id: str):
         "payee_name":   (payment.get("payee_snapshot") or {}).get("name", "Attorney.AI"),
         "case_title":   snap_case.get("title", ""),
         "case_number":  snap_case.get("case_number", ""),
-        "paid_date":    paid_at.strftime("%d %B %Y") if isinstance(paid_at, datetime) else "",
+        # The Pakistan day (2026-12-09): from UTC, a payment between 00:00 and
+        # 05:00 PKT was dated the day before.
+        "paid_date":    pkt_date(paid_at).strftime("%d %B %Y") if isinstance(paid_at, datetime) else "",
     }
     path = generate_pdf(f"receipt_{payment_id}", "payment_receipt", fields)
     return FileResponse(path, media_type="application/pdf", filename=f"receipt-{payment_id}.pdf")

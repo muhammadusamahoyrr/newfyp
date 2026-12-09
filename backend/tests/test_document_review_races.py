@@ -72,7 +72,11 @@ async def _world(mongo):
     await wipe()
     await get_users_col().insert_one({**CLIENT, "email": "race-client@test.invalid"})
     await get_users_col().insert_one({**LAWYER, "email": "race-lawyer@test.invalid",
-                                      "full_name": "Adv. Race", "lawyer_profile": {}})
+                                      "full_name": "Adv. Race", "is_active": True,
+                                      # Verified + complete: quick review only reaches
+                                      # the directory's pool (2026-12-08).
+                                      "lawyer_profile": {"kyc_verified": True, "bar_number": "PBA-RACE",
+                                                         "specializations": ["civil"]}})
     await qr.set_offer(LAWYER["_id"], enabled=True, fee_pkr=3000, turnaround_hours=48)
     yield
     await wipe()

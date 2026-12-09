@@ -223,14 +223,15 @@ test("a message that fails to send is not shown as sent, and the text is kept", 
     api.__respond("sendMessage", { data: null, error: { message: "This case is closed, so it can no longer be changed." }, status: 409 });
     const ui = await mountTracking();
     await ui.openPage("Messages");
-    const input = ui.container.querySelector('input[placeholder^="Ask your lawyer"]');
+    // A textarea since 2026-12-09 (several lines).
+    const input = ui.container.querySelector('textarea[placeholder^="Ask your lawyer"]');
     assert.ok(input, "no message box");
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set;
     await act(async () => { setter.call(input, "Hello?"); input.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
     await ui.click(ui.buttons().find(b => b.textContent.includes("Send")));
     await ui.settle(40);
     assert.match(ui.text(), /can no longer be changed/);
-    assert.equal(ui.container.querySelector('input[placeholder^="Ask your lawyer"]').value, "Hello?");
+    assert.equal(ui.container.querySelector('textarea[placeholder^="Ask your lawyer"]').value, "Hello?");
     assert.doesNotMatch(ui.text(), /✓ Sent/);
     await ui.unmount();
 });

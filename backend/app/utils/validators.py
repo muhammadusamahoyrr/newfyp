@@ -15,6 +15,35 @@ def validate_pk_phone(phone: str) -> bool:
     return bool(re.fullmatch(r"(03\d{9}|\+923\d{9})", phone))
 
 
+PK_PHONE_HINT = "Enter a Pakistani phone number, e.g. +92 300 1234567 or 042 35761234"
+
+
+def normalize_pk_phone(raw: str | None) -> str | None:
+    """A Pakistani phone number as +92 followed by the national digits, or a
+    ValueError (2026-12-08).
+
+    The server used to store any text in `phone`. Same reading as the
+    frontend's `toPkPhone`: spaces, dashes and brackets are ignored; a leading
+    +92 / 92 / 0 is the country or trunk prefix. A national number is 9 or 10
+    digits (mobile 3XXXXXXXXX, landline e.g. 42XXXXXXXX). Blank means none.
+    """
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    if re.search(r"[^\d\s()+\-.]", s):
+        raise ValueError(PK_PHONE_HINT)
+    digits = re.sub(r"\D", "", s)
+    digits = digits.lstrip("0")                      # 0 trunk / 00 international
+    if digits.startswith("92") and len(digits) > 10:  # the country code
+        digits = digits[2:]
+    digits = digits.lstrip("0")
+    if not (9 <= len(digits) <= 10):
+        raise ValueError(PK_PHONE_HINT)
+    return "+92" + digits
+
+
 def validate_password_strength(password: str) -> bool:
     return (
         len(password) >= 8

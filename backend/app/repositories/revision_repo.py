@@ -63,8 +63,13 @@ async def reserve_version_if_current(
     document_id: str, *, expected_revision_id: str,
     expected_version: int, expected_content_epoch: int,
     refuse_when_submitted: bool = False,
+    under_review_by: str | None = None,
 ) -> int | None:
     """Reserve a version only if an editor still has the current document.
+
+    ``under_review_by`` (the lawyer's return-with-edits, 2026-12-09): only
+    while the document is still submitted to that lawyer, on this revision --
+    in the same atomic write, so a withdraw in between wins cleanly.
 
     ``current_version`` cannot be used as the concurrency token on its own: it
     advances only after a render finishes, so two slow renders can both observe
@@ -89,6 +94,9 @@ async def reserve_version_if_current(
         query["content_epoch"] = expected_content_epoch
     if refuse_when_submitted:
         query.update(_NOT_UNDER_REVIEW)
+    if under_review_by:
+        query.update({"review_status": "submitted", "submitted_to": under_review_by,
+                      "submitted_revision_id": expected_revision_id})
 
     doc = await get_documents_col().find_one_and_update(
         query,
@@ -165,15 +173,22 @@ async def steal_expired(new_owner: str) -> dict | None:
     )
 
 
-async def repoint_document(document_id: str, revision_id: str, version: int) -> bool:
+async def repoint_document(document_id: str, revision_id: str, version: int,
+                           under_review_by: str | None = None) -> bool:
     """Advance the document's current pointer to this revision — only forward.
 
     The `current_version < version` guard makes repointing idempotent and
     monotonic: a replay or an out-of-order reconcile can never move the pointer
     backwards.
     """
+    query = {"_id": document_id, "current_version": {"$lt": version}}
+    if under_review_by:
+        # A lawyer's edit (2026-12-09): only while the document is still
+        # submitted to them. A withdraw or an ended engagement during the
+        # render left the lawyer's wording as the client's current version.
+        query.update({"review_status": "submitted", "submitted_to": under_review_by})
     res = await get_documents_col().update_one(
-        {"_id": document_id, "current_version": {"$lt": version}},
+        query,
         [{"$set": {
             "current_revision_id": revision_id,
             "current_version": version,
@@ -236,6 +251,11 @@ async def find_generated_not_current(limit: int = 100) -> list[dict]:
     out: list[dict] = []
     cur = get_document_revisions_col().find({"status": "generated"}).sort("version", -1)
     async for rev in cur:
+        # A lawyer's edit is made current only by its own request, together
+        # with the return it belongs to (2026-12-09); one left behind by a
+        # withdraw must not be swept forward later.
+        if rev.get("under_review_by"):
+            continue
         doc = await get_documents_col().find_one({"_id": rev["document_id"]})
         if doc and doc.get("current_version", 0) < rev["version"]:
             out.append(rev)

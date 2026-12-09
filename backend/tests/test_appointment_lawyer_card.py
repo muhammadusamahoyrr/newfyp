@@ -66,15 +66,18 @@ async def test_a_client_row_introduces_the_lawyer(parties):
     assert "phone" not in card and "_phone" not in card
 
 
-async def test_the_phone_number_only_for_a_confirmed_phone_consultation(parties):
+async def test_no_phone_number_even_for_a_confirmed_phone_consultation(parties):
+    # 2026-12-09: the number is the lawyer's account phone and nothing lets them
+    # agree to share it, so it is never released (it used to be, on confirm).
+    # The service still takes an old phone booking; the API refuses new ones.
     from app.services import appointment_service
     appt = await _book(parties, AppointmentMode.PHONE)
     assert "phone" not in (await _client_rows(parties))[appt["id"]]["lawyer_card"], "pending: no number"
     await appointment_service.confirm_appointment(appt["id"], parties["lawyer_id"], expected_version=0)
     rows = await _client_rows(parties)
-    assert rows[appt["id"]]["lawyer_card"]["phone"] == "+92-300-0000000"
+    assert "phone" not in rows[appt["id"]]["lawyer_card"]
     one = await appointment_service.get_appointment(appt["id"], parties["client_id"], "client")
-    assert one["lawyer_card"]["phone"] == "+92-300-0000000"
+    assert "phone" not in one["lawyer_card"]
 
 
 async def test_a_confirmed_video_consultation_does_not_carry_the_number(parties):

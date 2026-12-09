@@ -140,6 +140,21 @@ async def replay_owned_document(
     return _result(doc, rev, owner_id, rev.get("template_type") or doc["template_type"])
 
 
+async def _assert_template_allowed(owner_id: str, template_type: str) -> None:
+    """The admin's plan and "Shown to" for this template (2026-12-09): the
+    Urdu pleading, inheritance, labour and petition routes made documents from
+    a template the admin had put on a paid plan or hidden. Fails CLOSED: an
+    owner who cannot be read gets no document."""
+    from app.core.exceptions import ForbiddenError
+    from app.repositories.user_repo import UserRepository
+    from app.services import template_access
+    owner = await UserRepository().find_by_id(owner_id)
+    if not owner:
+        raise ForbiddenError("This account cannot create documents.")
+    await template_access.assert_visible(owner, template_type)
+    await template_access.assert_usable(owner, template_type)
+
+
 async def generate_owned_document(
     owner_id: str, template_type: str, fields: dict, *,
     idempotency_key: str | None = None,
@@ -148,6 +163,7 @@ async def generate_owned_document(
     """Produce a standalone document owned by `owner_id`, on whichever backend
     is live. Returns the legacy-shaped dict plus `revision_id`/`pdf_sha256`."""
     _validate(idempotency_key)
+    await _assert_template_allowed(owner_id, template_type)
     if not settings.documents_v2:
         from app.services import document_service
         doc = await document_service.generate_standalone(owner_id, template_type, fields)

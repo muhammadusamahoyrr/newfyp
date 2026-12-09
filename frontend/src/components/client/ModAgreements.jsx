@@ -25,7 +25,7 @@ import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
 import { isDraftCase, isEndedCase } from "@/lib/caseStatus.js";
 import { AGREEMENT_TEMPLATES } from "./agreementTemplates.js";
-import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement } from "@/lib/api.js";
+import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement, getAgreementPrefill, requestAgreementAmendment } from "@/lib/api.js";
 
 /* ══════════════════════════════════════════════════════
    MODULE: AGREEMENTS — 5-Step Wizard
@@ -54,8 +54,8 @@ const Btn = ({ children, primary, outline, danger, style, disabled, onClick, ...
     const variants = primary
         ? { background: t.grad1, color: "#1A2E35", boxShadow: `0 4px 16px ${t.primaryGlow}` }
         : danger
-            ? { background: "transparent", color: t.danger, border: `1.5px solid ${t.danger}` }
-            : { background: "transparent", color: t.textDim, border: `1.5px solid ${t.border}` };
+            ? { background: `${t.danger}1A`, color: t.danger, border: `1.5px solid ${t.danger}` }
+            : { background: t.inputBg, color: t.text, border: `1.5px solid ${t.border}` };
     return <button onClick={disabled ? undefined : onClick} style={{ ...base, ...variants, ...style }} {...p}>{children}</button>;
 };
 
@@ -164,6 +164,15 @@ const AG_STATUS_LABEL = { pending: "Pending", executed: "Signed", cancelled: "Re
 // is deliberately absent: no key means no `status` parameter.
 const AG_FILTER_STATUS = { Signed: "executed", Pending: "pending", Rejected: "cancelled" };
 
+// Pakistan's calendar day (2026-12-09).
+const AG_PKT_DAY = { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" };
+
+// Unsaved work in the builder (2026-12-09): read by the module's navigation,
+// which asks before leaving it. One builder is mounted at a time.
+const builderUnsaved = { current: false };
+const leaveBuilderOk = () => !builderUnsaved.current
+    || window.confirm("Leave the agreement you are writing? It has not been sent, and what you wrote will be lost.");
+
 const mapAgreement = (a, myId) => {
     const parties = a.parties || [];
     const me = parties.find(p => p.user_id === myId);
@@ -189,8 +198,11 @@ const mapAgreement = (a, myId) => {
         // every agreement -- the same shape of bug as the body in 3F. It comes
         // from the fetched document, below.
         createdBy: a.created_by || null,
-        needsMySig: a.status === "pending" && !!me && !me.signed,
-        date: a.created_at ? new Date(a.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "",
+        // Past its date it cannot be signed (2026-12-09): not "waiting on me".
+        expired: !!a.expired,
+        needsMySig: a.status === "pending" && !!me && !me.signed && !a.expired,
+        authorIsLawyer: a.author_is_lawyer ?? null,
+        date: a.created_at ? new Date(a.created_at).toLocaleDateString("en-GB", AG_PKT_DAY) : "",
         // An external signer has NO user_id, so `p.user_id !== myId` keeps them
         // — which is right — but `full_name` may be absent, and an empty name
         // in a dot-separated list reads as a missing party rather than an
@@ -424,7 +436,7 @@ const AG_ALL_CSS = `[data-ag-all] .al-head{display:flex;align-items:flex-end;jus
 [data-ag-all] .al-seg button{height:34px;padding:0 16px;border:0;border-radius:999px;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
 [data-ag-all] .al-seg button:hover{color:var(--ink);background:var(--hover-tint)}
 [data-ag-all] .al-seg button[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A);font-weight:700}
-[data-ag-all] .al-arch{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+[data-ag-all] .al-arch{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 [data-ag-all] .al-arch:hover{color:var(--ink);border-color:var(--muted)}
 [data-ag-all] .al-arch[aria-pressed="true"]{background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));color:var(--on-brand,#04212A);border-color:transparent}
 [data-ag-all] .al-table{border-radius:18px;border:1px solid color-mix(in srgb,var(--brand-text) 14%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,#fff 12%),var(--surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 14px 28px -16px rgba(0,0,0,.7)}
@@ -470,6 +482,7 @@ const AD_PATH = {
 
 /* How a row reads: its colour, chip, icon and the one button that moves it on. */
 const rowLook = (a) => {
+    if (a.expired) return { c: "#9aa8a6", chip: "Expired", icon: "x", act: "open" };
     if (a.needsMySig) return { c: AD_GOLD, chip: "Needs you", icon: a.isEngagementLetter ? "scale" : "pen", act: "sign" };
     if (a.status === "Signed") return { c: AD_MINT, chip: "Signed", icon: "check", act: "pdf" };
     if (a.status === "Rejected") return { c: AD_CORAL, chip: "Rejected", icon: "x", act: "open" };
@@ -483,16 +496,20 @@ const PageDashboard = ({ onNavigate }) => {
     const DIY_BUILDER_ENABLED = useAgreementBuilderOn() === true;   // the server's switch
     const [agmts, loading, , meta] = useMyAgreements(user?._id);
     const waitingMe = agmts.filter(a => a.needsMySig);
+    // Counted from the rows loaded; "+" says there are more than were read
+    // (2026-12-09), so the tiles never claim to be complete when they are not.
+    const more = (meta?.total ?? agmts.length) > agmts.length ? "+" : "";
     const stats = [
         // The server's total, not the loaded page's length.
         { label: "All agreements", val: meta?.total ?? agmts.length, c: AD_MINT, icon: "file" },
-        { label: "Waiting on me", val: waitingMe.length, c: AD_GOLD, icon: "pen", hot: waitingMe.length > 0 },
-        { label: "Waiting on others", val: agmts.filter(a => a.status === "Pending" && !a.needsMySig).length, c: AD_CYAN, icon: "clock" },
-        { label: "Signed by everyone", val: agmts.filter(a => a.status === "Signed").length, c: AD_LAV, icon: "check" },
+        { label: "Waiting on me", val: `${waitingMe.length}${more}`, c: AD_GOLD, icon: "pen", hot: waitingMe.length > 0 },
+        { label: "Waiting on others", val: `${agmts.filter(a => a.status === "Pending" && !a.needsMySig && !a.expired).length}${more}`, c: AD_CYAN, icon: "clock" },
+        { label: "Signed by everyone", val: `${agmts.filter(a => a.status === "Signed").length}${more}`, c: AD_LAV, icon: "check" },
     ];
     const download = async (a) => {
         const { error } = await downloadExecutedAgreement(a.id, `${a.name}.pdf`);
-        if (error) toast.show("\u274c " + (error.message || "Could not download it"), "danger");
+        // `error` is the server's message as a string (2026-12-09).
+        if (error) toast.show("\u274c " + (typeof error === "string" ? error : error.message || "Could not download it"), "danger");
         else toast.show("\u2b07 Downloaded", "success");
     };
     const recent = agmts.slice(0, 5);
@@ -585,7 +602,7 @@ const PageDashboard = ({ onNavigate }) => {
                             </div>
                             <span className="ad-chip">{look.chip}</span>
                             {look.act === "sign" ? (
-                                <button type="button" className="ad-btn solid" style={{ "--a": AD_MINT }} onClick={() => onNavigate("all", { filter: "Pending" })}>Sign</button>
+                                <button type="button" className="ad-btn solid" style={{ "--a": AD_MINT }} onClick={() => onNavigate("all", { filter: "Pending", focus: a.id })}>Sign</button>
                             ) : look.act === "pdf" ? (
                                 <button type="button" className="ad-btn" style={{ "--a": AD_LAV }} onClick={() => download(a)}>PDF ↓</button>
                             ) : (
@@ -841,7 +858,7 @@ const AG_TITLE_CSS = `.ag-nav{display:inline-flex;align-items:center;gap:8px;hei
 .ag-nav svg{transition:transform .2s}
 .ag-nav:active{transform:scale(.96)}
 .ag-nav:focus-visible{outline:2px solid #3fd0e0;outline-offset:2px}
-.ag-nav.back{border:1px solid var(--line-strong);background:transparent;color:var(--ink)}
+.ag-nav.back{border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink)}
 .ag-nav.back:hover{background:var(--surface);border-color:var(--muted)}
 .ag-nav.back:hover svg{transform:translateX(-3px)}
 .ag-nav.next{border:0;background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 8px 20px -10px rgba(28,156,102,.85)}
@@ -1216,7 +1233,7 @@ export async function loadMatterOptions() {
  * ({caseId, title, caseNumber, lawyerId, lawyerName}), the agreement is for
  * that matter from the start: its lawyer is already a REQUIRED signer and the
  * send carries `case_id`. Null = a standalone agreement, as before. */
-const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, onBackToMatter = null }) => {
+const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, onBackToMatter = null, followup = null }) => {
     const t = useTheme();
     const toast = useToast();
     const { user } = useAuth();
@@ -1243,10 +1260,12 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
             .catch(() => { if (live) setMatterOptions({ state: "error" }); });
         return () => { live = false; };
     }, []);
-    const [title, setTitle] = useState(template?.name || "New Agreement");
+    const [title, setTitle] = useState(followup?.title || template?.name || "New Agreement");
     // HTML from here on (the rich editor). A template's plain text becomes one
     // paragraph per line, every character escaped.
-    const [body, setBody] = useState(() => textToAgreementHtml(template?.body || ""));
+    const [body, setBody] = useState(() => (followup
+        ? (followup.body_format === "html" ? followup.body_html : textToAgreementHtml(followup.body_html || ""))
+        : textToAgreementHtml(template?.body || "")));
     // The Review step's copy: the SERVER's canonical form of `body`, which is
     // what is sent, hashed and signed. {loading, body, error}.
     const [review, setReview] = useState(null);
@@ -1276,7 +1295,13 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
     // Restored from the original builder design, which offered "Add Signers"
     // with an email option before the backend could honour either; the step was
     // narrowed to one registered counterparty in the meantime.
-    const [signers, setSigners] = useState(() => (matter?.lawyerId
+    const [signers, setSigners] = useState(() => (followup
+        // A revision or amendment goes to the same people as the original.
+        // Fixed: the server sends a follow-up only to the original's parties.
+        ? (followup.parties || []).slice(0, 2).map(p => (p.user_id
+            ? { kind: "user", user_id: p.user_id, name: p.full_name || "Signer", spec: "On the original agreement", required: true }
+            : { kind: "email", email: p.email || "", name: p.full_name || "", required: true }))
+        : matter?.lawyerId
         ? [{ kind: "user", user_id: matter.lawyerId, name: matter.lawyerName || "Your lawyer",
              spec: "Your lawyer on this case", required: true }]
         : []));   // {kind:'user'|'email', ...}
@@ -1291,6 +1316,26 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
     // drawn-signature capture fix was here, the honest upload limit was there.
     const [sig, setSig] = useState({ method: "canvas", data: "" });
     const [submitting, setSubmitting] = useState(false);
+    // What the builder opened with; anything beyond it is unsaved work.
+    const opened = useRef(null);
+    if (opened.current === null) opened.current = { title, body, signers: JSON.stringify(signers) };
+    const unsaved = !sentIdRef.current && (title !== opened.current.title || body !== opened.current.body
+        || JSON.stringify(signers) !== opened.current.signers || !!sig.data);
+    useEffect(() => {
+        builderUnsaved.current = unsaved;
+        if (!unsaved) return undefined;
+        const warn = e => { e.preventDefault(); e.returnValue = ""; };
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [unsaved]);
+    useEffect(() => () => { builderUnsaved.current = false; }, []);
+    // A revision or amendment stays on the original's case (the server holds
+    // it there): show that case, and do not offer another (2026-12-09).
+    useEffect(() => {
+        if (!followup?.case_id || matter || matterOptions?.state !== "ready") return;
+        const found = (matterOptions.options || []).find(o => o.caseId === followup.case_id);
+        setMatter(found || { caseId: followup.case_id, title: "The original agreement's case" });
+    }, [followup?.case_id, matter, matterOptions]);
     // The one-time links for invited signers, shown ONCE after a successful
     // send. The server stores only each token's hash, so this is the only
     // moment they can be read — closing this panel without copying them means
@@ -1309,6 +1354,20 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
     const sendKeyRef = useRef(idempotencyKey());
 
     const STEPS = ["Edit Agreement", "Add Signers", "Your Signature", "Review & Send"];
+    const followupBanner = followup ? (
+        <div role="note" data-followup-banner style={{ marginBottom: 16, padding: "12px 16px", borderRadius: 14,
+            background: `${t.accent || "#3EE0A1"}14`, border: `1px solid ${t.accent || "#3EE0A1"}45`, color: t.text, fontSize: 13.5, lineHeight: 1.55 }}>
+            <b>{followup.mode === "amend" ? "Preparing an amendment" : "Revising after changes were requested"}</b>
+            <div style={{ color: t.textMuted, marginTop: 2 }}>{followup.mode === "amend"
+                ? "The signed agreement stays as it is. Change only what needs changing below; everyone signs this amendment."
+                : "The declined agreement stays closed. Make the changes below and send the revised version."}</div>
+            {(followup.changes || []).length > 0 && (
+                <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                    {followup.changes.map((c, i) => <li key={i}>{c.clause ? <b>{c.clause}: </b> : null}{c.request}</li>)}
+                </ul>
+            )}
+        </div>
+    ) : null;
 
     // The creator plus this many others. Mirrors MAX_PARTIES on the server; the
     // server refuses beyond it either way, and the UI should not offer what
@@ -1442,6 +1501,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
 
     return (
         <div>
+            {followupBanner}
             {/* Header */}
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 24, marginBottom: 24 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
@@ -1479,7 +1539,8 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 borderRadius: 999, background: t.inputBg, border: `1px solid ${t.border}`,
                             }}>
                                 <select id="ag-for" aria-label="Which case this agreement is for" data-agreement-for-select value={matter?.caseId || ""}
-                                    disabled={!matterOptions || matterOptions.state !== "ready"}
+                                    disabled={!matterOptions || matterOptions.state !== "ready" || !!followup}
+                                    title={followup ? "A revision or amendment stays on the original agreement's case" : undefined}
                                     onChange={e => {
                                         const id = e.target.value;
                                         requestMatter(id ? (matterOptions?.options || []).find(o => o.caseId === id) || null : null);
@@ -1556,7 +1617,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                         <p style={{ margin: 0, fontSize: 12.5, color: t.textMuted }}>Your wording is kept. Nothing has been sent yet.</p>
                         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                             <button type="button" data-change-keep onClick={() => setPendingMatter(null)}
-                                style={{ height: 40, padding: "0 18px", borderRadius: 999, border: `1px solid ${t.border}`, background: "transparent", color: t.text, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                                style={{ height: 40, padding: "0 18px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                                 Keep {matter?.title ? `"${shortTitle(matter.title, 32)}"` : "it as it is"}</button>
                             <button type="button" data-change-confirm onClick={() => { const p = pendingMatter; setPendingMatter(null); chooseMatter(p.next, p.plan); }}
                                 style={{ height: 40, padding: "0 20px", borderRadius: 999, border: 0, background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)", fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
@@ -1649,7 +1710,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 }}>
                                     <div>
                                         <div style={{ fontSize: 11.5, fontWeight: 700, color: t.textMuted, textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: 4 }}>Full name</div>
-                                        <Input value={sg.name} placeholder="Their name"
+                                        <Input value={sg.name} maxLength={200} placeholder="Their name"
                                             onChange={e => updateSigner(i, { name: e.target.value })} />
                                     </div>
                                     <div>
@@ -1881,7 +1942,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 {matter.caseNumber && <span style={{ fontSize: 12.5, color: t.textMuted }}> · {matter.caseNumber}</span>}
                             </span>
                             <button type="button" data-review-change onClick={() => { setChoosingMatter(true); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}
-                                style={{ height: 34, padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: "transparent", color: t.text, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Change</button>
+                                style={{ height: 34, padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Change</button>
                         </div>
                     )}
                     <Card style={{ padding: 0, overflow: "hidden", marginBottom: 16 }}>
@@ -2075,7 +2136,10 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                     ? { user_id: sg.user_id }
                                     : { email: sg.email.trim(), full_name: sg.name?.trim() || null }),
                                 // The matter it is for (board 2); absent = standalone.
-                                ...(matter?.caseId ? { case_id: matter.caseId } : {}),
+                                ...(matter?.caseId ? { case_id: matter.caseId }
+                                    : followup?.case_id ? { case_id: followup.case_id } : {}),
+                                // A revision / amendment links back to its source (2026-12-08).
+                                ...(followup ? { derived_from: { agreement_id: followup.source_id, kind: followup.mode } } : {}),
                                 method: sig.method,
                                 signature_data: sig.data,
                                 consent: true,
@@ -2097,6 +2161,14 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 setSubmitting(false); return;
                             }
                             sentIdRef.current = res.data?._id || res.data?.id || null;
+                            builderUnsaved.current = false;   // sent: nothing to lose
+                            // A replay of an earlier send that DID go through
+                            // carries no links (2026-12-09): say where they are.
+                            if (res.data?.replayed && signers.some(sg => sg.kind === "email")) {
+                                toast.show("This agreement was already sent by your earlier attempt. Signing links are shown only once \u2014 open it and use Resend link for an invited signer.", "warn", 9000);
+                                finish();
+                                return;
+                            }
                             const waiting = signers.map(sg => sg.name || sg.email).join(" and ");
                             toast.show(`✅ Signed & sent — awaiting ${waiting}`, "success", 4000);
 
@@ -2324,15 +2396,15 @@ const RowMenu = ({ agreement, archivedView, onOpen, onDownload, onArchive, onUna
                 onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
                 style={{
                     width: 32, height: 32, borderRadius: 9,
-                    border: `1px solid ${open ? t.primary : "transparent"}`,
-                    background: open ? t.primaryGlow : "transparent",
+                    border: `1px solid ${open ? t.primary : t.border}`,
+                    background: open ? t.primaryGlow : t.inputBg,
                     color: open ? t.primary : t.text,
                     cursor: "pointer", fontSize: 20, fontWeight: 800, lineHeight: 1,
                     display: "flex", alignItems: "center", justifyContent: "center",
                     letterSpacing: "1px",
                 }}
                 onMouseEnter={e => { if (!open) e.currentTarget.style.background = t.inputBg; }}
-                onMouseLeave={e => { if (!open) e.currentTarget.style.background = "transparent"; }}
+                onMouseLeave={e => { if (!open) e.currentTarget.style.background = t.inputBg; }}
             >⋮</button>
 
             {open && (
@@ -2350,6 +2422,10 @@ const RowMenu = ({ agreement, archivedView, onOpen, onDownload, onArchive, onUna
                     <div style={{ height: 1, background: t.border, margin: "5px 0" }} />
                     {archivedView
                         ? item("Restore to my list", onUnarchive)
+                        // Not while it waits for YOUR signature (2026-12-09):
+                        // removed, nothing reminded you of it again. Sign or
+                        // decline it first.
+                        : agreement.needsMySig ? null
                         : item("Remove from my list", onArchive, t.danger)}
                 </div>
             )}
@@ -2357,7 +2433,7 @@ const RowMenu = ({ agreement, archivedView, onOpen, onDownload, onArchive, onUna
     );
 };
 
-const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId = null }) => {
+const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId = null, onFollowup = null }) => {
     const t = useTheme();
     const toast = useToast();
     const { user } = useAuth();
@@ -2403,6 +2479,35 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
     const [doc, setDoc] = useState(null);
     const openSeq = useRef(0);
     const focusDone = useRef(null);
+    // Request amendment (2026-12-08): a signer asks the author to amend an
+    // executed agreement. The author prepares it in the builder.
+    const [amendOpen, setAmendOpen] = useState(false);
+    const [amendRows, setAmendRows] = useState([{ clause: "", request: "" }]);
+    const [amendNote, setAmendNote] = useState("");
+    const [followBusy, setFollowBusy] = useState(false);
+    const startFollowup = async (mode) => {
+        if (!viewing || followBusy) return;
+        setFollowBusy(true);
+        const { data, error } = await getAgreementPrefill(viewing.id, mode);
+        setFollowBusy(false);
+        if (error || !data) { toast.show("\u274c " + (error?.message || "Could not open the builder"), "danger"); return; }
+        if (onFollowup) onFollowup(data);
+    };
+    const sendAmendRequest = async () => {
+        // A row with a clause but a blank or very short request used to be
+        // dropped without a word; the request went out without it.
+        const typed = amendRows.map(r => ({ clause: r.clause.trim() || null, request: r.request.trim() })).filter(r => r.clause || r.request);
+        if (typed.some(r => r.request.length < 3)) { toast.show("\u26a0\ufe0f Each change needs a request of 3 characters or more. Finish or remove the empty one.", "warn"); return; }
+        const rows = typed;
+        if (!rows.length) { toast.show("\u26a0\ufe0f Write at least one change", "warn"); return; }
+        setFollowBusy(true);
+        const { data, error } = await requestAgreementAmendment(viewing.id, rows, amendNote);
+        setFollowBusy(false);
+        if (error) { toast.show("\u274c " + (error.message || "Could not send the request"), "danger"); return; }
+        toast.show("Amendment requested \u2014 the author has been notified", "success");
+        setDoc(d => (d ? { ...d, amendments: data?.amendment_requests || d.amendments } : d));
+        setAmendOpen(false);
+    };
 
     // The OPEN agreement follows live changes too (2026-11-25): the list
     // refreshes itself, but the open view is a copy of the row it was opened
@@ -2447,7 +2552,10 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
         }
         setDoc({ loading: false, body: data.body_html ?? "", format: data.body_format,
                  eto: data.eto_classification,
-                 expiresAt: data.expires_at || null, error: null });
+                 expiresAt: data.expires_at || null, error: null,
+                 derivedFrom: data.derived_from || null, followups: data.followups || [],
+                 amendments: data.amendment_requests || [], declined: data.declined || null,
+                 authorIsLawyer: !!data.author_is_lawyer });
     };
     useEffect(() => {
         if (!focusAgreementId || focusDone.current === focusAgreementId || loading || paging.error) return;
@@ -2459,8 +2567,24 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
     // `openAgreement` intentionally reads the row that was just loaded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusAgreementId, loading, agmts, paging.hasMore, paging.loadMore, paging.error]);
-    const focusAgreementMissing = !!focusAgreementId && !loading && !paging.error && !paging.hasMore
+    const notInList = !!focusAgreementId && !loading && !paging.error && !paging.hasMore
         && !agmts.some(a => String(a.id) === String(focusAgreementId));
+    // Not in this list (archived, or another filter): opened by id instead
+    // (2026-12-09); "no longer available" only when the server says so.
+    const [focusGone, setFocusGone] = useState(false);
+    useEffect(() => {
+        if (!notInList || focusDone.current === focusAgreementId) return undefined;
+        let live = true;
+        focusDone.current = focusAgreementId;
+        getAgreement(focusAgreementId).then(({ data, error }) => {
+            if (!live) return;
+            if (error || !data) { setFocusGone(true); return; }
+            openAgreement(mapAgreement(data, user?._id));
+        }).catch(() => { if (live) setFocusGone(true); });
+        return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [notInList, focusAgreementId]);
+    const focusAgreementMissing = notInList && focusGone;
 
     const doArchive = async (a) => {
         const { error } = await archiveAgreement(a.id);
@@ -2487,7 +2611,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
     const doDownloadRow = async (a) => {
         const { error } = await downloadExecutedAgreement(a.id, `${a.name}.pdf`);
         if (error) {
-            toast.show("\u274c " + (error.message || "Could not download it"), "danger");
+            toast.show("\u274c " + (typeof error === "string" ? error : error.message || "Could not download it"), "danger");
             return;
         }
         toast.show("\u2b07 Downloaded", "success");
@@ -2555,7 +2679,10 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
     };
 
     const doSign = async () => {
-        if (!signSig.data) {
+        // What goes is what the paper shows (2026-12-09): the ADOPTED
+        // signature, never the pad's live state -- reopening the pad to
+        // change it and cancelling used to send the half-drawn one.
+        if (!adopted?.data) {
             toast.show("⚠️ Add your signature first — draw, type or upload", "warn");
             return;
         }
@@ -2565,7 +2692,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
         }
         setSignBusy(true);
         const { data, error } = await signAgreement(
-            viewing.id, signSig.method, signSig.data, true);
+            viewing.id, adopted.method, adopted.data, true);
         setSignBusy(false);
         if (error) { toast.show("❌ " + (error.message || "Failed to sign"), "danger"); return; }
         // The window stays open and says so (like the lawyer side): the
@@ -2576,12 +2703,26 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
         reload();
     };
 
+    // "Request changes" (2026-12-09): the server and the lawyer page had it;
+    // the client could only decline outright.
+    const [changeMode, setChangeMode] = useState(false);
+    const [changeRows, setChangeRows] = useState([{ clause: "", request: "" }]);
     const doDecline = async () => {
+        let changes = null;
+        if (changeMode) {
+            changes = changeRows.map(r => ({ clause: r.clause.trim() || null, request: r.request.trim() }))
+                .filter(r => r.clause || r.request);
+            if (!changes.length || changes.some(r => r.request.length < 3)) {
+                toast.show("⚠️ Write each change you need (3 characters or more), or remove the empty one.", "warn");
+                return;
+            }
+        }
         setDeclineBusy(true);
-        const { error } = await declineAgreement(viewing.id, declineReason);
+        const { error } = await declineAgreement(viewing.id, declineReason, changes);
         setDeclineBusy(false);
         if (error) { toast.show("❌ " + (error.message || "Failed to decline"), "danger"); return; }
-        toast.show("Agreement declined — the other party has been notified", "info", 4000);
+        toast.show(changes ? "Changes requested — the sender has been notified" : "Agreement declined — the other party has been notified", "info", 4000);
+        setChangeMode(false); setChangeRows([{ clause: "", request: "" }]);
         closeView();
         reload();
     };
@@ -2717,7 +2858,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                             </div>
 
                             {/* STATUS */}
-                            <span className="al-chip"><i />{a.needsMySig ? "Needs you" : a.status}</span>
+                            <span className="al-chip"><i />{a.expired ? "Expired" : a.needsMySig ? "Needs you" : a.status}</span>
 
                             {/* PROGRESS */}
                             <div>
@@ -2787,12 +2928,13 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                 const waitingFor = others.filter(p => !p.signed);
                 const statusLine = viewing.rawStatus === "executed" ? "Signed by everyone"
                     : viewing.rawStatus === "cancelled" ? "Declined — this agreement has ended"
+                    : viewing.expired ? "Expired — it can no longer be signed. Ask the sender for a new one if you still need it."
                     : viewing.needsMySig ? `From ${names(others) || "the other party"} — waiting for your signature`
                     : waitingFor.length ? `You signed — waiting for ${names(waitingFor)}` : "Waiting for the other signatures";
                 // GATED ON THE BODY: no signing text nobody saw.
                 const signing = !!(viewing.needsMySig && doc && !doc.loading && !doc.error);
                 const reading = signing && !doneInfo;
-                const signedOn = iso => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+                const signedOn = iso => iso ? new Date(iso).toLocaleDateString("en-GB", AG_PKT_DAY) : "";
                 const chipBtn = { height: 40, padding: "0 16px", borderRadius: 10, border: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 700,
                     display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, whiteSpace: "nowrap" };
                 const mint = { ...chipBtn, background: "linear-gradient(135deg,#3EE0A1,#2EC4D6)", color: "#04212A" };
@@ -2830,7 +2972,11 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                         {menuOpen && (
                                             <div role="menu" onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 0, top: 38, zIndex: 4, width: 230, padding: 6, borderRadius: 12,
                                                 background: t.surface, border: `1px solid ${t.border}`, boxShadow: "0 20px 40px -16px rgba(0,0,0,.8)" }}>
-                                                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setDeclineOpen(true); }}
+                                                <button type="button" role="menuitem" data-request-changes onClick={() => { setMenuOpen(false); setChangeMode(true); setDeclineOpen(true); }}
+                                                    style={{ width: "100%", height: 40, marginBottom: 4, padding: "0 12px", borderRadius: 8, border: 0, background: `${t.warn}1A`, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: t.text }}>
+                                                    Request changes…
+                                                </button>
+                                                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setChangeMode(false); setDeclineOpen(true); }}
                                                     style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: 8, border: 0, background: `${t.danger}14`, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: t.danger }}>
                                                     Decline to sign…
                                                 </button>
@@ -2860,11 +3006,50 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                             {viewing.declined.by_user_id && viewing.declined.by_user_id === user?._id
                                                 ? "You declined this agreement"
                                                 : `Declined by ${viewing.declined.by_name || "a party"}`}
-                                            {viewing.declined.at ? ` on ${new Date(viewing.declined.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}
+                                            {viewing.declined.at ? ` on ${new Date(viewing.declined.at).toLocaleDateString("en-GB", AG_PKT_DAY)}` : ""}
                                         </div>
                                         <div data-decline-reason style={{ fontSize: 12.5, color: t.textMuted, marginTop: 4, whiteSpace: "pre-wrap" }}>
-                                            {viewing.declined.reason ? `Reason: ${viewing.declined.reason}` : "No reason was given."}
+                                            {viewing.declined.reason ? `${viewing.declined.kind === "changes_requested" ? "Note" : "Reason"}: ${viewing.declined.reason}`
+                                                : viewing.declined.kind === "changes_requested" ? "" : "No reason was given."}
                                         </div>
+                                        {viewing.declined.kind === "changes_requested" && (viewing.declined.changes || []).length > 0 && (
+                                            <div data-requested-changes style={{ marginTop: 8, fontSize: 13, color: t.text }}>
+                                                <b>Changes asked for:</b>
+                                                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                                                    {viewing.declined.changes.map((c, i) => <li key={i}>{c.clause ? <b>{c.clause}: </b> : null}{c.request}</li>)}
+                                                </ul>
+                                            </div>
+                                        )}
+                                        {/* The author revises after ANY decline (an invited
+                                            signer's decline is a plain one); a lawyer cannot
+                                            write in the app, so on theirs the party may
+                                            (2026-12-09). */}
+                                        {(viewing.createdBy === user?._id || doc?.authorIsLawyer) && DIY_BUILDER_ENABLED
+                                            && !(doc?.followups || []).length && (
+                                            <button type="button" data-revise-resend disabled={followBusy} onClick={() => startFollowup("revise")}
+                                                style={{ ...mint, height: 36, fontSize: 13, marginTop: 10 }}>
+                                                {followBusy ? "Opening…" : "Revise & resend"}
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Where it came from and what followed it (2026-12-08). */}
+                                {(doc?.derivedFrom || (doc?.followups || []).length > 0 || (doc?.amendments || []).length > 0) && (
+                                    <div data-followup-strip style={{ marginBottom: 14, padding: "12px 14px", borderRadius: 12, background: t.surface,
+                                        border: `1px solid ${t.border}`, fontSize: 13, color: t.text, lineHeight: 1.55, display: "flex", flexDirection: "column", gap: 8 }}>
+                                        {doc.derivedFrom && <div data-derived-from>{doc.derivedFrom.kind === "amend" ? "Amends " : "Revised version of "}<b>{doc.derivedFrom.title || "an earlier agreement"}</b></div>}
+                                        {(doc.amendments || []).map(r => (
+                                            <div key={r.id} data-amendment-request={r.status}>
+                                                <b>Amendment requested by {r.by_name || "a party"}</b> · {r.status === "answered" ? "answered" : "waiting for the author"}{r.note ? ` \u2014 ${r.note}` : ""}
+                                                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                                                    {(r.changes || []).map((c, i) => <li key={i}>{c.clause ? <b>{c.clause}: </b> : null}{c.request}</li>)}
+                                                </ul>
+                                            </div>
+                                        ))}
+                                        {(doc.followups || []).map(f => (
+                                            <div key={f.agreement_id} data-followup={f.kind}>{f.kind === "amend" ? "Amended by " : "Replaced by a revised version: "}<b>{f.title || "a newer agreement"}</b></div>
+                                        ))}
                                     </div>
                                 )}
 
@@ -2997,9 +3182,23 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                 {/* Only once EXECUTED: the server refuses a PDF before. */}
                                 {viewing.rawStatus === "executed" && doc && !doc.loading && !doc.error && (
                                     <div style={{ marginTop: 16 }}>
+                                        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                                         <button type="button" disabled={downloading} onClick={doDownload} style={{ ...mint, cursor: downloading ? "not-allowed" : "pointer" }}>
                                             <LIcon name="download" size={15} stroke={2} />{downloading ? "Preparing…" : "Download signed copy"}
                                         </button>
+                                        {(viewing.createdBy === user?._id || doc?.authorIsLawyer) && DIY_BUILDER_ENABLED && (
+                                            <button type="button" data-prepare-amendment disabled={followBusy} onClick={() => startFollowup("amend")}
+                                                title="Write an amendment. This agreement stays exactly as signed." style={neutral}>
+                                                {followBusy ? "Opening…" : "Prepare amendment"}
+                                            </button>
+                                        )}
+                                        {viewing.createdBy !== user?._id && !doc?.authorIsLawyer && (
+                                            <button type="button" data-request-amendment onClick={() => { setAmendRows([{ clause: "", request: "" }]); setAmendNote(""); setAmendOpen(true); }}
+                                                title="Ask the author to send an amendment. This agreement stays as signed." style={neutral}>
+                                                Request amendment
+                                            </button>
+                                        )}
+                                        </div>
                                         <div style={{ fontSize: 12, color: t.textFaint, marginTop: 7, lineHeight: 1.5 }}>
                                             Includes the signature record: who signed, how, when the
                                             server recorded it, and the digest of the signed text.
@@ -3008,6 +3207,38 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                 )}
                             </div>
                         </div>
+
+                        {amendOpen && (
+                            <div style={overlay} onClick={() => setAmendOpen(false)}>
+                                <div data-amend-dialog onClick={e => e.stopPropagation()} style={dialog}>
+                                    <div style={{ fontSize: 20, fontWeight: 800, color: t.text }}>Request an amendment</div>
+                                    <div style={{ fontSize: 13.5, color: t.textMuted, marginTop: 4, lineHeight: 1.5 }}>
+                                        This agreement stays exactly as signed. The author is asked to send an &ldquo;Amendment to &hellip;&rdquo; agreement, which everyone signs again.
+                                    </div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 16 }}>
+                                        {amendRows.map((r, i) => (
+                                            <div key={i} style={{ display: "grid", gridTemplateColumns: "150px 1fr auto", gap: 8, alignItems: "start" }}>
+                                                <Input value={r.clause} maxLength={120} placeholder="Clause (optional)" aria-label={`Clause ${i + 1}`}
+                                                    onChange={e => setAmendRows(rs => rs.map((x, j) => j === i ? { ...x, clause: e.target.value } : x))} />
+                                                <textarea value={r.request} maxLength={600} rows={2} placeholder="What should change?" aria-label={`Change ${i + 1}`}
+                                                    onChange={e => setAmendRows(rs => rs.map((x, j) => j === i ? { ...x, request: e.target.value } : x))}
+                                                    style={{ boxSizing: "border-box", border: `1px solid ${t.border}`, borderRadius: 10, background: t.inputBg, color: t.text, fontSize: 13.5, padding: "9px 10px", outline: "none", fontFamily: "inherit", resize: "vertical" }} />
+                                                <button type="button" aria-label="Remove this change" disabled={amendRows.length === 1}
+                                                    onClick={() => setAmendRows(rs => rs.filter((_, j) => j !== i))} style={{ ...neutral, width: 40, padding: 0 }}>\u2715</button>
+                                            </div>
+                                        ))}
+                                        {amendRows.length < 10 && (
+                                            <button type="button" onClick={() => setAmendRows(rs => [...rs, { clause: "", request: "" }])} style={{ ...neutral, alignSelf: "flex-start", height: 34, fontSize: 13 }}>+ Add another change</button>
+                                        )}
+                                        <Input value={amendNote} maxLength={1000} placeholder="Note for the author (optional)" onChange={e => setAmendNote(e.target.value)} />
+                                    </div>
+                                    <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16 }}>
+                                        <button type="button" disabled={followBusy} onClick={() => setAmendOpen(false)} style={neutral}>Cancel</button>
+                                        <button type="button" data-send-amend disabled={followBusy} onClick={sendAmendRequest} style={mint}>{followBusy ? "Sending…" : "Send amendment request"}</button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* The signature popup, from "Sign here". */}
                         {reading && signOpen && (
@@ -3054,14 +3285,33 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                             <div style={overlay} onClick={() => { setDeclineOpen(false); setDeclineReason(""); }}>
                                 <div data-decline-dialog onClick={e => e.stopPropagation()} style={dialog}>
                                     <div style={{ fontSize: 12, fontWeight: 700, color: t.danger, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 10 }}>
-                                        Decline — this ends the agreement and cannot be undone
+                                        {changeMode ? "Request changes — this agreement ends, and the sender can send a revised one"
+                                            : "Decline — this ends the agreement and cannot be undone"}
                                     </div>
-                                    <Input placeholder="Reason (optional — the other party will see this)" value={declineReason} maxLength={2000}
+                                    {changeMode && (
+                                        <div data-change-rows style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                                            {changeRows.map((r, i) => (
+                                                <div key={i} style={{ display: "flex", gap: 8 }}>
+                                                    <Input placeholder="Clause (optional)" value={r.clause} maxLength={200}
+                                                        onChange={e => setChangeRows(rows => rows.map((x, j) => j === i ? { ...x, clause: e.target.value } : x))} style={{ width: 160 }} />
+                                                    <Input placeholder="What should change" value={r.request} maxLength={1000}
+                                                        onChange={e => setChangeRows(rows => rows.map((x, j) => j === i ? { ...x, request: e.target.value } : x))} style={{ flex: 1 }} />
+                                                    {changeRows.length > 1 && (
+                                                        <button type="button" aria-label="Remove this change" onClick={() => setChangeRows(rows => rows.filter((_, j) => j !== i))} style={neutral}>✕</button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                            {changeRows.length < 10 && (
+                                                <button type="button" onClick={() => setChangeRows(rows => [...rows, { clause: "", request: "" }])} style={{ ...neutral, alignSelf: "flex-start" }}>+ Add another change</button>
+                                            )}
+                                        </div>
+                                    )}
+                                    <Input placeholder={changeMode ? "Note (optional)" : "Reason (optional — the other party will see this)"} value={declineReason} maxLength={2000}
                                         onChange={e => setDeclineReason(e.target.value)} style={{ width: "100%" }} />
                                     <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
                                         <button type="button" disabled={declineBusy} onClick={() => { setDeclineOpen(false); setDeclineReason(""); }} style={neutral}>Keep reviewing</button>
                                         <button type="button" disabled={declineBusy} onClick={doDecline}
-                                            style={{ ...chipBtn, background: t.danger, color: "#fff" }}>{declineBusy ? "Declining…" : "Confirm decline"}</button>
+                                            style={{ ...chipBtn, background: t.danger, color: "#fff" }}>{declineBusy ? "Sending…" : changeMode ? "Send changes & close" : "Confirm decline"}</button>
                                     </div>
                                 </div>
                             </div>
@@ -3177,15 +3427,33 @@ function ModAgreements() {
     useEffect(() => {
         if (builderOn === false && (page === "create" || page === "templates")) setPage("dashboard");
     }, [builderOn, page]);
+    const pageRef = useRef(page);
+    pageRef.current = page;
+    // A notification link while the module is already open (2026-12-09): the
+    // page was chosen once at mount, so a new ?agreement= opened nothing.
+    useEffect(() => {
+        if (!agreementParam || pageRef.current === "all") return;
+        if (pageRef.current === "create" && !leaveBuilderOk()) return;
+        builderUnsaved.current = false;
+        setAllFilter("All");
+        setPage("all");
+    }, [agreementParam]);
     const [selectedTemplate, setSelectedTemplate] = useState(null);
+    // A revision / amendment prefill (2026-12-08), handed to the builder.
+    const [followup, setFollowup] = useState(null);
 
     /* Parked pages are unreachable by ROUTE, not merely unlinked. Removing the
        sidebar entries alone would leave `create` reachable from the dashboard's
        own call-to-action and from any stale state, landing the user in a wizard
        whose last click the server refuses. */
     const [allFilter, setAllFilter] = useState("All");   // the list's opening filter
+    const [focusId, setFocusId] = useState(null);
     const navigate = (p, opts) => {
+        if (pageRef.current === "create" && p !== "create" && !leaveBuilderOk()) return;
+        builderUnsaved.current = false;
+        setFocusId(opts?.focus || null);
         setAllFilter(opts?.filter || "All");
+        if (p !== "create") setFollowup(null);
         // A ref, not the render's value: the sidebar listener below is set once.
         setPage(builderRef.current === false && (p === "create" || p === "templates")
             ? "all" : p);
@@ -3231,17 +3499,19 @@ function ModAgreements() {
                             </>) : <span style={{ color: t.textMuted }}>Opening the agreement for this matter…</span>}
                             {matterState?.state !== "loading" && (
                                 <div style={{ display: "flex", gap: 10 }}>
-                                    <button type="button" onClick={backToMatter} style={{ height: 36, padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: "transparent", color: t.text, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Back to the matter</button>
+                                    <button type="button" onClick={backToMatter} style={{ height: 36, padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Back to the matter</button>
                                 </div>
                             )}
                         </div>
                     )}
                     {DIY_BUILDER_ENABLED && page === "create" && (!caseParam || matterState?.state === "ready") && (
-                        <PageCreate key={matterState?.matter?.caseId || "standalone"} template={selectedTemplate}
+                        <PageCreate key={followup ? `fu-${followup.source_id}-${followup.mode}` : (matterState?.matter?.caseId || "standalone")}
+                            template={followup ? null : selectedTemplate} followup={followup}
                             onNavigate={navigate} onDone={() => navigate("all")}
                             matter={caseParam ? matterState.matter : null} onBackToMatter={backToMatter} />
                     )}
-                    {page === "all" && <PageAllAgreements key={allFilter} onNavigate={navigate} initialFilter={allFilter} focusAgreementId={agreementParam} />}
+                    {page === "all" && <PageAllAgreements key={allFilter} onNavigate={navigate} initialFilter={allFilter} focusAgreementId={focusId || agreementParam}
+                        onFollowup={(pre) => { setFollowup(pre); setPage("create"); }} />}
                 </div>
             </div>
         </div>

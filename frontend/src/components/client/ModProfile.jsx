@@ -208,6 +208,7 @@ const ModProfile = () => {
     const saveField = async (key, value) => {
         const v = String(value ?? "").trim();
         if (key === "full_name" && !v) { toast.show("Your name cannot be empty.", "warn", 2500); return; }
+        if (key === "full_name" && (v.length < 2 || v.length > 100)) { toast.show("Your name must be 2 to 100 characters.", "warn", 2500); return; }
         setSaving(true);
         const payload = { [key]: v };
         const { error } = await updateMe(payload);
@@ -274,6 +275,8 @@ const ModProfile = () => {
             <ConfirmDialog isOpen={delConfirm} isDanger title="Close your account?"
                 message={"This cannot be undone. Your personal details are erased and you are signed out everywhere. Case, payment and audit records are kept where the law or another party's rights require it. Enter your password below to confirm."}
                 onConfirm={handleDeleteConfirm} onCancel={() => { setDelConfirm(false); setDelPassword(""); }}>
+                {/* For password managers: whose password this is (2026-12-09). */}
+                <input type="text" name="username" autoComplete="username" value={user?.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                 <ThemedInput type="password" value={delPassword} autoComplete="current-password"
                     onChange={e => setDelPassword(e.target.value)} placeholder="Your password" />
             </ConfirmDialog>
@@ -493,6 +496,8 @@ const ModProfile = () => {
                         <section className="pc-card pc-sec" style={{ "--c": "#6addeb" }}>
                             <h2 className="pc-h" style={{ marginBottom: 14 }}>Change password</h2>
                             <div className="pc-pw">
+                                {/* For password managers: whose password this is (2026-12-09). */}
+                                <input type="text" name="username" autoComplete="username" value={user?.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                                 {[["current", "Current password", "current-password"], ["next", "New password", "new-password"], ["confirm", "Confirm new password", "new-password"]].map(([k, label, ac]) => (
                                     <label key={k}>
                                         {label}

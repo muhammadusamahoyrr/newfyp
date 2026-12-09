@@ -147,6 +147,9 @@ class CaseConfirm(BaseModel):
 class MessageAdd(BaseModel):
     # Not empty, not a wall of text: a message is read on a phone.
     text: _text(4000, 1)
+    # One key per message the sender typed (2026-12-09): a retry after a lost
+    # reply returns the stored message instead of sending it twice.
+    client_key: str | None = Field(default=None, max_length=100)
 
 
 class TaskAdd(BaseModel):

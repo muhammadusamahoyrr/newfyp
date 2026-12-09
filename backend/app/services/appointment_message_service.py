@@ -35,7 +35,7 @@ a second delivery of the same notice a no-op.
 """
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from pymongo import DESCENDING
 from pymongo.errors import DuplicateKeyError
@@ -67,10 +67,24 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+THREAD_OPEN_AFTER = timedelta(days=7)
+
+
 def thread_state(appt: dict) -> dict:
     """THE lifecycle rule, for both reading and sending."""
     status = str(appt.get("status") or "")
+    # Closed when the engagement it belonged to ended (2026-12-09).
+    if appt.get("thread_closed"):
+        return {"can_send": False, "send_state": "read_only", "appointment_status": status}
     if status == AppointmentStatus.CONFIRMED.value:
+        # A week after the meeting the chat closes even if no outcome was
+        # marked (2026-12-09): it stayed writable for ever.
+        at = appt.get("scheduled_at")
+        if isinstance(at, datetime):
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > at + THREAD_OPEN_AFTER:
+                return {"can_send": False, "send_state": "read_only", "appointment_status": status}
         return {"can_send": True, "send_state": "open", "appointment_status": status}
     if status == AppointmentStatus.PENDING.value:
         return {"can_send": False, "send_state": "awaiting_confirmation", "appointment_status": status}
@@ -201,7 +215,8 @@ async def _insert_while_confirmed(appt_id: str, doc: dict) -> bool:
 
     async def operation(session):
         res = await get_appointments_col().update_one(
-            {"_id": appt_id, "status": AppointmentStatus.CONFIRMED.value},
+            {"_id": appt_id, "status": AppointmentStatus.CONFIRMED.value,
+             "thread_closed": {"$ne": True}},
             {"$set": {"last_message_at": doc["created_at"]}}, session=session)
         if res.matched_count == 0:
             return False
@@ -238,6 +253,10 @@ async def send_message(appointment_id: str, user: dict, text: str, idempotency_k
             "Messages open once the lawyer confirms this appointment."
             if state["send_state"] == "awaiting_confirmation"
             else "This conversation is closed: the appointment has ended. You can still read it.")
+    # The other side can read it (2026-12-09): active, and Appointments on.
+    other_id = appt.get("client_id") if role == "lawyer" else appt.get("lawyer_id")
+    from app.services.case_service import _assert_can_receive_appt
+    await _assert_can_receive_appt(other_id, "client" if role == "lawyer" else "lawyer")
 
     doc = {
         "_id": secrets.token_urlsafe(16),

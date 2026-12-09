@@ -41,7 +41,15 @@ export default function ShareLinkDialog({ row, onClose }) {
     };
     const revoke = async (id) => {
         const r = await revokeShareLink(row.id, id);
-        if (!r?.error) { if (made && links.items[0]?.id === id) setMade(null); load(); }
+        if (r?.error) {
+            // Said (2026-12-09): a failed "Turn off" left the client believing
+            // the link was off while it still worked.
+            setProblem(r.error.message || "The link could not be turned off. Try again.");
+            return;
+        }
+        setProblem(null);
+        if (made && links.items[0]?.id === id) setMade(null);
+        load();
     };
     const when = (iso) => formatPkt(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 

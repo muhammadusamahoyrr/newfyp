@@ -150,6 +150,28 @@ export function ViewToolsButton({ on, onToggle }) {
     );
 }
 
+/* How much empty margin to trim from each side, in PDF points: the gap
+   between the text and the page edge, less a 30pt border so it still reads as
+   paper. Never more than a fifth of the page; 0 when there is no text. */
+export async function sideMargin(page) {
+    try {
+        const natural = page.getViewport({ scale: 1 });
+        const { items } = await page.getTextContent();
+        let left = Infinity, right = -Infinity;
+        for (const it of items) {
+            if (!it.str || !it.str.trim() || !it.transform) continue;
+            const x = it.transform[4];
+            left = Math.min(left, x);
+            right = Math.max(right, x + (it.width || 0));
+        }
+        if (!Number.isFinite(left) || right <= left) return 0;
+        const gap = Math.min(left, natural.width - right) - 30;
+        return Math.max(0, Math.min(gap, natural.width / 5));
+    } catch {
+        return 0;
+    }
+}
+
 export default function ReviewPdfView({ url, label, notice = null, tools = false, onTools = () => {} }) {
     const scrollRef = useRef(null);
     const canvasRefs = useRef([]);
@@ -208,12 +230,22 @@ export default function ReviewPdfView({ url, label, notice = null, tools = false
         (async () => {
             try {
                 const texts = [];
+                // Trim the page's empty side margins (2026-12-07). A generated
+                // A4 page has wide margins, so at "fit width" the words came
+                // out small on a big white sheet. The same trim is used for
+                // every page, measured from the text on the first one.
+                const crop = await sideMargin(await pdf.getPage(1));
+                if (cancelled) return;
                 for (let n = 1; n <= pdf.numPages; n++) {
                     const p = await pdf.getPage(n);
                     if (cancelled) return;
                     const natural = p.getViewport({ scale: 1 });
-                    const fit = Math.min(width, 1120) / natural.width;
-                    const viewport = p.getViewport({ scale: fit * zoom });
+                    const shown = natural.width - 2 * crop;
+                    const fit = Math.min(width, 1120) / shown;
+                    const scale = fit * zoom;
+                    const full = p.getViewport({ scale });
+                    const viewport = p.getViewport({ scale, offsetX: -crop * scale });
+                    viewport.width = full.width - 2 * crop * scale;
                     const canvas = canvasRefs.current[n - 1];
                     const ctx = canvas?.getContext("2d");
                     if (!canvas || !ctx) continue;

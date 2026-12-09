@@ -71,6 +71,8 @@ _STEPS = ("evidence", "ocr", "row")
 REASON_UNCONVERTED = "retention:unconverted_intake"
 REASON_CLOSED_CASE = "retention:closed_case"
 REASON_ABANDONED_DRAFT = "retention:abandoned_draft"
+REASON_ORPHANED = "retention:orphaned_intake"
+REASON_ACCOUNT_CLOSED = "client:account_closed"
 
 
 def _now() -> datetime:
@@ -230,7 +232,7 @@ def _destroy_evidence(paths: list[str], directory: str | None) -> None:
 
 # ── the sweeps ──────────────────────────────────────────────────────────────
 
-async def _sweep(candidates: list[dict], *, reason: str, dry_run: bool) -> dict:
+async def _sweep(candidates: list[dict], *, reason: str, dry_run: bool, after=None) -> dict:
     """Apply one policy's candidates, isolating failures between records."""
     enabled = settings.intake_deletion_enabled
     destructive = enabled and not dry_run
@@ -255,6 +257,11 @@ async def _sweep(candidates: list[dict], *, reason: str, dry_run: bool) -> dict:
             held += 1
         elif result.get("status") == "deleted":
             deleted += 1
+            if after is not None:
+                try:
+                    await after(intake)
+                except Exception:  # noqa: BLE001
+                    logger.exception("after-deletion step failed for one record")
 
     return {
         "reason": reason,
@@ -285,8 +292,12 @@ async def purge_closed_cases(limit: int | None = None, *, dry_run: bool = True) 
     capped = _capped(limit)
     cutoff = retention.cutoff("cases")
     cases = await case_repo.find_expired_closed(cutoff, capped)
+    # A case whose intake is gone is stamped, so the next run reaches newer
+    # ones (2026-12-09): the same oldest 500 were picked for ever.
+    await _stamp_without_intake(cases)
     return await _sweep(
-        await _intakes_for(cases), reason=REASON_CLOSED_CASE, dry_run=dry_run)
+        await _intakes_for(cases), reason=REASON_CLOSED_CASE, dry_run=dry_run,
+        after=_stamp_case_purged)
 
 
 async def purge_abandoned_drafts(limit: int | None = None, *, dry_run: bool = True) -> dict:
@@ -299,8 +310,69 @@ async def purge_abandoned_drafts(limit: int | None = None, *, dry_run: bool = Tr
     capped = _capped(limit)
     cutoff = _now() - timedelta(seconds=retention.USER_DATA_SECONDS)
     drafts = await case_repo.find_abandoned_drafts(cutoff, capped)
+    await _stamp_without_intake(drafts)
+    # The policy is "draft case + intake": the draft row goes too (2026-12-09).
     return await _sweep(
-        await _intakes_for(drafts), reason=REASON_ABANDONED_DRAFT, dry_run=dry_run)
+        await _intakes_for(drafts), reason=REASON_ABANDONED_DRAFT, dry_run=dry_run,
+        after=_delete_draft_case)
+
+
+async def _stamp_case_purged(intake: dict) -> None:
+    from app.db.collections import get_cases_col
+    if intake.get("case_id"):
+        await get_cases_col().update_one({"_id": intake["case_id"]},
+                                         {"$set": {"intake_purged_at": _now()}})
+
+
+async def _delete_draft_case(intake: dict) -> None:
+    from app.db.collections import get_cases_col
+    if intake.get("case_id"):
+        await get_cases_col().delete_one({"_id": intake["case_id"], "status": "draft"})
+
+
+async def _stamp_without_intake(cases: list[dict]) -> None:
+    """Only when the destructive switch is on: a dry run changes nothing."""
+    if not settings.intake_deletion_enabled:
+        return
+    from app.db.collections import get_cases_col
+    for case in cases:
+        iid = case.get("intake_id")
+        if not iid or not await intake_repo.find_one({"_id": iid}):
+            await get_cases_col().update_one({"_id": case["_id"]},
+                                             {"$set": {"intake_purged_at": _now()}})
+
+
+async def purge_orphaned(limit: int | None = None, *, dry_run: bool = True) -> dict:
+    """Intakes whose case no longer exists (2026-12-09): a deleted draft left
+    its intake, evidence and OCR text with no rule that ever reached them."""
+    from app.db.collections import get_cases_col
+    capped = _capped(limit)
+    rows = await intake_repo.find_many({"case_id": {"$type": "string"}}, limit=capped * 4)
+    orphans = []
+    for row in rows:
+        if not await get_cases_col().find_one({"_id": row["case_id"]}, {"_id": 1}):
+            orphans.append(row)
+            if len(orphans) >= capped:
+                break
+    return await _sweep(orphans, reason=REASON_ORPHANED, dry_run=dry_run)
+
+
+async def delete_for_closed_account(client_id: str) -> int:
+    """A closing account's intakes that never became a confirmed case, with
+    their evidence, OCR text and draft cases (2026-12-09). An intake behind a
+    confirmed case is part of that case's record and stays with it."""
+    from app.db.collections import get_cases_col
+    done = 0
+    for row in await intake_repo.find_many({"client_id": client_id}, limit=500):
+        case = await get_cases_col().find_one({"_id": row.get("case_id")}, {"status": 1}) if row.get("case_id") else None
+        if case and case.get("status") != "draft":
+            continue
+        result = await delete_intake(row, reason=REASON_ACCOUNT_CLOSED)
+        if result.get("status") == "deleted":
+            done += 1
+            if case:
+                await get_cases_col().delete_one({"_id": row["case_id"], "status": "draft"})
+    return done
 
 
 async def _intakes_for(cases: list[dict]) -> list[dict]:
@@ -321,6 +393,7 @@ async def purge(limit: int | None = None, *, dry_run: bool = True) -> dict:
     unconverted = await purge_unconverted(limit, dry_run=dry_run)
     closed = await purge_closed_cases(limit, dry_run=dry_run)
     drafts = await purge_abandoned_drafts(limit, dry_run=dry_run)
+    orphaned = await purge_orphaned(limit, dry_run=dry_run)
 
     return {
         "enabled": settings.intake_deletion_enabled,
@@ -329,11 +402,12 @@ async def purge(limit: int | None = None, *, dry_run: bool = True) -> dict:
         "unconverted_intakes": unconverted,
         "closed_cases": closed,
         "abandoned_drafts": drafts,
+        "orphaned_intakes": orphaned,
         "totals": {
-            "eligible": sum(r["eligible"] for r in (unconverted, closed, drafts)),
-            "deleted": sum(r["deleted"] for r in (unconverted, closed, drafts)),
-            "held_skipped": sum(r["held_skipped"] for r in (unconverted, closed, drafts)),
-            "failed": sum(r["failed"] for r in (unconverted, closed, drafts)),
+            "eligible": sum(r["eligible"] for r in (unconverted, closed, drafts, orphaned)),
+            "deleted": sum(r["deleted"] for r in (unconverted, closed, drafts, orphaned)),
+            "held_skipped": sum(r["held_skipped"] for r in (unconverted, closed, drafts, orphaned)),
+            "failed": sum(r["failed"] for r in (unconverted, closed, drafts, orphaned)),
         },
         "note": (
             "Nothing was destroyed."

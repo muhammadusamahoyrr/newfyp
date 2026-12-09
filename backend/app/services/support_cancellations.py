@@ -42,7 +42,9 @@ def _slot(value) -> str:
         return "the booked time"
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    return value.strftime("%d %b %Y, %H:%M UTC")
+    # Pakistan time (2026-12-09): a 15:00 PKT appointment read "10:00 UTC".
+    from app.core.pkt import PKT
+    return value.astimezone(PKT).strftime("%d %b %Y, %I:%M %p PKT")
 
 
 async def cancel_upcoming(match: dict, *, code: str, reason: str,

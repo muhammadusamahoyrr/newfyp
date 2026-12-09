@@ -44,6 +44,8 @@ by the sweep once it is on again.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import logging
+logger = logging.getLogger(__name__)
 
 from app.core.config import settings
 from app.core.constants import EngagementStatus
@@ -205,7 +207,38 @@ async def sweep(*, batch_size: int = SWEEP_BATCH, now: datetime | None = None) -
             await _sweep_batch(rows, now, totals)
             if len(rows) < batch_size:
                 break
+    await _expire_unanswered(now, totals)
     return totals
+
+
+# A submitted request nobody answered closes after this (2026-12-09); it
+# used to stay open for ever.
+REQUEST_ANSWER_DAYS = 14
+
+
+async def _expire_unanswered(now: datetime | None, totals: dict) -> None:
+    now = now or svc._now()
+    waiting = (rr.ReviewRequestStatus.SUBMITTED.value, rr.ReviewRequestStatus.VIEWED.value)
+    rows = await get_document_review_requests_col().find(
+        {"status": {"$in": list(waiting)},
+         "submitted_at": {"$lt": now - timedelta(days=REQUEST_ANSWER_DAYS)}}
+    ).limit(SWEEP_BATCH).to_list(SWEEP_BATCH)
+    for row in rows:
+        reason = rr.CancelReason.EXPIRED.value
+
+        async def op(session, row=row, reason=reason):
+            fresh = await get_document_review_requests_col().find_one({"_id": row["_id"]}, session=session)
+            if not fresh or fresh.get("status") not in waiting:
+                return
+            await _write(session, fresh, {"status": rr.ReviewRequestStatus.CANCELLED.value, "is_open": False,
+                                          "cancelled_at": now, "cancel_reason": reason},
+                         now, rr.ReviewRequestEventType.CANCELLED.value, {"cancel_reason": reason},
+                         guard={"status": {"$in": list(waiting)}})
+        try:
+            await svc._in_transaction(op)
+            totals["cancelled"] += 1
+        except Exception:  # noqa: BLE001
+            logger.exception("review request %s: expiry failed", row["_id"])
 
 
 async def _sweep_batch(rows: list[dict], now: datetime | None, totals: dict) -> None:

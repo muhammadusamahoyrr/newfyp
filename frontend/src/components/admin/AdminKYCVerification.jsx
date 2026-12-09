@@ -8,6 +8,7 @@
 // Rejected rows come from lawyer monitoring's kyc_state, which reads THE same
 // pending filter, so the two lists cannot disagree.
 import { useState, useEffect, useMemo, useCallback } from "react";
+import LawyerActions from "./LawyerActions.jsx";
 import { Avatar, Ic } from "./components.jsx";
 import { IC } from "./icons.js";
 import { PageHeader, StatCards, FilterBar, StatusPills, Drawer, Toast, fmtDay } from "./adminKit.jsx";
@@ -31,7 +32,7 @@ const pkr = n => (typeof n === "number" && Number.isFinite(n) ? `PKR ${n.toLocal
 
 const csv = (rows) => rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
 
-export const KYCVerification = ({ T, args, onCounts }) => {
+export const KYCVerification = ({ T, args, onCounts, go }) => {
   const [queue, setQueue]   = useState([]);       // waiting lawyers, with documents
   const [others, setOthers] = useState([]);       // approved / rejected (monitoring)
   const [loading, setLoading] = useState(true);
@@ -73,7 +74,7 @@ export const KYCVerification = ({ T, args, onCounts }) => {
       const list = Array.isArray(res?.data) ? res.data : [];
       setOthers(list.filter(l => l.kyc_state === "verified" || l.kyc_state === "rejected").map(l => ({
         id: l._id, name: l.full_name, email: l.email, bar: l.bar_number || "—", areas: l.specializations || [],
-        docs: null, status: l.kyc_state === "verified" ? "approved" : "rejected", joined: null,
+        docs: null, status: l.kyc_state === "verified" ? "approved" : "rejected", joined: null, isActive: l.is_active,
       })));
     });
   }, []);
@@ -235,7 +236,20 @@ export const KYCVerification = ({ T, args, onCounts }) => {
               <button type="button" className="ak-btn red" disabled={busy} onClick={() => reject(open)}>Reject &amp; notify</button>
             </div>
             <p className="ak-faint" style={{ marginTop: 12 }}>Either way the lawyer gets an email and an in-app notice.</p>
-          </>) : <p className="ak-faint" style={{ marginTop: 14 }}>Already {ST[open.status][0].toLowerCase()}.</p>}
+          </>) : (<>
+            <p className="ak-faint" style={{ marginTop: 14 }}>Already {ST[open.status][0].toLowerCase()}.</p>
+            <LawyerActions T={T} go={go}
+              lawyer={{ id: open.id, name: open.name, approved: open.status === "approved",
+                        ...(typeof open.isActive === "boolean" ? { isActive: open.isActive } : {}) }}
+              onChanged={p => {
+                if (p.kyc === "rejected") {
+                  setOthers(o => o.map(l => (l.id === open.id ? { ...l, status: "rejected" } : l)));
+                  setOpen(o => ({ ...o, status: "rejected" }));
+                  onCounts?.();
+                }
+                if (p.isActive !== undefined) setOpen(o => ({ ...o, isActive: p.isActive }));
+              }} />
+          </>)}
         </>)}
       </Drawer>
     </div>

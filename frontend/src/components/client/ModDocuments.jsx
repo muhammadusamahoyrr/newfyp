@@ -31,7 +31,7 @@ import {
     readOpenDocumentLink, unlinkOpenDocument,
 } from "@/lib/documentsNav.js";
 import {
-    createDocumentV2, generateRevisionV2, listTemplates,
+    createDocumentV2, generateRevisionV2, listTemplates, draftFromUploadedTemplate,
     getDocumentWorkspaceV2, saveDocumentWorkspaceV2,
     idempotencyKey, errorCode,
 } from "@/lib/api.js";
@@ -112,9 +112,16 @@ const ModDocuments = () => {
     const [view, setView] = useState("home");
     // A notification deep link (/documents?tab=review-requests&request=…):
     // read once from the address, it opens the Vault on its Review requests tab.
-    const [reviewLink] = useState(() => (typeof window === "undefined"
+    const [reviewLink, setReviewLink] = useState(() => (typeof window === "undefined"
         ? { open: false, requestId: null, invalid: false }
         : readReviewRequestLink(window.location.search)));
+    // A notification while Documents is open opens that request (2026-12-09):
+    // the address changed and nothing else did.
+    useEffect(() => {
+        const heard = (e) => { if (e?.detail) setReviewLink({ open: true, requestId: e.detail, invalid: false }); };
+        window.addEventListener("aai:open-review-request", heard);
+        return () => window.removeEventListener("aai:open-review-request", heard);
+    }, []);
     useEffect(() => { if (reviewLink.open) setView("vault"); }, [reviewLink]);
     const [draftsSeed, setDraftsSeed] = useState(null);
     // The document the address names (`?doc=<id>`), read once: a refresh of an
@@ -203,10 +210,26 @@ const ModDocuments = () => {
         const fields = Object.fromEntries(Object.entries(prefill || {})
             .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])
             .filter(([k, v]) => own.has(k) && v));
-        if (!Object.keys(fields).length) return { ok: false, message: "Fill at least one detail first." };
+        // A template with no details to fill (fixed wording) is drafted as it is (2026-12-09).
+        if (!Object.keys(fields).length && own.size) return { ok: false, message: "Fill at least one detail first." };
 
         const intent = JSON.stringify([spec.template_type, caseId || null]);
         if (templateCreateRef.current?.intent !== intent) templateCreateRef.current = { intent, key: idempotencyKey() };
+        // A template the admin uploaded (2026-12-08): the server makes the
+        // document from its text with these details filled in, in one call.
+        if (spec.uploaded) {
+            const made = await draftFromUploadedTemplate(spec.template_type,
+                { fields, html: edited?.html || null, caseId: caseId || null }, templateCreateRef.current.key);
+            if (made.error || !made.data?.id) {
+                if (made.status === 404 && errorCode(made.error) === "feature_disabled") {
+                    return { ok: false, message: "Drafting from a template needs Documents V2, which is switched off." };
+                }
+                return { ok: false, message: apiErrorText(made.error) || "The draft could not be made." };
+            }
+            templateCreateRef.current = null;
+            openInWorkspace(made.data.id);
+            return { ok: true };
+        }
         const created = await createDocumentV2({
             templateType: spec.template_type, title: `${spec.label || "Document"} draft`, caseId: caseId || null,
         }, templateCreateRef.current.key);

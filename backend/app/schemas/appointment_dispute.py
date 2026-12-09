@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 
 class OpenDisputeRequest(BaseModel):
-    category: str = Field(..., description="incorrect_no_show | outcome_not_recorded")
+    category: str = Field(..., description="incorrect_no_show | outcome_not_recorded | incorrect_outcome")
     statement: str = Field(..., min_length=1, max_length=2000)
 
 
@@ -32,6 +32,16 @@ class DisputeClientView(BaseModel):
     resolved_at: datetime | None = None
 
 
+class DisputeEvidence(BaseModel):
+    """What the appointment's own record says (2026-12-09). Facts only."""
+
+    mode: str | None = None
+    scheduled_at: datetime | None = None
+    outcome_code: str | None = None
+    video_met: bool = False
+    video_verified_at: datetime | None = None
+
+
 class DisputeSupportView(DisputeClientView):
     """What an authorised support officer sees."""
 
@@ -39,6 +49,7 @@ class DisputeSupportView(DisputeClientView):
     lawyer_id: str | None = None
     support_note: str | None = None
     resolved_by: str | None = None
+    evidence: DisputeEvidence | None = None
 
 
 class DisputeQueue(BaseModel):

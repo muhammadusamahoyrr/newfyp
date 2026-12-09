@@ -205,6 +205,12 @@ async def delete_document(*, client_id: str, document_id: str) -> dict:
             return await _after_failed_delete(documents, trash, document_id, client_id)
         closed = await quick_review.close_for_deleted_document(doc_id=document_id, by=client_id, now=now)
     await quick_review.notify_closed_for_deleted_document(closed)
+    # Its share links end with it (2026-12-09); a restore does not revive them.
+    try:
+        from app.services import share_links
+        await share_links.revoke_all_for_document(client_id, document_id)
+    except Exception:  # noqa: BLE001 - a link to a trashed document already fails to open
+        pass
     return trash_view(entry)
 
 

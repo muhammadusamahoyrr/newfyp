@@ -78,7 +78,13 @@ appt_repo = AppointmentRepository()
 # can act on.
 CATEGORY_INCORRECT_NO_SHOW = "incorrect_no_show"
 CATEGORY_OUTCOME_NOT_RECORDED = "outcome_not_recorded"
-CATEGORIES = (CATEGORY_INCORRECT_NO_SHOW, CATEGORY_OUTCOME_NOT_RECORDED)
+# The lawyer recorded "I couldn't attend" / "It didn't take place" (the row is
+# CANCELLED with an outcome_code) and the client says the meeting happened
+# (2026-12-09). Before, that record could not be reported at all.
+CATEGORY_INCORRECT_OUTCOME = "incorrect_outcome"
+CATEGORIES = (CATEGORY_INCORRECT_NO_SHOW, CATEGORY_OUTCOME_NOT_RECORDED,
+              CATEGORY_INCORRECT_OUTCOME)
+_LAWYER_OUTCOME_CODES = ("lawyer_no_show", "did_not_take_place")
 
 STATUS_OPEN = "open"
 STATUS_RESOLVED = "resolved"
@@ -144,6 +150,9 @@ def eligible_category(appt: dict, now: datetime | None = None) -> str | None:
     status = appt.get("status")
     if status == AppointmentStatus.NO_SHOW.value:
         return CATEGORY_INCORRECT_NO_SHOW
+    if (status == AppointmentStatus.CANCELLED.value
+            and appt.get("outcome_code") in _LAWYER_OUTCOME_CODES):
+        return CATEGORY_INCORRECT_OUTCOME
     if status == AppointmentStatus.CONFIRMED.value:
         end_at = appt.get("end_at")
         if isinstance(end_at, datetime):
@@ -192,8 +201,8 @@ async def open_dispute(
     if allowed is None:
         raise AppValidationError(
             "This appointment's record cannot be reported at the moment. You "
-            "can report a no-show you disagree with, or a consultation that "
-            "has finished with no outcome recorded.")
+            "can report a no-show or an outcome you disagree with, or a "
+            "consultation that has finished with no outcome recorded.")
     if category != allowed:
         raise AppValidationError(
             "That report does not match this appointment's current record. "
@@ -319,7 +328,7 @@ async def list_open(
 
     rows, total = await dispute_repo.page_open(page=page, page_size=page_size)
     pages = max((total + page_size - 1) // page_size, 1)
-    return {"items": [support_view(r) for r in rows], "total": total,
+    return {"items": await _with_evidence([support_view(r) for r in rows]), "total": total,
             "page": page, "page_size": page_size, "pages": pages}
 
 
@@ -327,7 +336,30 @@ async def get_for_support(dispute_id: str) -> dict:
     dispute = await dispute_repo.find_by_id(dispute_id)
     if dispute is None:
         raise NotFoundError("Report not available")
-    return support_view(dispute)
+    return (await _with_evidence([support_view(dispute)]))[0]
+
+
+async def _with_evidence(views: list[dict]) -> list[dict]:
+    """What the record itself says, beside the client's statement (2026-12-09):
+    how the meeting was held, the outcome the lawyer chose, and whether the
+    in-app video saw both people in the room. Support decided on two accounts
+    alone. Facts only -- never the lawyer's private notes."""
+    from app.services.appointment_service import video_met
+    ids = [v.get("appointment_id") for v in views if v.get("appointment_id")]
+    appts = {a["_id"]: a for a in await appt_repo.find_many({"_id": {"$in": ids}})} if ids else {}
+    for v in views:
+        a = appts.get(v.get("appointment_id"))
+        if not a:
+            continue
+        attended = a.get("video_attended") or {}
+        v["evidence"] = {
+            "mode": a.get("mode"),
+            "scheduled_at": a.get("scheduled_at"),
+            "outcome_code": a.get("outcome_code"),
+            "video_met": video_met(a),
+            "video_verified_at": attended.get("verified_at"),
+        }
+    return views
 
 
 # ── Support: deciding ─────────────────────────────────────────────────────────
@@ -338,6 +370,7 @@ async def get_for_support(dispute_id: str) -> dict:
 _CORRECTABLE_FROM = {
     CATEGORY_INCORRECT_NO_SHOW: AppointmentStatus.NO_SHOW,
     CATEGORY_OUTCOME_NOT_RECORDED: AppointmentStatus.CONFIRMED,
+    CATEGORY_INCORRECT_OUTCOME: AppointmentStatus.CANCELLED,
 }
 
 

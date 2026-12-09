@@ -352,6 +352,16 @@ async def _extract(prompt: str, template_type: str) -> tuple[dict, str, list[dic
     return clean, "empty", notes
 
 
+async def _visible_to_owner(owner_id: str, template_type: str | None) -> bool:
+    """A built-in's "Shown to" for the plan's owner (2026-12-09)."""
+    if not template_type or template_type == GENERAL:
+        return True
+    from app.db.collections import get_users_col
+    from app.services.template_access import builtin_visible
+    owner = await get_users_col().find_one({"_id": owner_id}, {"role": 1})
+    return await builtin_visible(owner or {"role": "client"}, template_type)
+
+
 async def create_plan(*, owner_id: str, prompt: str,
                       template_type: str | None, title: str | None,
                       case_id: str | None, idempotency_key: str) -> dict:
@@ -365,6 +375,12 @@ async def create_plan(*, owner_id: str, prompt: str,
 
     chosen = (_require_supported(template_type) if template_type
               else infer_template_type(prompt) or GENERAL)
+    # Not a built-in the admin hid from this user (2026-12-09): asked for by
+    # name is refused; guessed from the description falls back to a general draft.
+    if not await _visible_to_owner(owner_id, chosen):
+        if template_type:
+            raise AppValidationError("That document type isn't available.")
+        chosen = GENERAL
     fingerprint = canonical_body_hash({
         "prompt": prompt, "template_type": chosen, "title": title,
         "case_id": case_id,
@@ -451,6 +467,8 @@ async def answer_plan(*, owner_id: str, plan_id: str, expected_version: int,
         if not isinstance(supplied_type, str):
             raise AppValidationError("Document type must be text.")
         chosen = _require_supported(supplied_type.strip())
+        if not await _visible_to_owner(owner_id, chosen):
+            raise AppValidationError("That document type isn't available.")
 
     if not chosen:
         raise AppValidationError("Choose a document type first.")
@@ -626,6 +644,9 @@ async def generate_plan(*, owner_id: str, plan_id: str,
     plan = await col.find_one({"_id": plan_id, "owner_id": owner_id})
     if not plan:
         raise NotFoundError("Draft plan")
+    # Hidden since the plan was made (2026-12-09): not generated.
+    if plan.get("status") != "generated" and not await _visible_to_owner(owner_id, plan.get("template_type")):
+        raise AppValidationError("That document type isn't available any more. Choose another.")
     if plan.get("status") == "generated":
         if plan.get("generation_idempotency_key") != idempotency_key:
             raise ConflictError("This draft plan has already generated a document.")

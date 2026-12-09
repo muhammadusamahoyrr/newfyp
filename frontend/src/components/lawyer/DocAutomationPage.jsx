@@ -111,7 +111,7 @@ export const EDITOR_CSS = `[data-drafter-editor]{flex:1;min-height:0;overflow:hi
 [data-drafter-editor] .de-ph-btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px 0 12px;margin-left:4px;border-radius:10px;border:1px dashed var(--brand-text);background:var(--brand-soft);color:var(--brand-text);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;flex:none}
 [data-drafter-editor] .de-ph-btn b{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#e8b84b;color:#1d1a12;font-size:11.5px;display:grid;place-items:center}
 [data-drafter-editor] .de-ph-btn[aria-expanded=true]{border-style:solid}
-[data-drafter-editor] .de-assist.big{position:fixed;top:0;right:0;bottom:0;width:min(520px,100vw);z-index:60;border-radius:0;border-width:0 0 0 1px;border-color:var(--line-strong);box-shadow:-18px 0 50px -20px rgba(0,0,0,.6);animation:deSlide .18s ease}
+[data-drafter-editor] .de-assist.big{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:60;border-radius:0;border-width:0 0 0 1px;border-color:var(--line-strong);box-shadow:-18px 0 50px -20px rgba(0,0,0,.6);animation:deSlide .18s ease}
 [data-drafter-editor] .de-scrim{position:fixed;inset:0;z-index:59;background:rgba(4,12,14,.45);animation:deFade .18s ease}
 @keyframes deSlide{from{transform:translateX(24px);opacity:.5}to{transform:none;opacity:1}}
 @keyframes deFade{from{opacity:0}to{opacity:1}}
@@ -158,7 +158,7 @@ export const EDITOR_CSS = `[data-drafter-editor]{flex:1;min-height:0;overflow:hi
 [data-drafter-editor] .de-paper li{margin:.1em 0 .35em;padding-left:.25em}
 [data-drafter-editor] .de-paper li > ul,[data-drafter-editor] .de-paper li > ol{margin:.2em 0 .2em}
 [data-drafter-editor] .de-paper p{margin:0 0 .45em}
-[data-drafter-editor] .de-assist{width:400px;flex:none;display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--line);background:var(--surface);overflow:hidden}
+[data-drafter-editor] .de-assist{width:350px;flex:none;display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--line);background:var(--surface);overflow:hidden}
 [data-drafter-editor] .de-assist-head{padding:14px 22px;background:var(--surface-2);border-bottom:1px solid var(--line)}
 [data-drafter-editor] .de-assist-head b{display:block;font-size:17px}
 [data-drafter-editor] .de-assist-head span{font-size:13.5px;color:var(--muted)}
@@ -677,10 +677,13 @@ function StageEditor({ tmpl, binding = NO_CASE, draft, onBack, t, cases = [], on
         setPublishing(true);
         setPublishIssue("");
 
-        // Edited prose is a new document, not a retry of the old one.
-        if (publishedHtmlRef.current !== bodyHtml) {
+        // Edited prose -- or a changed title or case -- is a new document, not a
+        // retry of the old one (2026-12-09: only the body was compared, so a
+        // changed title reused the key and the server refused it).
+        const publishIntent = JSON.stringify([bodyHtml, docTitle, caseId || null]);
+        if (publishedHtmlRef.current !== publishIntent) {
             publishKeyRef.current = null;
-            publishedHtmlRef.current = bodyHtml;
+            publishedHtmlRef.current = publishIntent;
         }
         publishKeyRef.current = publishKeyRef.current || idempotencyKey();
 
@@ -708,12 +711,12 @@ function StageEditor({ tmpl, binding = NO_CASE, draft, onBack, t, cases = [], on
         // Word-compatible download: HTML body wrapped in a Word-namespaced
         // document, saved as .doc — opens with formatting in MS Word.
         const body = editorRef.current?.innerHTML || "";
-        const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${tmpl.name}</title></head><body style="font-family:Georgia,'Times New Roman',serif;line-height:1.9;">${body}</body></html>`;
+        const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${String(tmpl.name || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</title></head><body style="font-family:Georgia,'Times New Roman',serif;line-height:1.9;">${body}</body></html>`;
         const blob = new Blob(["﻿", html], { type: "application/msword" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${docTitle.replace(/[^\w\s-]/g, "").trim() || "document"}.doc`;
+        a.download = `${docTitle.replace(/[^\p{L}\p{N}\s-]/gu, "").trim() || "document"}.doc`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -883,13 +886,16 @@ function StageEditor({ tmpl, binding = NO_CASE, draft, onBack, t, cases = [], on
     const translateToUrdu = async () => {
         const src = (editorRef.current?.innerText || "").trim();
         if (!src) return;
-        setUrduOpen(true); setUrduBusy(true); setUrduText("");
+        setUrduOpen(true); setUrduBusy(true); setUrduText(""); setUrduIssue("");
         try {
             let out = "";
             await aiPleadingUrduStream({ document: src, template: tmpl.name }, (tok) => { out += tok; setUrduText(out); });
-            if (!out) setUrduText("(No translation returned — please try again.)");
+            if (!out) setUrduIssue("No translation came back — please try again.");
         } catch (e) {
-            setUrduText("Translation failed: " + (e?.message || "error"));
+            // Said beside the text, never put INTO it (2026-12-09): the message
+            // used to become the body of the pleading PDF, and replaced what had
+            // already streamed.
+            setUrduIssue("Translation stopped: " + (e?.message || "error") + ". Check the text before using it.");
         } finally { setUrduBusy(false); }
     };
 
@@ -898,17 +904,21 @@ function StageEditor({ tmpl, binding = NO_CASE, draft, onBack, t, cases = [], on
         setUrduPdfBusy(true);
         setUrduIssue("");
 
-        const filename = (docTitle + "-urdu")
-            .replace(/[^\w\s-]/g, "").trim() || "pleading-urdu";
+        // Letters in any script, and a .pdf name (2026-12-09).
+        const filename = `${(docTitle + "-urdu").replace(/[^\p{L}\p{N}\s-]/gu, "").trim() || "pleading-urdu"}.pdf`;
         const payload = {
             urdu_text: urduText, title_ur: urduMeta.title_ur,
             court_ur: urduMeta.court_ur, english_label: tmpl.name,
+            // On the case it was written under (2026-12-09).
+            case_id: caseId || null,
         };
 
-        // A new translation is a new intent and must get a new key.
-        if (urduKeyedTextRef.current !== urduText) {
+        // A new translation -- or a changed title or court header -- is a new
+        // intent and gets a new key (2026-12-09: only the text was compared).
+        const urduIntent = JSON.stringify([urduText, urduMeta.title_ur, urduMeta.court_ur, caseId || null]);
+        if (urduKeyedTextRef.current !== urduIntent) {
             urduKeyRef.current = null;
-            urduKeyedTextRef.current = urduText;
+            urduKeyedTextRef.current = urduIntent;
         }
         urduKeyRef.current = urduKeyRef.current || idempotencyKey();
 
@@ -1444,6 +1454,7 @@ function DocAutomationPage() {
     const [apiCases, setApiCases] = useState([]);
     const [selectedCaseId, setSelectedCaseId] = useState("");
     const [drafts, setDrafts] = useState([]);
+    const [draftIssue, setDraftIssue] = useState("");   // a failed delete, said (2026-12-09)
     const [activeDraft, setActiveDraft] = useState(null);
     // The open editor's case, fixed when it opened. See lib/draftCaseBinding.js.
     const [editorBinding, setEditorBinding] = useState(NO_CASE);
@@ -1480,8 +1491,13 @@ function DocAutomationPage() {
     };
 
     const removeDraft = async (id) => {
+        // Asked first: the delete is permanent (2026-12-09).
+        const d = drafts.find(x => x.id === id);
+        if (!window.confirm(`Delete the draft "${d?.title || "Untitled"}"? This can't be undone.`)) return;
         const { error } = await deleteDocDraft(id);
-        if (!error) setDrafts(prev => prev.filter(x => x.id !== id));
+        if (error) { setDraftIssue(error.message || "The draft could not be deleted. Try again."); return; }
+        setDraftIssue("");
+        setDrafts(prev => prev.filter(x => x.id !== id));
     };
 
     useEffect(() => {
@@ -1516,6 +1532,7 @@ function DocAutomationPage() {
                     drafts={drafts}
                     onOpenDraft={openDraft}
                     onDeleteDraft={removeDraft}
+                    draftIssue={draftIssue}
                     t={t}
                 />
             )}

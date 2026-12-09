@@ -172,10 +172,11 @@ export const BtnPrimary = ({ children, onClick, style = {}, disabled }) => {
     );
 };
 
-export const BtnOutline = ({ children, onClick, style = {} }) => {
+export const BtnOutline = ({ children, onClick, style = {}, disabled = false }) => {
     const t = useT();
     return (
-        <button onClick={onClick} style={{
+        // `disabled` is honoured (2026-12-09); it was silently ignored.
+        <button onClick={onClick} disabled={disabled} style={{ opacity: disabled ? 0.55 : 1,
             background: "transparent", color: t.primary, border: `2px solid ${t.primary}`,
             borderRadius: 50, padding: "14px 28px", fontWeight: 600, fontSize: 15,
             fontFamily: "'Inter',sans-serif", cursor: "pointer", transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1)", ...style

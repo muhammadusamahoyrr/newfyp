@@ -1,0 +1,8 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-07T18:30:00Z"},"title":"Intake voice flow — preview","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1200,"h":880,"title":"1 · Same intake — type, or tap the mic"},
+"Recording.dc.html":{"x":1280,"y":0,"w":1200,"h":880,"title":"2 · Speaking — inside the same answer box"},
+"Filled.dc.html":{"x":2560,"y":0,"w":1200,"h":880,"title":"3 · Words land in the box — check, edit, Next"}},
+"order":["Main.dc.html","Recording.dc.html","Filled.dc.html"],
+"notes":{"flow":{"x":0,"y":-300,"text":"Legal intake — text AND voice in the current layout (step 3: A few questions)","kind":"title1","maxW":3760}},
+"designSystems":[]}

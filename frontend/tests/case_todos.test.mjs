@@ -82,7 +82,7 @@ test("an agreement is on the to-do only when it waits for THIS client's signatur
 test("appointment time choices waiting on the client are real case to-dos", () => {
     const items = caseTodos({ caseId: "C1", appointments: [
         { id: "S1", case_id: "C1", status: "pending", lawyer_name: "Adv. Sana",
-            time_suggestion: { options: ["2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"] } },
+            time_suggestion: { options: ["2099-12-01T10:00:00Z", "2099-12-02T10:00:00Z"] } },  // future: a passed option is not a to-do (2026-12-09)
         { id: "R1", case_id: "C1", status: "confirmed", lawyer_name: "Adv. Sana",
             reschedule_proposal: { by: "lawyer", scheduled_at: "2026-12-03T10:00:00Z", expires_at: "2099-12-01T00:00:00Z" } },
         { id: "R2", case_id: "C1", status: "confirmed",
@@ -98,7 +98,7 @@ test("appointment time choices waiting on the client are real case to-dos", () =
 test("case-less appointment actions remain visible outside matter cards", () => {
     const items = appointmentTodos({ appointments: [
         { id: "FREE", case_id: null, status: "pending", lawyer_name: "Adv. Noor",
-            time_suggestion: { options: ["2026-12-01T10:00:00Z"] } },
+            time_suggestion: { options: ["2099-12-01T10:00:00Z"] } },
         { id: "CASED", case_id: "C1", status: "pending", time_suggestion: { options: ["x"] } },
     ], caseId: null });
     assert.deepEqual(items.map(i => i.id), ["FREE"]);

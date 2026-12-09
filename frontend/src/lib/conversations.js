@@ -175,6 +175,9 @@ export function toResearchMessage(stored) {
         confidenceBand: m.confidence_band,
         modelConfidence: m.model_confidence,
         arbitrationSource: m.arbitration_source,
+        // An attached document: on the question, and on the answer read from it.
+        attachment: isUser && m.attachment ? m.attachment : undefined,
+        document: !isUser && m.document ? m.document : null,
         // Kept for the same reason the client keeps them: an answer that
         // reloads without the jurisdiction it assumed is quietly claiming less
         // than it did when it was given. The backend stores all three.

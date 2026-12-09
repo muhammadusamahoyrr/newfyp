@@ -115,3 +115,21 @@ test("wording that cannot be signed says so up front and offers only Decline", a
     assert.ok(c.querySelector("[data-decline-card]"), "no way out");
     await ui.unmount();
 });
+
+test("the page follows the system theme, the paper stays white, and there are no clock emojis", async () => {
+    const setScheme = light => {
+        dom.window.matchMedia = q => ({ matches: light && /light/.test(q), addEventListener() {}, removeEventListener() {} });
+    };
+    const DOC = { ...BASE, expires_at: "2026-12-14T00:00:00Z" };
+    for (const [light, bg] of [[true, "rgb(220, 235, 233)"], [false, "rgb(4, 19, 20)"]]) {
+        setScheme(light);
+        const ui = await mountWith(() => ({ json: DOC }));
+        const c = ui.container;
+        assert.equal(c.querySelector("[data-sign-page]").style.background, bg, light ? "light system, dark page" : "dark system, light page");
+        assert.equal(c.querySelector("[data-agreement-paper]").style.background, "rgb(251, 250, 246)", "the paper is not white");
+        assert.ok(!c.textContent.includes("⏰"), "a clock emoji is still shown");
+        assert.match(c.textContent, /This link stops working for signing on/);
+        assert.deepEqual([...c.querySelectorAll("[data-party-mark]")].map(x => x.dataset.partyMark), ["signed", "pending"]);
+        await ui.unmount();
+    }
+});

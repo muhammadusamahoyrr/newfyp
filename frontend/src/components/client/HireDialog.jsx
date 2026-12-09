@@ -16,6 +16,7 @@
  * as "no case". */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ModalPortal, BACKDROP } from "@/components/client/documents/ui.jsx";
+import { broadcastNotification } from "@/lib/notificationTarget.js";
 import {
     listCases, listEngagements, requestEngagement, createCase, confirmCase,
     cancelEngagement, acceptEngagementTerms, declineEngagementTerms,
@@ -91,12 +92,20 @@ export default function HireDialog({ appt, engagement = null, t, onClose, onChan
             setCaseId(id);          // a retry reuses this matter instead of making another
         } else if (id.startsWith("draft:")) {
             id = id.slice(6);
+            // Confirming here skips Legal Intake's last step -- the client's
+            // own category and name (2026-12-09): said, and asked, first.
+            if (!window.confirm("Hiring opens your draft case as it is now, with the category and name the analysis chose. To review them first, cancel and open it in Legal Intake. Continue?")) {
+                setBusy(false);
+                return;
+            }
             const { error: e } = await confirmCase(id);
             if (e) { setBusy(false); setError(e.message || "Could not confirm the case. Try again."); return; }
             setCaseId(id);
         }
         const { error: e } = await requestEngagement({ case_id: id, lawyer_id: appt.lawyer_id, appointment_id: appt.id, message: message.trim() || null });
         setBusy(false);
+        // A new or confirmed case, and its request: tell the shared case list (2026-12-09).
+        broadcastNotification({ type: "engagement_changed_here", local: true, payload: { case_id: id } });
         if (e) { setError(e.message || "Could not send the request. Try again."); return; }
         finish(`Request sent to ${lawyer}. They will send their fee and scope; you'll be notified.`);
     };

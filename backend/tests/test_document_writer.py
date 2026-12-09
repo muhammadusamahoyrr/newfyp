@@ -33,6 +33,16 @@ from app.services import document_writer
 APP = Path(__file__).resolve().parents[1] / "app"
 
 
+@pytest.fixture(autouse=True)
+def _template_gate_open(monkeypatch):
+    """The plan / "Shown to" gate has its own tests
+    (test_document_qa2_fixes_2026_12_09); these test the writer seam, with
+    owners that are not seeded as users (2026-12-09)."""
+    async def allowed(_owner, _template):
+        return None
+    monkeypatch.setattr(document_writer, "_assert_template_allowed", allowed)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # The seam
 # ══════════════════════════════════════════════════════════════════════════════

@@ -101,6 +101,12 @@ async def get_my_subscription(lawyer_id: str) -> dict:
     return sub
 
 
+def _pkt(dt):
+    """A date as Pakistan reads it (2026-12-09)."""
+    from app.core.pkt import PKT
+    return _aware(dt).astimezone(PKT) if dt else dt
+
+
 def _aware(dt):
     if dt is not None and dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
@@ -146,12 +152,29 @@ async def subscribe(lawyer_id: str, tier: str, cycle: str) -> dict:
     current = await get_subscriptions_col().find_one({"lawyer_id": lawyer_id})
     if _live_paid_period(current) and current.get("tier") != tier:
         end = _aware(current.get("current_period_end"))
-        until = f" until {end:%d %b %Y}" if end else ""
+        until = f" until {_pkt(end):%d %b %Y}" if end else ""
         raise AppValidationError(
             f"Your {TIERS[current['tier']]['name']} plan is paid{until}. "
             "You can switch plans after it ends.")
 
     from app.services import payment_service
+    # An open plan checkout is continued, not doubled (2026-12-09): every
+    # click made a new payment and a new gateway order, and both could be paid.
+    from app.db.collections import get_payments_col
+    try:
+        open_pay = await get_payments_col().find_one(
+            {"payer_id": lawyer_id, "kind": "subscription", "status": {"$in": ["created", "pending"]},
+             "created_at": {"$gt": _now() - timedelta(minutes=30)}},
+            sort=[("created_at", -1)])
+    except Exception:  # noqa: BLE001 -- unreadable: a fresh checkout, never a refusal
+        open_pay = None
+    if open_pay and (open_pay.get("meta") or {}) != {"tier": tier, "cycle": cycle}:
+        raise AppValidationError(
+            "You have a plan payment open for another plan. Finish it, or wait half an hour to choose again.")
+    if open_pay:
+        checkout = await payment_service.create_checkout(open_pay["_id"], lawyer_id)
+        return {"payment_id": open_pay["_id"], "amount": open_pay.get("amount", amount), "tier": tier,
+                "cycle": cycle, "reused": True, **checkout}
     payment = await payment_service.create_subscription_payment(lawyer_id, tier, cycle, amount)
     checkout = await payment_service.create_checkout(payment["id"], lawyer_id)
     return {"payment_id": payment["id"], "amount": amount, "tier": tier, "cycle": cycle, **checkout}
@@ -224,6 +247,26 @@ async def activate(payment: dict, session=None) -> dict:
     return {"tier": tier, "current_period_end": period_end}
 
 
+async def revoke_for_refund(payment: dict) -> None:
+    """Take back the plan time a refunded payment bought (2026-12-09)."""
+    meta = payment.get("meta") or {}
+    length = timedelta(days=365) if meta.get("cycle") == BillingCycle.ANNUAL.value else timedelta(days=30)
+    sub = await get_subscriptions_col().find_one({"lawyer_id": payment["payer_id"]})
+    end = _aware((sub or {}).get("current_period_end"))
+    if not sub or not end:
+        return
+    now = _now()
+    new_end = end - length
+    if new_end <= now:
+        await get_subscriptions_col().update_one(
+            {"_id": sub["_id"]},
+            {"$set": {"current_period_end": now, "status": SubscriptionStatus.CANCELLED.value,
+                      "cancelled_at": now, "updated_at": now}})
+    else:
+        await get_subscriptions_col().update_one(
+            {"_id": sub["_id"]}, {"$set": {"current_period_end": new_end, "updated_at": now}})
+
+
 async def notify_activated(payment: dict, activation: dict) -> None:
     """Post-commit side-effect: tell the lawyer their subscription is live.
     Best-effort — the subscription is already durably active if this fails."""
@@ -234,7 +277,7 @@ async def notify_activated(payment: dict, activation: dict) -> None:
         await notification_service.create_notification(
             payment["payer_id"], NotificationType.SUBSCRIPTION_ACTIVATED,
             "Subscription active",
-            f"Your {TIERS[tier]['name']} plan is active until {period_end:%d %b %Y}. "
+            f"Your {TIERS[tier]['name']} plan is active until {_pkt(period_end):%d %b %Y}. "
             f"Enjoy unlimited cause-list watches and AI research.",
             payload={"tier": tier},
         )

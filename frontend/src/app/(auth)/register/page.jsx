@@ -49,6 +49,7 @@ export default function RegisterPage() {
     e?.preventDefault();
     if (paused) { setApiError(pausedText); return; }
     if (!name.trim() || !email || !password) { setApiError('Your name, email and password are required.'); return; }
+    if (name.trim().length < 2) { setApiError('Enter your full name (at least 2 characters).'); return; }
     const weak = passwordProblem(password);
     if (weak) { setApiError(weak); return; }
     if (!terms) { setApiError('Please accept the Terms and Privacy Policy.'); return; }
@@ -140,7 +141,7 @@ export default function RegisterPage() {
         {paused && <div data-signups-paused><Notice>{pausedText}</Notice></div>}
         <Notice>{apiError}</Notice>
         <PillInput icon={Icon.user()} label="Full name" placeholder={isLawyer ? 'Adv. Ayesha Khan' : 'Ayesha Khan'}
-          autoComplete="name" value={name} onChange={e => setName(e.target.value)} />
+          autoComplete="name" maxLength={100} value={name} onChange={e => setName(e.target.value)} />
         <PillInput icon={Icon.mail()} label="Email" type="email" placeholder="you@example.com" autoComplete="email"
           value={email} onChange={e => setEmail(e.target.value)} />
         <PillInput prefix="+92" label="Phone number (optional)" type="tel" placeholder="300 1234567 · optional"

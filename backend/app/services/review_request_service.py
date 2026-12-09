@@ -303,6 +303,15 @@ async def eligible_engagements(*, client_id: str, document_id: str) -> list[dict
     engagements = await get_engagements_col().find(query).sort("created_at", -1).to_list(200)
     if not engagements:
         return []
+    # Only lawyers whose Document Review is on (2026-12-09).
+    from app.services import modules as _modules
+    on = {}
+    for lid in {e["lawyer_id"] for e in engagements}:
+        u = await get_users_col().find_one({"_id": lid}, {"role": 1, "module_overrides": 1})
+        on[lid] = await _modules.is_on(u or {}, "documents")
+    engagements = [e for e in engagements if on.get(e["lawyer_id"], True)]
+    if not engagements:
+        return []
     lawyer_ids = list({e["lawyer_id"] for e in engagements})
     case_ids = list({e["case_id"] for e in engagements if e.get("case_id")})
     lawyers = {u["_id"]: u for u in await get_users_col().find(
@@ -564,6 +573,13 @@ async def submit(*, client_id: str, request_id: str, idempotency_key: str,
             {"_id": row["engagement_id"], "client_id": client_id}, session=session)
         if engagement is None or engagement.get("status") != EngagementStatus.ACCEPTED.value:
             raise _engagement_not_active()
+        # The lawyer can open Document Review (2026-12-09).
+        from app.services import modules as _modules
+        lawyer = await get_users_col().find_one({"_id": engagement["lawyer_id"]},
+                                                {"role": 1, "module_overrides": 1}, session=session)
+        if not await _modules.is_on(lawyer or {}, "documents"):
+            raise ReviewRequestError(409, "lawyer_unavailable",
+                                     "This lawyer can't take review requests in the app right now.")
         doc = await get_documents_col().find_one(
             {"_id": row["document_id"], "client_id": client_id, "schema_version": 2}, session=session)
         if doc is None:

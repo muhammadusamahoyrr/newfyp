@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.core.exceptions import AppValidationError
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import BaseModel
 
@@ -82,12 +83,45 @@ async def get_me(current_user: dict = Depends(get_current_user)):
     return await user_service.get_profile(current_user["_id"])
 
 
+def _apply_clears(updates: dict, current: dict, protected: dict[str, str],
+                  keep_quiet: set[str] = frozenset()) -> dict:
+    """Turn the explicit nulls of a PATCH into real clears (2026-12-08).
+
+    `exclude_none` used to drop every null, so a lawyer who emptied their bio,
+    fee or address saw "Profile updated" and got the old value back on reload.
+    Now a null CLEARS the field -- except:
+      * `protected` fields (what matching or verification depends on): a null
+        is refused with the message given, when a value is stored -- the
+        caller is told why instead of being silently ignored. When nothing is
+        stored yet the null is a no-op (onboarding sends nulls for blanks);
+      * `keep_quiet` fields: a null means "not sent" and is dropped.
+    An empty list counts as a null for a protected list field.
+    """
+    out = {}
+    for key, value in updates.items():
+        empty = value is None or value == []
+        if empty and key in protected:
+            if current.get(key):
+                raise AppValidationError(protected[key])
+            continue
+        if value is None and key in keep_quiet:
+            continue
+        out[key] = value
+    return out
+
+
 @router.patch("/me", response_model=MyProfileResponse)
 async def update_me(
     body: UserUpdate,
     current_user: dict = Depends(get_current_user),
 ):
-    updates = body.model_dump(exclude_none=True)
+    protected = {}
+    if current_user.get("role") == "lawyer":
+        protected["province"] = (
+            "Choose your province. Clients are matched to lawyers by province "
+            "(pick Federal (Islamabad) for a nationwide practice).")
+    updates = _apply_clears(body.model_dump(exclude_unset=True), current_user,
+                            protected, keep_quiet={"full_name"})
     if "date_of_birth" in updates:      # stored as text: a date, not a moment
         updates["date_of_birth"] = updates["date_of_birth"].isoformat()
     return await user_service.update_profile(current_user["_id"], updates)
@@ -133,7 +167,15 @@ async def update_lawyer_profile(
     body: LawyerProfileUpdate,
     current_user: dict = Depends(require_lawyer),  # lawyers only — not clients
 ):
-    updates = body.model_dump(exclude_none=True)
+    updates = _apply_clears(
+        body.model_dump(exclude_unset=True),
+        current_user.get("lawyer_profile") or {},
+        {"bar_number": "Your Bar enrolment number can't be removed. Edit it instead "
+                       "(a new number is checked again by an admin).",
+         "specializations": "Keep at least one practice area. Clients and case "
+                            "matching find you by your practice areas."},
+        keep_quiet={"availability"},
+    )
     return await user_service.update_lawyer_profile(current_user["_id"], updates)
 
 

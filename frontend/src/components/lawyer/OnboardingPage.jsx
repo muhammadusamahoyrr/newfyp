@@ -777,6 +777,10 @@ export function OnboardingPage({ onComplete, t }) {
   const set = (key, v) => setForm(f => ({ ...f, [key]: typeof v === "function" ? v(f[key]) : v }));
 
   const submit = async () => {
+    // Checked before anything is sent: the two saves go together, and a name
+    // the server refuses (2-100 characters) would leave the profile half-saved.
+    const nm = form.name.trim();
+    if (nm && (nm.length < 2 || nm.length > 100)) { setError("Your name must be 2 to 100 characters."); return; }
     setSaving(true);
     setError(null);
     const f = form;

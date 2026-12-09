@@ -136,7 +136,8 @@ const rememberServer = () => { try { sessionStorage.setItem(PREFER_SERVER_KEY, "
  * (`serverLanguage="auto"`: Urdu speech is written in Urdu script, English in
  * English). The client chat uses that (2026-10-20). */
 export default function VoiceButton({ value = "", onText, onError = null, onNotice = null, onListening = null,
-                                      className = "", size = 22, lang = "en-PK", serverLanguage = "en", mode = "auto" }) {
+                                      className = "", size = 22, lang = "en-PK", serverLanguage = "en", mode = "auto",
+                                      label = "Speak your question" }) {
     // Looked up after mount, so the server render and the first client render agree.
     const [caps, setCaps] = useState(null);       // { Rec, canRecord }
     useEffect(() => {
@@ -277,8 +278,8 @@ export default function VoiceButton({ value = "", onText, onError = null, onNoti
         {live && <VoiceWave stream={waveStream} />}
         <button type="button" className={`${className}${live ? " on" : ""}`} onClick={toggle} data-voice-button data-voice-state={state}
             disabled={busy} aria-pressed={live} aria-busy={busy || undefined}
-            aria-label={busy ? "Turning your recording into text" : live ? "Stop" : "Speak your question"}
-            title={err || (busy ? "Turning your recording into text…" : state === "recording" ? "Recording… click to finish" : live ? "Listening… click to stop" : "Speak your question")}>
+            aria-label={busy ? "Turning your recording into text" : live ? "Stop" : label}
+            title={err || (busy ? "Turning your recording into text…" : state === "recording" ? "Recording… click to finish" : live ? "Listening… click to stop" : label)}>
             {busy ? (
                 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                     <path d="M12 3a9 9 0 1 0 9 9">

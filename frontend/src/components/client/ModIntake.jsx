@@ -7,7 +7,10 @@ import { useCase } from "./CaseContext.jsx";
 import { matterHref } from "@/lib/notificationTarget.js";
 import Ic from "./Ic.jsx";
 import { Card, BtnPrimary, BtnOutline, ThemedInput, Badge, Tooltip } from "@/components/shared/shared.jsx";
-import { intakeStart, intakeSaveStep, intakeConvert, intakeGet, intakeRetryAnalysis, intakeClarify, transcribeAudio, uploadIntakeEvidence, confirmCase, deleteIntakeEvidence, downloadIntakeEvidence, getResumableIntake, getIntakeOcrReview, confirmIntakeOcrPage } from "@/lib/api.js";
+import { intakeForCase } from "@/lib/api.js";
+import { intakeStart, intakeSaveStep, intakeConvert, intakeGet, intakeRetryAnalysis, intakeClarify, transcribeAudio, romanizeText, uploadIntakeEvidence, confirmCase, deleteIntakeEvidence, downloadIntakeEvidence, getResumableIntake, getIntakeOcrReview, confirmIntakeOcrPage, intakeForms, intakeCategoryCheck, unlinkIntakeEvidence } from "@/lib/api.js";
+import { formFor, subtypeEntry, missingRequired, cleanAnswers, documentsFor, nextStepsFor, wantedSentence, draftKey, label as regLabel, visibleFields } from "@/lib/intakeForms.js";
+import { TYPE_PARTS_CSS, CategoryPicker, SubtypeChips, TypeForm, DocsCheck, ReadinessCard, NextSteps, MismatchPrompt, UNSURE } from "./IntakeTypeParts.jsx";
 import { useLang, useIsMobile } from "@/lib/i18n.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { readIntakeValue, writeIntakeValue, clearIntakeValue } from "@/lib/intakeStorage.js";
@@ -15,6 +18,30 @@ import { escapeHtml } from "@/lib/escapeHtml.js";
 import { DOCS_FONT } from "./documents/ui.jsx";
 import { extractionLabel, incompleteFiles, TONE_OK, TONE_WARN, TONE_BAD, TONE_NEUTRAL } from "@/lib/extractionStatus.js";
 import { NEW_MATTER_EVENT, takeNewMatterRequest } from "./newMatter.js";
+import VoiceButton from "@/components/shared/VoiceButton.jsx";
+
+// Suggested outcomes for the case type the client is on (2026-12-08). One
+// list for everything put "Get my money back" in front of family cases, and a
+// tap on it became the client's stated goal in the analysis.
+export function outcomeChoices(caseType, T) {
+    const advice = T("Just advice", "صرف مشورہ");
+    switch (caseType) {
+        case "family":
+            return [T("End the marriage (khula / divorce)", "نکاح ختم کرنا (خلع / طلاق)"), T("Maintenance", "نان نفقہ"), T("Custody of children", "بچوں کی حوالگی"), advice];
+        case "criminal":
+            return [T("Register an FIR", "ایف آئی آر درج کروانا"), T("Get bail", "ضمانت"), T("Defend a case against me", "اپنے خلاف مقدمے کا دفاع"), advice];
+        case "constitutional":
+            return [T("Make a government office act", "سرکاری دفتر سے کام کروانا"), T("Stop an unlawful order", "غیر قانونی حکم رکوانا"), advice];
+        case "civil":
+            return [T("Get my money back", "میری رقم واپس"), T("Get my property back", "میری جائیداد واپس"), T("Stop them", "انہیں روکنا"), advice];
+        default:
+            return [T("Get my money back", "میری رقم واپس"), T("Stop them", "انہیں روکنا"), advice];
+    }
+}
+
+// Urdu script, to know when a spoken answer can be written in Roman Urdu or
+// read aloud with an Urdu voice (2026-12-07).
+const URDU_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
 /* One colour per tone, so a new state cannot arrive looking like a reassurance
  * simply because nobody added it to a ternary. */
@@ -71,6 +98,9 @@ export const quickClassify = (text) => {
     if (/\b(divorce|talaq|talaaq|khula|khulaah|nikah|nikaah|marriage|shadi|shaadi|custody|hizanat|maintenance|nafaqa|dowry|jahez|dower|mehr|mehar|inheritance|wirsa|wirasat|MFLO|guardian|iddat|iddah)\b/i.test(t)) scores.family += 0.35;
     if (/(خلع|طلاق|نکاح|شادی|حضانت|نفقہ|مہر|وراثت|خاندان|گھریلو)/.test(t)) scores.family += 0.35;
     if (/\b(wife|husband|biwi|shohar|shauhar|child|bachha|in-laws|susral|sasural)\b/i.test(t)) scores.family += 0.15;
+    // The word "family" and its everyday Urdu (2026-12-08): "family issues,
+    // can you help" was typed Civil because none of the words above appear.
+    if (/\b(family|families|gharelu|gharailu|ghareloo|khandan|khandani|parivar|domestic)\b/i.test(t)) scores.family += 0.35;
 
     // Criminal — English, Romanized Urdu, Urdu script
     if (/\b(FIR|murder|qatl|qatal|theft|chori|steal|rob|assault|dacoity|robbery|rape|zina|kidnap|bail|arrest|police|challan|accused|CrPC|PPC|PECA|cybercrime)\b/i.test(t)) scores.criminal += 0.30;
@@ -223,7 +253,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-filebtn .n{min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:999px;display:grid;place-items:center;font-size:11.5px;font-weight:800;color:var(--on-brand);background:var(--brand-solid)}
 [data-intake] .in-file{position:fixed;top:16px;right:16px;bottom:16px;z-index:60;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;display:flex;flex-direction:column;padding:20px;border-radius:22px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:-24px 0 60px -24px rgba(0,0,0,.8);overflow-y:auto;transform:translateX(12px);opacity:0;visibility:hidden;pointer-events:none;transition:transform .3s cubic-bezier(.22,1,.36,1),opacity .2s,visibility 0s linear .3s}
 [data-intake] .in-file[data-open]{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform .3s cubic-bezier(.22,1,.36,1),opacity .2s,visibility 0s}
-[data-intake] .in-file-x{margin-left:auto;width:34px;height:34px;flex:none;border-radius:10px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s}
+[data-intake] .in-file-x{margin-left:auto;width:34px;height:34px;flex:none;border-radius:10px;border:0;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s}
 [data-intake] .in-file-x:hover{background:var(--danger-soft);color:var(--danger)}
 [data-intake] .in-file-x svg{transition:transform .25s}
 [data-intake] .in-file-x:hover svg{transform:rotate(90deg)}
@@ -294,7 +324,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-next:disabled{background:var(--chip-n);color:var(--faint);box-shadow:none;cursor:not-allowed}
 [data-intake] .in-ref{flex:none;display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,transparent)}
 [data-intake] .in-mode{display:inline-flex;padding:3px;margin-bottom:12px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line)}
-[data-intake] .in-mode button{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .2s,color .2s}
+[data-intake] .in-mode button{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px;border:0;border-radius:999px;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .2s,color .2s}
 [data-intake] .in-mode button:hover{color:var(--hover-ink)}
 [data-intake] .in-mode button[aria-pressed="true"]{background:color-mix(in srgb,var(--brand-text) 16%,transparent);color:var(--brand-text);font-weight:700}
 [data-intake] .in-compose{position:relative;border-radius:16px;border:1px solid var(--line-strong);background:var(--input);overflow:hidden;transition:border-color .2s,box-shadow .2s}
@@ -302,17 +332,17 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-compose textarea{display:block;width:100%;box-sizing:border-box;min-height:150px;resize:vertical;padding:14px 16px;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:14.5px;line-height:1.6}
 [data-intake] .in-compose textarea::placeholder{color:var(--faint)}
 [data-intake] .in-compose-foot{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--faint)}
-[data-intake] .in-ghost{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s}
+[data-intake] .in-ghost{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;border:1px solid transparent;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s}
 [data-intake] .in-ghost:hover{background:var(--hover-tint)}
 [data-intake] .in-detect{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-top:14px;padding:10px 14px;border-radius:14px;font-size:13.5px;color:var(--ink);background:color-mix(in srgb,var(--brand-text) 7%,transparent);border:1px dashed color-mix(in srgb,var(--brand-text) 40%,transparent)}
 [data-intake] .in-detect b{color:var(--brand-text)}
 [data-intake] .in-detect .muted{font-size:12.5px;color:var(--faint)}
-[data-intake] .in-chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+[data-intake] .in-chip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:999px;border:1px solid transparent;background:var(--chip-n);color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 [data-intake] .in-chip:hover{background:var(--hover-tint);color:var(--ink)}
 [data-intake] .in-chip[aria-checked="true"]{border-color:color-mix(in srgb,var(--brand-text) 60%,transparent);background:color-mix(in srgb,var(--brand-text) 13%,transparent);color:var(--brand-text)}
 [data-intake] .in-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
 [data-intake] .in-seg{display:flex;padding:3px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
-[data-intake] .in-seg button{flex:1;min-width:0;height:34px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .2s,color .2s}
+[data-intake] .in-seg button{flex:1;min-width:0;height:34px;padding:0 8px;border:0;border-radius:9px;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .2s,color .2s}
 [data-intake] .in-seg button:hover{color:var(--hover-ink)}
 [data-intake] .in-seg button[aria-checked="true"]{background:color-mix(in srgb,var(--brand-text) 16%,transparent);color:var(--brand-text);font-weight:700}
 [data-intake] .in-urg button[aria-checked="true"][data-u="low"]{background:color-mix(in srgb,#3ee0a1 18%,transparent);color:#3ee0a1}
@@ -320,13 +350,13 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-urg button[aria-checked="true"][data-u="high"]{background:#f59e0b;color:#2b1a05}
 [data-intake] .in-urg button[aria-checked="true"][data-u="urgent"]{background:#ef6b5e;color:#2a0d0a}
 [data-intake] .in-drop{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:12px;border-radius:14px;border:1.5px dashed var(--line-strong);background:var(--surface-2)}
-[data-intake] .in-drop-btn{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .15s}
+[data-intake] .in-drop-btn{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:0;border-radius:10px;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .15s}
 [data-intake] .in-drop-btn:hover{background:var(--hover-tint)}
 [data-intake] .in-drop-btn b{display:block;font-size:13.5px}
 [data-intake] .in-drop-btn small{display:block;font-size:11px;color:var(--faint)}
 [data-intake] .in-input{width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--input);color:var(--ink);font:inherit;font-size:13.5px;line-height:1.5;resize:vertical;outline:none;transition:border-color .2s,box-shadow .2s}
 [data-intake] .in-input:focus{border-color:var(--brand-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand-text) 16%,transparent)}
-[data-intake] .in-back{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,transform .18s cubic-bezier(.3,1.4,.5,1)}
+[data-intake] .in-back{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;border:1px solid transparent;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,transform .18s cubic-bezier(.3,1.4,.5,1)}
 [data-intake] .in-back:hover{background:var(--hover-tint)}
 [data-intake] .in-back:active{transform:translateX(-5px) scale(.95)}
 [data-intake] .in-qbars{display:flex;gap:6px;flex:none}
@@ -374,7 +404,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-callout svg{flex:none;margin-top:2px;color:#f2b25c}
 [data-intake] .in-export{position:relative;align-self:flex-start}
 [data-intake] .in-export-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:190px;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 18px 40px -16px rgba(0,0,0,.6)}
-[data-intake] .in-export-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+[data-intake] .in-export-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
 [data-intake] .in-export-menu button:hover{background:var(--hover-tint)}
 [data-intake] .in-export-menu svg{color:var(--muted)}
 [data-intake] .in-facts small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
@@ -383,7 +413,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-facts b[data-u="high"],[data-intake] .in-facts b[data-u="urgent"]{color:#ef6b5e}
 [data-intake] .in-sections{display:flex;flex-direction:column;gap:12px}
 [data-intake] .in-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-[data-intake] .in-cat2{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+[data-intake] .in-cat2{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
 [data-intake] .in-cat2:hover:not(:disabled){background:var(--hover-tint);border-color:var(--line-strong)}
 [data-intake] .in-cat2:disabled{cursor:default}
 [data-intake] .in-cat2 .dot{width:18px;height:18px;flex:none;border-radius:50%;border:2px solid var(--line-strong);display:grid;place-items:center}
@@ -402,7 +432,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-done2 p{margin:2px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
 [data-intake] .in-next-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
 [data-intake] .in-exports{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--faint)}
-[data-intake] .in-exports button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;padding:4px 6px;border-radius:6px;cursor:pointer}
+[data-intake] .in-exports button{border:0;background:var(--chip-n,color-mix(in srgb,var(--ink) 8%,transparent));color:var(--muted);font:inherit;font-size:12.5px;padding:4px 6px;border-radius:6px;cursor:pointer}
 [data-intake] .in-exports button:hover{color:var(--ink);background:var(--hover-tint)}
 [data-intake] .in-cat{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:16px;border-radius:16px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:transform .2s,background .2s,border-color .2s}
 [data-intake] .in-cat:hover:not(:disabled){transform:translateY(-2px);background:var(--hover-tint)}
@@ -454,6 +484,20 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-transcript textarea:focus{border-color:var(--brand-text)}
 [data-intake] .in-tr-empty{font-size:13px;line-height:1.55;color:var(--faint)}
 [data-intake] .in-tr-actions{display:flex;justify-content:flex-end;gap:8px}
+[data-intake] .in-tr-hint{font-size:12px;color:var(--faint)}
+[data-intake] .in-afield{position:relative}
+[data-intake] .in-afield textarea{padding-right:64px}
+[data-intake] .in-amic-wrap{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:8px;color:var(--danger)}
+[data-intake] .in-amic{width:40px;height:40px;flex:none;border:0;border-radius:50%;display:grid;place-items:center;background:var(--brand-solid);color:var(--on-brand);cursor:pointer;box-shadow:0 6px 16px -8px rgba(62,224,161,.9);transition:transform .15s,filter .15s}
+[data-intake] .in-amic:hover:not(:disabled){filter:brightness(1.06)}
+[data-intake] .in-amic.on{background:var(--danger);color:#2A0C08;box-shadow:0 0 0 4px var(--danger-soft)}
+[data-intake] .in-amic:disabled{opacity:.6;cursor:wait}
+[data-intake] .in-ahint{font-size:12px;color:var(--faint)}
+[data-intake] .in-roman{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+[data-intake] .in-listen{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;margin-left:10px;border:0;border-radius:999px;background:var(--teal);color:var(--on-teal);font:inherit;font-size:12px;font-weight:700;cursor:pointer;vertical-align:middle}
+[data-intake] .in-listen:hover{background:var(--teal-hover)}
+[data-intake] .in-listen[aria-pressed="true"]{background:var(--danger);color:#2A0C08}
+[data-intake] .in-retry{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:0;border-radius:999px;background:var(--teal);color:var(--on-teal);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
 [data-intake] .in-ftype{flex:none;min-width:34px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:6px;display:grid;place-items:center;font-size:10px;font-weight:800;letter-spacing:.04em;color:#ff8a80;background:color-mix(in srgb,#ff8a80 14%,transparent)}
 [data-intake] .in-ftype[data-k="IMG"]{color:#6aa8ff;background:color-mix(in srgb,#6aa8ff 14%,transparent)}
 [data-intake] .in-ftype[data-k="DOC"]{color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,transparent)}
@@ -466,7 +510,9 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-role:hover::after,[data-intake] .in-prov:hover::after{animation:inShine .85s ease}
 [data-intake] .in-role:hover,[data-intake] .in-prov:hover{transform:translateY(-3px)}
 [data-intake] .in-role:active,[data-intake] .in-prov:active{transform:translateY(-1px) scale(.99)}
-[data-intake] .in-prov[aria-checked="true"]{border-color:color-mix(in srgb,var(--c) 75%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 26%,#0c1c1f) 0%,color-mix(in srgb,var(--c) 14%,#0c1c1f) 100%)}
+[data-intake] .in-prov[aria-checked="true"]{border-color:color-mix(in srgb,var(--c) 75%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 24%,var(--surface)) 0%,color-mix(in srgb,var(--c) 10%,var(--surface)) 100%)}
+[data-intake] .in-prov[aria-checked="true"] b{color:var(--ink)}
+[data-intake] .in-prov[aria-checked="true"] span:not(.pin){color:var(--muted)}
 [data-intake] .in-prov::before{content:"";position:absolute;top:9px;right:9px;z-index:1;width:20px;height:20px;border-radius:50%;background:var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230c1c1f' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/12px no-repeat;opacity:0;transform:scale(.5);transition:opacity .2s,transform .25s cubic-bezier(.3,1.4,.5,1)}
 [data-intake] .in-prov[aria-checked="true"]::before{opacity:1;transform:none}
 @keyframes inShine{from{transform:translateX(-130%) skewX(-20deg)}to{transform:translateX(330%) skewX(-20deg)}}
@@ -579,6 +625,30 @@ const ModIntake = () => {
     const [urgency, setUrgency] = useState("medium");
     const [description, setDescription] = useState("");
 
+    // ── Category → sub-type → its own short form (2026-12-08) ──────
+    // The client owns the category: `categorySource` "user" means a card was
+    // picked and the server will never let the AI replace it; "ai" is
+    // "I'm not sure"; "legacy" is an intake saved before this existed.
+    const [formsRegistry, setFormsRegistry] = useState(null);
+    const [categoryChoice, setCategoryChoice] = useState("");
+    const [categorySource, setCategorySource] = useState("");
+    const [subtype, setSubtype] = useState("");
+    const [formAnswers, setFormAnswers] = useState({});
+    // Other sub-types' answers, kept for switching back. Never sent as the form.
+    const [formDrafts, setFormDrafts] = useState({});
+    const [city, setCity] = useState("");
+    const [lastLivedTogether, setLastLivedTogether] = useState("");
+    const [docAnswers, setDocAnswers] = useState({});
+    // Each sub-type's "do you have it?" answers, kept when switching away so a
+    // "have" for one sub-type is never carried into another's checklist.
+    const [docAnswersStash, setDocAnswersStash] = useState({});
+    const docAttachTarget = useRef(null);
+    const docFileInputRef = useRef(null);
+    const [mismatch, setMismatch] = useState(null);    // {category, subtype} suggestion
+    const mismatchCheckedFor = useRef("");             // the story the check already ran on
+    const [switchedFrom, setSwitchedFrom] = useState(null); // {category, subtype} after "See …"
+    const [confirmChangeOpen, setConfirmChangeOpen] = useState(false);
+
     // ── Backend session ────────────────────────────────────────────
     const [intakeToken, setIntakeToken] = useState(null);
     const [intakeBootError, setIntakeBootError] = useState("");
@@ -661,21 +731,52 @@ const ModIntake = () => {
     const completedSteps = Math.max(0, step - 1);
     const [fileOpen, setFileOpen] = useState(false);
     const caseTypePicked = useRef(false);
+    // ── Sub-type form, derived (2026-12-08) ──
+    const activeForm = categoryChoice === UNSURE
+        ? (formsRegistry?.forms?.general || null)
+        : (categorySource === "legacy" ? null : formFor(formsRegistry, categoryChoice, subtype));
+    const formMissing = activeForm ? missingRequired(activeForm, formAnswers) : [];
+    const needsSubtype = !!formsRegistry && categorySource !== "legacy" && !!categoryChoice
+        && categoryChoice !== UNSURE && !subtype;
+    const step1TypeOk = !!categoryChoice && !needsSubtype && formMissing.length === 0;
+    const docCategory = categoryChoice === UNSURE ? (caseTypeInput || "civil") : (categoryChoice || caseTypeInput);
+    const docSubtype = categoryChoice === UNSURE ? "other" : subtype;
+    const docs = formsRegistry ? documentsFor(formsRegistry, docCategory, docSubtype, formAnswers) : [];
+    const showDocs = docs.length > 0;
+    const nextSteps = formsRegistry ? nextStepsFor(formsRegistry, docCategory, docSubtype) : [];
+    const subtypeLabel = regLabel(subtypeEntry(formsRegistry, categoryChoice, subtype)?.label, lang);
+    // The type came from a category card on step 1 and is still the case's type.
+    const clientChoseType = categorySource === "user" && !!categoryChoice && categoryChoice !== UNSURE
+        && (!convertedCaseType || convertedCaseType === categoryChoice);
     // The rail (2026-10-10): each step's name, and a line saying what was
     // chosen once it is done. The case file shows the same answers.
     const caseTypeName = CASE_TYPES.find(c => c.value === caseTypeInput)?.label?.replace(" Law", "") || "";
-    const caseNameSuggestion = [caseTypeName ? `${caseTypeName} case` : "My case",
+    const caseNameSuggestion = [(categorySource === "user" && subtype && subtype !== "other" && subtypeLabel) ? subtypeLabel : caseTypeName ? `${caseTypeName} case` : "My case",
         PROVINCES.find(p => p.value === province)?.label || ""].filter(Boolean).join(" · ");
     const caseNameValue = caseName ?? caseNameSuggestion;
     const caseNameOk = caseNameValue.trim().length >= 3 && caseNameValue.trim().length <= 80;
     const answeredCount = [clarifyA1, clarifyA2, clarifyA3, clarifyA4].filter(a => (a || "").trim()).length;
     const readyFiles = evidenceFiles.filter(f => f.file_id && !f.uploading && !f.error).length;
+    // docId -> file names attached for it. From the files the SERVER holds
+    // (each carries its `doc_id`), so the link survives a refresh.
+    // Only files attached under THIS sub-type count beside its documents; one
+    // attached under another sub-type is shown in "Other files" with a choice.
+    const docKey = draftKey(docCategory, docSubtype || "other");
+    // Every "<category>.other" is the same general form, so the AI's category
+    // guess changing while the story is typed does not orphan a file.
+    const sameDocList = (a, b) => (a.endsWith(".other") && b.endsWith(".other")) || a === b;
+    const linkedHere = (f) => !!f.doc_id && (!f.doc_for || sameDocList(f.doc_for, docKey));
+    const docFiles = {};
+    for (const f of evidenceFiles) {
+        if (!linkedHere(f) || f.uploading || f.error) continue;
+        docFiles[f.doc_id] = docFiles[f.doc_id] ? `${docFiles[f.doc_id]}, ${f.filename}` : f.filename;
+    }
     const filesText = readyFiles ? `${readyFiles} ${readyFiles === 1 ? T("file", "فائل") : T("files", "فائلیں")}` : "";
     const roleName = role === "Plaintiff" ? T("Plaintiff", "مدعی") : role === "Defendant" ? T("Defendant", "مدعا علیہ") : "";
     const railSteps = [
-        { title: T("About you", "آپ کے بارے میں"), text: T("Role and province", "کردار اور صوبہ"),
+        { title: T("About you", "آپ کے بارے میں"), text: T("Case type, short form", "کیس کی قسم، مختصر فارم"),
           doneText: [roleName, PROVINCE_SHORT[province]].filter(Boolean).join(" · ") },
-        { title: T("Your story", "آپ کی کہانی"), text: T("What happened, evidence", "کیا ہوا، ثبوت"),
+        { title: T("Your story", "آپ کی کہانی"), text: T("Story, documents, urgency", "کہانی، کاغذات، فوریت"),
           doneText: [caseTypeName, filesText].filter(Boolean).join(" · ") },
         { title: T("A few questions", "چند سوالات"), text: T("Up to 4, from the AI", "اے آئی سے، زیادہ سے زیادہ 4"),
           nowText: clarifyRound >= 1 && clarifyRound <= 4 ? `${T("Question", "سوال")} ${clarifyRound} ${T("of up to 4", "از 4")}` : "",
@@ -686,7 +787,7 @@ const ModIntake = () => {
     const caseFileRows = [
         [T("Role", "کردار"), roleName, step === 1],
         [T("Province", "صوبہ"), PROVINCE_SHORT[province] || "", step === 1],
-        [T("Case type", "کیس کی قسم"), caseTypeName, step === 2],
+        [T("Case type", "کیس کی قسم"), subtypeLabel && categorySource === "user" ? `${caseTypeName} · ${subtypeLabel}` : caseTypeName, step <= 2],
         [T("Urgency", "فوریت"), step >= 2 && urgency ? urgency.charAt(0).toUpperCase() + urgency.slice(1) : "", step === 2],
         [T("Evidence", "ثبوت"), filesText, step === 2],
         [T("Questions", "سوالات"), answeredCount ? `${answeredCount} ${T("of up to 4", "از 4")}` : "", step === 3],
@@ -708,6 +809,45 @@ const ModIntake = () => {
     // described it as uploaded. The client had every reason to believe it was
     // gone.
     const [removingFile, setRemovingFile] = useState(null);
+
+    // One uploader for "Other files" and for a document's own Attach button.
+    // `docId` only labels the file on this page ("nikah-nama.pdf attached");
+    // the server stores the file like any other evidence.
+    const uploadEvidenceFiles = async (files, docId) => {
+        if (!files?.length) return;
+        if (!intakeToken) { toast.show("Start intake first to upload files", "error"); return; }
+        // Checked here first (2026-12-09): a 30 MB file or a 13th file was
+        // fully uploaded and only then refused.
+        const OK_TYPES = /\.(pdf|docx?|jpe?g|png|gif|webp)$/i;
+        let count = evidenceFiles.filter(ef => !ef.error).length;
+        for (const f of files) {
+            const tempId = `temp-${Date.now()}-${Math.random()}`;
+            const why = f.size > 10 * 1024 * 1024 ? "Too large — the limit is 10 MB per file."
+                : !OK_TYPES.test(f.name || "") ? "Not an accepted type (PDF, Word, JPG, PNG, GIF, WebP)."
+                : count >= 12 ? "You can attach up to 12 files." : null;
+            if (why) {
+                setEvidenceFiles(prev => [...prev, { file_id: tempId, filename: f.name, size: f.size, content_type: f.type, uploading: false, error: why }]);
+                continue;
+            }
+            count += 1;
+            setEvidenceFiles(prev => [...prev, { file_id: tempId, filename: f.name, size: f.size, content_type: f.type, uploading: true, error: null }]);
+            const { data, error } = docId
+                ? await uploadIntakeEvidence(intakeToken, f, docId)
+                : await uploadIntakeEvidence(intakeToken, f);
+            setEvidenceFiles(prev => prev.map(ef =>
+                ef.file_id === tempId
+                    ? error
+                        ? { ...ef, uploading: false, error: error?.message || error?.detail || "Upload failed" }
+                        : { ...data, ...(docId ? { doc_id: data?.doc_id || docId } : {}), uploading: false, error: null }
+                    : ef
+            ));
+            if (!error) {
+                setHasEvidence(true);
+                // Attaching it answers "Do you have it?".
+                if (docId) setDocAnswers(a => ({ ...a, [docId]: "have" }));
+            }
+        }
+    };
 
     const loadOcrReview = async (token, files) => {
         const ids = (files || []).map(f => f.file_id).filter(Boolean);
@@ -815,7 +955,9 @@ const ModIntake = () => {
     const _buildPrintHTML = () => {
         const caseTypeLabel = CASE_TYPES.find(c => c.value === caseTypeInput)?.label || caseTypeInput;
         const provinceLabel = PROVINCES.find(p => p.value === province)?.label || province;
-        const date = new Date().toLocaleDateString("en-PK", { year: "numeric", month: "long", day: "numeric" });
+        const date = new Date().toLocaleDateString("en-PK", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Karachi" });
+        // The real state (2026-12-09), not a fixed "Ready".
+        const statusLabel = caseConfirmed ? "Confirmed" : caseId ? "Draft — not yet confirmed" : "Not yet a case";
 
         const laws = aiStructured?.applicable_laws?.length
             ? aiStructured.applicable_laws.map((l, i) => `<li>${i + 1}. ${esc(l)}</li>`).join("")
@@ -850,7 +992,7 @@ const ModIntake = () => {
   <div class="meta">
     <div>Case ID: ${caseId ? `…${esc(caseId.slice(-8))}` : "Pending"}</div>
     <div>Date: ${esc(date)}</div>
-    <div>Status: Ready</div>
+    <div>Status: ${esc(statusLabel || "Draft — not yet confirmed")}</div>
   </div>
 </div>
 
@@ -1003,6 +1145,16 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
     // Only fills fields that are still empty. A restore that overwrote what the
     // client is currently typing would be a worse bug than the one it fixes —
     // this effect can run after the user has already started.
+    // The short forms come from the server once per page load. Without them
+    // the intake still works the old way (no sub-type form, no documents list).
+    useEffect(() => {
+        let live = true;
+        Promise.resolve(intakeForms()).then(res => {
+            if (live && res?.data?.categories) setFormsRegistry(res.data);
+        }).catch(() => {});
+        return () => { live = false; };
+    }, []);
+
     const restoreFromServer = (data) => {
         const steps = data?.steps || {};
         const s1 = steps["1"] || {};
@@ -1014,6 +1166,31 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         if (s1.party_role) setRole(r => r || (s1.party_role === "plaintiff" ? "Plaintiff" : "Defendant"));
         if (s1.province) setProvince(p => p || s1.province);
         if (s2.case_type) setCaseTypeInput(c => c || s2.case_type);
+        // Category / sub-type / form (2026-12-08). An intake saved before
+        // these existed keeps its category as "legacy" (no form required).
+        if (s2.case_type || s2.category_source) {
+            setCategoryChoice(c => c || (s2.category_source === "ai" ? UNSURE : s2.case_type));
+            setCategorySource(s => s || s2.category_source || "legacy");
+            if (s2.case_type && s2.category_source === "user") caseTypePicked.current = true;
+        }
+        if (!s2.case_type && !s2.category_source) {
+            // No step 2 on the server yet: an "I'm not sure" in progress in
+            // this browser, for THIS intake only.
+            try {
+                const kept = JSON.parse(scopedGet("unsure-answers") || "null");
+                if (kept && kept.token === data?.session_token) {
+                    setCategoryChoice(c => c || UNSURE);
+                    setCategorySource(s => s || "ai");
+                    setFormAnswers(a => (Object.keys(a || {}).length ? a : (kept.answers || {})));
+                }
+            } catch { /* nothing kept */ }
+        }
+        if (s2.subtype && s2.category_source !== "ai") setSubtype(v => v || s2.subtype);
+        if (s2.form?.answers) setFormAnswers(a => (Object.keys(a || {}).length ? a : s2.form.answers));
+        if (s2.form_drafts && typeof s2.form_drafts === "object") setFormDrafts(d => (Object.keys(d).length ? d : s2.form_drafts));
+        if (s2.city) setCity(v => v || s2.city);
+        if (s2.last_lived_together) setLastLivedTogether(v => v || s2.last_lived_together);
+        if (s4.document_answers && typeof s4.document_answers === "object") setDocAnswers(d => (Object.keys(d).length ? d : s4.document_answers));
         if (s2.urgency) setUrgency(u => (u === "medium" ? s2.urgency : u));
         if (s2.output_language === "ur" || s2.output_language === "en") setAnswerLang(a => a || s2.output_language);
         if (s3.incident_description) setDescription(d => d || s3.incident_description);
@@ -1025,6 +1202,11 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         // rather than what this page happens to remember having sent.
         if (Array.isArray(data?.evidence_files) && data.evidence_files.length) {
             setEvidenceFiles(prev => (prev.length ? prev : data.evidence_files));
+            // A file attached for a checklist item means "I have it".
+            const savedKey = `${s2.case_type}.${s2.category_source === "ai" ? "other" : (s2.subtype || "other")}`;
+            const linked = data.evidence_files.filter(f => f.doc_id && (!f.doc_for || f.doc_for === savedKey
+                || (f.doc_for.endsWith(".other") && savedKey.endsWith(".other")))).map(f => f.doc_id);
+            if (linked.length) setDocAnswers(a => ({ ...Object.fromEntries(linked.map(id => [id, "have"])), ...a }));
             // Files on the server mean "Yes": step 4 is only saved at
             // conversion, so a refresh before it hid real files behind "No".
             setHasEvidence(true);
@@ -1194,6 +1376,19 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         // "New matter" was pressed: a fresh intake, no offer to continue.
         if (newMatterTaken.current) return;
         if (takeNewMatterRequest()) { newMatterTaken.current = true; startNewMatter(); return; }
+        // A link for ONE draft case (2026-12-09): "Confirm your draft case — A"
+        // opened whichever draft was newest.
+        const askedCase = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("case") : null;
+        if (askedCase) {
+            intakeForCase(askedCase).then(({ data }) => {
+                if (data?.session_token) {
+                    scopedSet("aai-intake-token", data.session_token);
+                    setIntakeToken(data.session_token);
+                    adoptIntake(data);
+                } else resumeOrStart();
+            });
+            return;
+        }
         const saved = scopedGet("aai-intake-token");
         if (!saved) {
             resumeOrStart();
@@ -1214,6 +1409,15 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             if (isPendingDraft(data) || isUnfinished({ ...data, session_token: data.session_token || saved })) {
                 setIntakeToken(null);
                 setDraftChoice({ ...data, session_token: data.session_token || saved });
+                return;
+            }
+            // Finished, and its case was confirmed or deleted somewhere else
+            // (2026-12-09): forget it and start fresh, instead of reopening an
+            // old review whose "Confirm" fails with "Case not found".
+            if (data.completed && data.case_status !== "draft") {
+                scopedRemove("aai-intake-token");
+                setIntakeToken(null);
+                resumeOrStart();
                 return;
             }
             adoptIntake(data);
@@ -1267,7 +1471,86 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         return "en";
     };
 
+    // \u2500\u2500 Category / sub-type switching keeps every answer (2026-12-08) \u2500\u2500
+    // The current form's answers become a draft under "<category>.<subtype>"
+    // and come back if the client returns; only the ACTIVE form is ever sent
+    // as the form. "I'm not sure" answers stay on this page ("__unsure").
+    const stashDraft = () => {
+        if (!activeForm || !Object.keys(formAnswers || {}).length) return;
+        const key = categoryChoice === UNSURE ? "__unsure" : (subtype ? draftKey(categoryChoice, subtype) : null);
+        if (!key) return;
+        setFormDrafts(d => ({ ...d, [key]: { form_id: activeForm.form_id, form_version: activeForm.version,
+                                             answers: cleanAnswers(activeForm, formAnswers) } }));
+    };
+    const draftFor = (cat, sub) => formDrafts[cat === UNSURE ? "__unsure" : draftKey(cat, sub)]?.answers || {};
+
+    // "I'm not sure" answers reach the server only with step 2 (the AI's
+    // category comes from the story), so until then they are kept in this
+    // browser, tied to THIS intake, and a refresh brings them back (2026-12-08).
+    const UNSURE_KEY = "unsure-answers";
+    useEffect(() => {
+        if (!intakeToken || categoryChoice !== UNSURE) return;
+        try { scopedSet(UNSURE_KEY, JSON.stringify({ token: intakeToken, answers: formAnswers || {} })); } catch { /* storage blocked */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [intakeToken, categoryChoice, formAnswers]);
+    const swapDocAnswers = (nextKey) => {
+        const curKey = draftKey(docCategory, docSubtype || "other");
+        if (nextKey === curKey) return;
+        setDocAnswersStash(m => ({ ...m, [curKey]: docAnswers }));
+        setDocAnswers(docAnswersStash[nextKey] || {});
+    };
+    const chooseCategory = (cat, sub = "") => {
+        if (cat === categoryChoice && sub === subtype) return;
+        stashDraft();
+        swapDocAnswers(cat === UNSURE ? draftKey(caseTypeInput || "civil", "other") : draftKey(cat, sub || "other"));
+        setCategoryChoice(cat);
+        setCategorySource(cat === UNSURE ? "ai" : "user");
+        setSubtype(sub);
+        setFormAnswers(cat === UNSURE ? draftFor(UNSURE) : (sub ? draftFor(cat, sub) : {}));
+        setMismatch(null);
+        if (cat === UNSURE) { caseTypePicked.current = false; }
+        else { caseTypePicked.current = true; setCaseTypeInput(cat); scopedRemove("unsure-answers"); }
+    };
+    const chooseSubtype = (sub) => {
+        if (sub === subtype) return;
+        stashDraft();
+        swapDocAnswers(draftKey(categoryChoice, sub));
+        setSubtype(sub);
+        setFormAnswers(draftFor(categoryChoice, sub));
+        setCategorySource(s => (s === "legacy" ? "user" : s));
+    };
+
+    /** The whole step-2 record. The server replaces step 2 on every save. */
+    const buildStep2Payload = (effectiveCaseType) => {
+        const base = { case_type: effectiveCaseType, urgency, output_language: intakeLanguage() };
+        if (city.trim()) base.city = city.trim().slice(0, 80);
+        if (lastLivedTogether.trim() && effectiveCaseType === "family") base.last_lived_together = lastLivedTogether.trim().slice(0, 80);
+        if (!formsRegistry || !categoryChoice || categorySource === "legacy") return base;
+        const drafts = Object.fromEntries(Object.entries(formDrafts).filter(([k]) =>
+            k !== "__unsure" && k !== draftKey(effectiveCaseType, categoryChoice === UNSURE ? "other" : subtype)));
+        if (categoryChoice === UNSURE) {
+            const g = formsRegistry.forms?.general;
+            if (!g) return base;
+            return { ...base, category_source: "ai", subtype: "other", form_drafts: drafts,
+                     form: { form_id: g.form_id, form_version: g.version, answers: cleanAnswers(g, formAnswers) } };
+        }
+        // Incomplete choice: the server refuses a "user" category without its
+        // sub-type and form, so send the plain step instead.
+        if (!subtype || !activeForm) return base;
+        return { ...base, category_source: "user", subtype, form_drafts: drafts,
+                 form: { form_id: activeForm.form_id, form_version: activeForm.version, answers: cleanAnswers(activeForm, formAnswers) } };
+    };
+
+    /** Only answers for documents on the current list (the server checks the same). */
+    const currentDocAnswers = () => {
+        const ids = new Set(docs.map(d => d.id));
+        return Object.fromEntries(Object.entries(docAnswers).filter(([k, v]) => ids.has(k) && v));
+    };
+
     const handleStep1Continue = () => oneAtATime(async () => {
+        if (!categoryChoice) { toast.show("Please choose what your case is about", "warn", 2500); return false; }
+        if (needsSubtype) { toast.show("Please choose which matter it is", "warn", 2500); return false; }
+        if (formMissing.length) { toast.show("Please answer the questions marked * (or choose “Don't know”)", "warn", 3000); return false; }
         if (!role)     { toast.show("Please select your role first", "warn", 2500); return false; }
         if (!province) { toast.show("Please select your province", "warn", 2500); return false; }
         if (notStartedYet()) return false;
@@ -1288,7 +1571,19 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                 toast.show(error.message || "Could not save — check your connection and try again.", "error", 3500);
                 return false;
             }
+            // The category, sub-type and form are saved WITH step 1 when the
+            // client chose a category card, so the documents list, the
+            // category check and the questions all read the same choice.
+            // "I'm not sure" waits for the story (step 2 decides the type).
+            if (categoryChoice && categoryChoice !== UNSURE && categorySource !== "legacy" && formsRegistry) {
+                const r2 = await intakeSaveStep(intakeToken, 2, buildStep2Payload(categoryChoice));
+                if (r2.error) {
+                    toast.show(r2.error.message || "Could not save — check your connection and try again.", "error", 3500);
+                    return false;
+                }
+            }
         }
+        setSwitchedFrom(null);
         setStep(2);
         return true;
     });
@@ -1351,12 +1646,26 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             return false;
         }
         if (notStartedYet()) return false;
-        // Ensure case type is set — fall back to quick JS classify then "civil"
-        const effectiveCaseType = caseTypeInput || quickClassify(desc) || "civil";
+        // Ensure case type is set — fall back to quick JS classify then "civil".
+        // A category the client chose on step 1 is never replaced here.
+        const chosen = categoryChoice && categoryChoice !== UNSURE ? categoryChoice : "";
+        const effectiveCaseType = chosen || caseTypeInput || quickClassify(desc) || "civil";
         if (!caseTypeInput && effectiveCaseType) setCaseTypeInput(effectiveCaseType);
 
+        // "Your story may be a different kind of case" -- asked once per story,
+        // only for a category the client chose. A suggestion stops here and is
+        // shown with "Stay" as the default; no reply means the choice stands.
+        if (categorySource === "user" && chosen && mismatchCheckedFor.current !== desc) {
+            mismatchCheckedFor.current = desc;
+            const { data: check } = (await intakeCategoryCheck(intakeToken, desc, lang)) || {};
+            if (check?.suggestion?.category && check.suggestion.category !== chosen) {
+                setMismatch(check.suggestion);
+                return false;
+            }
+        }
+
         {
-            const r2 = await intakeSaveStep(intakeToken, 2, { case_type: effectiveCaseType, urgency, output_language: intakeLanguage() });
+            const r2 = await intakeSaveStep(intakeToken, 2, buildStep2Payload(effectiveCaseType));
             const r3 = await intakeSaveStep(intakeToken, 3, {
                 incident_description: desc,
                 incident_date: null,
@@ -1369,6 +1678,26 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                 toast.show((r2.error || r3.error).message || "Could not save — check your connection and try again.", "error", 3500);
                 setClarifyLoading(false);
                 return false;
+            }
+            // Step 2 now holds the "I'm not sure" answers on the server.
+            scopedRemove("unsure-answers");
+            // The documents answers, so a refresh does not lose them. Saved
+            // again (with everything else) at conversion.
+            const docAns = showDocs ? currentDocAnswers() : {};
+            // The wanted outcome is saved now too (2026-12-09): it lived only
+            // on screen until conversion, so a refresh lost it.
+            if (desiredOutcome.trim()) {
+                const r5 = await intakeSaveStep(intakeToken, 5, { desired_outcome: desiredOutcome.trim(), additional_notes: null });
+                if (r5?.error) toast.show("Your wanted outcome could not be saved yet — it will be saved with the case.", "warn", 3500);
+            }
+            if (Object.keys(docAns).length || evidenceDesc.trim()) {
+                const r4 = await intakeSaveStep(intakeToken, 4, {
+                    has_evidence: hasEvidence || readyFiles > 0 || Object.values(docAns).includes("have"),
+                    evidence_description: evidenceDesc.trim() || null,
+                    opposing_party: null,
+                    document_answers: docAns,
+                });
+                if (r4?.error) toast.show("Your documents answers could not be saved yet — they will be saved with the case.", "warn", 3500);
             }
         }
         setStep(3);
@@ -1464,13 +1793,16 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             }
         }
         if (!alreadyConverting) {
+            const docAns = showDocs ? currentDocAnswers() : {};
             const r4 = await intakeSaveStep(intakeToken, 4, {
-                has_evidence: hasEvidence,
+                has_evidence: hasEvidence || readyFiles > 0 || Object.values(docAns).includes("have"),
                 evidence_description: evidenceDesc.trim() || null,
                 opposing_party: null,
+                ...(Object.keys(docAns).length ? { document_answers: docAns } : {}),
             });
             const r5 = await intakeSaveStep(intakeToken, 5, {
-                desired_outcome: desiredOutcome.trim() || "Legal assistance and representation",
+                desired_outcome: desiredOutcome.trim() || wantedSentence(activeForm, formAnswers, "en")
+                    || "Legal assistance and representation",
                 additional_notes: null,
             });
             // 409: the intake is already converting (a lost response); /convert answers.
@@ -1495,11 +1827,19 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         const stillRunning = (s) => s === 409 || s === 0 || s === 502 || s === 503 || s === 504 || s === 500;
         if (convErr && stillRunning(convStatus)) {
             toast.show("Still analysing your case — this can take a few minutes.", "info", 5000);
-            for (let i = 0; i < 36; i++) {
+            // Watch while the server says it is converting (2026-12-09): a real
+            // failure releases the claim, so it ends the wait at once instead
+            // of three minutes of "still analysing"; a slow run is followed
+            // for as long as it runs (up to 10 minutes).
+            for (let i = 0; i < 120; i++) {
                 await new Promise(r => setTimeout(r, 5000));
                 const { data: now } = await intakeGet(savedToken);
-                if (now?.completed) {
+                if (now?.completed || now?.ocr_review_required) {
                     ({ data: converted, error: convErr, status: convStatus } = await convertOnce());
+                    break;
+                }
+                if (now && !now.converting && i >= 1) {
+                    convErr = { message: "The analysis stopped before it finished. Please try again." };
                     break;
                 }
             }
@@ -1582,7 +1922,21 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
     const handleRetryAnalysis = async () => {
         if (!intakeToken || retryingAnalysis) return;
         setRetryingAnalysis(true);
-        const { data, error } = await intakeRetryAnalysis(intakeToken, { language: intakeLanguage() });
+        let { data, error, status } = await intakeRetryAnalysis(intakeToken, { language: intakeLanguage() });
+        // A long retry is not a failure (2026-12-09): watch it while it runs.
+        if (error && [0, 409, 500, 502, 503, 504].includes(status)) {
+            toast.show("Still analysing — this can take a few minutes.", "info", 5000);
+            for (let i = 0; i < 120; i++) {
+                await new Promise(r => setTimeout(r, 5000));
+                const { data: now } = await intakeGet(intakeToken);
+                if (now && !now.analysis_retrying) {
+                    if (now.ai_structured_case?.summary && now.ai_structured_case.summary !== "pending") {
+                        data = { analysis_status: "done" }; error = null;
+                    }
+                    break;
+                }
+            }
+        }
         if (error) {
             toast.show(error.message || "Could not retry the analysis. Please try again.", "error", 4000);
         } else if (data?.analysis_status === "done") {
@@ -1698,7 +2052,85 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
     const [voiceLang, setVoiceLang] = useState(null);
     // The language the client SPEAKS, chosen before recording (2026-10-12):
     // detection heard Urdu as Hindi or English and wrote it out in English.
-    const [speakLang, setSpeakLang] = useState("ur");
+    // "auto" (2026-12-07): the server tells Urdu from English itself and
+    // re-reads Hindi as Urdu, so a mixed Urdu/English speaker need not pick.
+    const [speakLang, setSpeakLang] = useState("auto");
+    // How spoken words are WRITTEN: Roman Urdu (default -- the story box asks
+    // for English or Roman Urdu) or Urdu script. The transcript itself is
+    // verbatim; Roman Urdu is a second, letters-only step.
+    const [answerScript, setAnswerScript] = useState("roman");
+    const [voiceRaw, setVoiceRaw] = useState("");
+    const [voiceEdited, setVoiceEdited] = useState(false);
+    const convertRef = useRef(null);
+    // Roman Urdu arrives AFTER the Urdu is shown (2026-12-07: it takes several
+    // seconds). romanJobs[key] = "working" | "failed"; key is "story" or a
+    // question number. A late result replaces the text only if the box still
+    // holds exactly what it held when the job started -- an edit meanwhile wins.
+    const [romanJobs, setRomanJobs] = useState({});
+    const boxRef = useRef({});
+    // What each box holds NOW, for the late-result check.
+    boxRef.current = { ...boxRef.current, story: voiceTranscript, 1: clarifyA1, 2: clarifyA2, 3: clarifyA3, 4: clarifyA4 };
+    const setJob = (key, v) => setRomanJobs(j => { const n = { ...j }; if (v) n[key] = v; else delete n[key]; return n; });
+    // Start a job: `full` is the box now, `prefix` the part that was there
+    // before the new words (kept as typed), `put` writes the box.
+    const romanizeLater = async (key, full, prefix, put) => {
+        const part = full.slice(prefix.length);
+        if (!URDU_SCRIPT.test(part)) return;
+        setJob(key, "working");
+        try {
+            const roman = await toRoman(part.trim());
+            const lead = part.match(/^\s*/)[0];          // keep the gap before the new words
+            if (boxRef.current[key] === full) put(prefix + lead + roman);
+            setJob(key, null);
+        } catch {
+            if (boxRef.current[key] === full) setJob(key, "failed"); else setJob(key, null);
+        }
+    };
+    const toRoman = async (text) => {
+        if (!URDU_SCRIPT.test(text || "")) return text;
+        const { data, error } = await romanizeText(text);
+        if (error || !data?.text) throw new Error(error?.message || "romanize failed");
+        return data.text;
+    };
+    // Questions read aloud (step 3) with the browser's own voice.
+    const [canSpeak, setCanSpeak] = useState(false);
+    const [speakingQ, setSpeakingQ] = useState(0);
+    // Chrome fills its voice list a moment after the page loads
+    // (voiceschanged); asking on the first click found none, so an Urdu
+    // question was refused as "no Urdu voice" when there was one.
+    const voicesRef = useRef([]);
+    useEffect(() => {
+        const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+        setCanSpeak(Boolean(synth));
+        if (!synth) return undefined;
+        const load = () => { voicesRef.current = synth.getVoices() || []; };
+        load();
+        synth.addEventListener?.("voiceschanged", load);
+        return () => {
+            synth.removeEventListener?.("voiceschanged", load);
+            try { synth.cancel(); } catch { /* none */ }
+        };
+    }, []);
+    const listenTo = (n, text) => {
+        const synth = window.speechSynthesis;
+        if (!synth) return;
+        if (speakingQ === n) { synth.cancel(); setSpeakingQ(0); return; }
+        synth.cancel();
+        const urdu = URDU_SCRIPT.test(text);
+        const voices = voicesRef.current.length ? voicesRef.current : (synth.getVoices() || []);
+        const voice = voices.find(v => (v.lang || "").toLowerCase().startsWith(urdu ? "ur" : "en"));
+        if (urdu && !voice) {
+            toast.show(T("This browser has no Urdu voice to read it aloud. Microsoft Edge has one.", "اس براؤزر میں اردو آواز نہیں۔ مائیکروسافٹ ایج میں موجود ہے۔"), "warn", 4500);
+            return;
+        }
+        const u = new window.SpeechSynthesisUtterance(text);
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang || (urdu ? "ur-PK" : "en-GB");
+        u.onend = () => setSpeakingQ(0);
+        u.onerror = () => setSpeakingQ(0);
+        setSpeakingQ(n);
+        synth.speak(u);
+    };
     const mediaRecorderRef = useRef(null);
     const audioChunksRef  = useRef([]);
     const recTimerRef     = useRef(null);
@@ -1726,6 +2158,8 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
             const mr = new MediaRecorder(stream, mimeType ? { mimeType } : {});
             mr.ondataavailable = e => { if (e.data.size > 0) audioChunksRef.current.push(e.data); };
+            // Text as soon as the recording ends -- no separate "Convert" click.
+            mr.onstop = () => { convertRef.current?.(); };
             mr.start(250);
             mediaRecorderRef.current = mr;
             setVoiceStatus("recording");
@@ -1779,7 +2213,19 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             toast.show(error.message || "Transcription failed. Try again.", "error", 3000);
             return;
         }
-        setVoiceTranscript(data.transcript || "");
+        const raw = String(data.transcript || "").trim();
+        if (!/[\p{L}\p{N}]/u.test(raw)) {
+            // Silence or noise comes back empty or as punctuation alone.
+            setVoiceStatus("error");
+            toast.show(T("Didn't hear any words — tap the mic and speak again.", "کوئی الفاظ سنائی نہیں دیے — مائیک دبا کر دوبارہ بولیں۔"), "warn", 3500);
+            return;
+        }
+        setVoiceRaw(raw);
+        setVoiceEdited(false);
+        // The words as heard, at once; Roman Urdu replaces them when ready.
+        setVoiceTranscript(raw);
+        boxRef.current.story = raw;
+        if (answerScript === "roman") romanizeLater("story", raw, "", setVoiceTranscript);
         if (data.transcript) {
             setVoiceLang({ name: data.language_name, code: data.language, prob: data.language_probability });
             setVoiceStatus("ready");
@@ -1793,24 +2239,59 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
 
     const handleSubmitVoice = () => {
         if (!voiceTranscript.trim()) { toast.show("No transcript to submit.", "warn", 2000); return; }
-        setDescription(voiceTranscript);
-        const detected = quickClassify(voiceTranscript);
+        // ADDED to what is already written (2026-12-07). Replacing it threw
+        // away a story the client had typed before speaking.
+        const merged = description.trim() ? `${description.replace(/\s+$/, "")}\n\n${voiceTranscript.trim()}` : voiceTranscript.trim();
+        setDescription(merged.slice(0, STORY_MAX));
+        const detected = quickClassify(merged);
         if (detected) setCaseTypeInput(detected);
         // Moved into the description; kept, it silently stood in for a
         // description the client later deleted.
         setVoiceTranscript("");
         setVoiceStatus("idle");
         setInputType("text");
-        toast.show("Voice transcript added to your case.", "success", 2000);
+        setVoiceRaw("");
+        toast.show(T("Your spoken words were added to your story.", "آپ کے بولے ہوئے الفاظ کہانی میں شامل ہو گئے۔"), "success", 2200);
     };
+    convertRef.current = handleConvert;
+    // Roman Urdu or Urdu script for the words just heard. Re-written from the
+    // verbatim transcript, so only until the client edits the text.
+    const chooseScript = (script) => {
+        setAnswerScript(script);
+        if (!voiceRaw || voiceEdited || !URDU_SCRIPT.test(voiceRaw)) return;
+        setVoiceTranscript(voiceRaw);
+        boxRef.current.story = voiceRaw;
+        setJob("story", null);
+        if (script === "roman") romanizeLater("story", voiceRaw, "", setVoiceTranscript);
+    };
+    // A spoken answer to question n: shown at once, Roman Urdu later.
+    const answerHeard = (n, setA, full) => {
+        const before = boxRef.current[n] || "";
+        setA(full);
+        boxRef.current[n] = full;
+        if (answerScript === "roman") romanizeLater(n, full, full.startsWith(before) ? before : "", setA);
+    };
+    // The status line under a box while Roman Urdu is on its way, or failed.
+    const RomanStatus = ({ k, retry }) => romanJobs[k] === "working" ? (
+        <span className="in-roman" data-roman-status="working" role="status">
+            <span className="in-typing"><i /><i /><i /></span>{T("Writing it in Roman Urdu…", "رومن اردو میں لکھا جا رہا ہے…")}
+        </span>
+    ) : romanJobs[k] === "failed" ? (
+        <span className="in-roman" data-roman-status="failed" role="status">
+            {T("Couldn't write it in Roman Urdu — the Urdu text is kept.", "رومن اردو میں نہیں لکھا جا سکا — اردو متن رکھا گیا۔")}
+            <button type="button" className="in-retry" data-roman-retry onClick={retry}>{T("Try again", "دوبارہ کوشش")}</button>
+            <button type="button" className="in-retry" data-roman-keep style={{ background: "var(--chip-n)", color: "var(--ink)" }}
+                onClick={() => { setJob(k, null); setAnswerScript("urdu"); }}>{T("Keep Urdu script", "اردو ہی رکھیں")}</button>
+        </span>
+    ) : null;
 
     const VOICE_UI = {
         idle:         { icon: "🎙️", text: "Tap mic to start recording",          color: t.textMuted,  badgeType: null },
         recording:    { icon: "🎤", text: "Recording…",                           color: t.danger,     badgeType: "danger",  badgeLabel: "● REC" },
-        stopped:      { icon: "⏸️", text: "Stopped — click Convert to Text",      color: t.warn,       badgeType: "warn",    badgeLabel: "STOPPED" },
+        stopped:      { icon: "⏸️", text: "Turning your words into text…",         color: t.primary,    badgeType: "info",    badgeLabel: "PROCESSING" },
         transcribing: { icon: "⏳", text: "Transcribing…",                        color: t.primary,    badgeType: "info",    badgeLabel: "⏳ PROCESSING" },
-        ready:        { icon: "✅", text: "Transcript ready — review and submit", color: t.success,    badgeType: "success", badgeLabel: "✅ READY" },
-        error:        { icon: "❌", text: "Failed — try again",                   color: t.danger,     badgeType: "danger",  badgeLabel: "❌ FAILED" },
+        ready:        { icon: "✅", text: "Ready — check the words, then Use this text", color: t.success, badgeType: "success", badgeLabel: "✅ READY" },
+        error:        { icon: "❌", text: "That did not work — speak again, or try once more", color: t.danger, badgeType: "danger", badgeLabel: "❌ FAILED" },
     };
     const vui = VOICE_UI[voiceStatus] || VOICE_UI.idle;
 
@@ -1891,7 +2372,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
             {intakeBootError && (
                 <Card style={{ padding: 16, marginBottom: 16, border: `1px solid ${t.danger}55` }}>
                     <div style={{ color: t.danger, fontSize: 13, marginBottom: 10 }}>{intakeBootError}</div>
-                    <BtnOutline disabled={intakeBooting} onClick={resumeOrStart}>
+                    <BtnOutline disabled={intakeBooting} onClick={resumeOrStart} style={{ background: "var(--chip-n)" }}>
                         {intakeBooting ? "Checking…" : "Try again"}
                     </BtnOutline>
                 </Card>
@@ -1981,6 +2462,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                 </div>
             </nav>
             <div className="in-main">
+            <style>{TYPE_PARTS_CSS}</style>
 
             {/* ── STEP 1: Role + Province ─────────────────────────────── */}
             {step === 1 && (
@@ -1988,10 +2470,31 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     <header className="in-card-head">
                         <span className="in-card-ic" aria-hidden="true"><Ic n="user" s={20} c="currentColor" /></span>
                         <div>
-                            <h2 className="in-card-title">{T("First, who are you in this case?", "پہلے بتائیں، اس معاملے میں آپ کون ہیں؟")}</h2>
-                            <div className="in-card-sub">{T("This decides how we structure your case and which law applies.", "اس سے طے ہوتا ہے کہ کیس کیسے بنے گا اور کون سا قانون لاگو ہوگا۔")}</div>
+                            <h2 className="in-card-title">{T("What is your case about?", "آپ کا معاملہ کس بارے میں ہے؟")}</h2>
+                            <div className="in-card-sub">{T("Choose a type, answer a few quick questions, then tell us who you are in it.", "قسم چنیں، چند مختصر سوالوں کے جواب دیں، پھر بتائیں اس معاملے میں آپ کون ہیں۔")}</div>
                         </div>
                     </header>
+
+                    {switchedFrom && (
+                        <div className="it-saved" data-switched-banner>
+                            <span style={{ flex: 1 }}>{T("Your earlier answers are saved as a draft — they are not sent with this case.", "آپ کے پچھلے جوابات مسودے کے طور پر محفوظ ہیں — یہ اس کیس کے ساتھ نہیں بھیجے جائیں گے۔")}</span>
+                            <button type="button" className="in-back" data-switch-back onClick={() => { chooseCategory(switchedFrom.category, switchedFrom.subtype || ""); setSwitchedFrom(null); }}>
+                                ← {T("Go back", "واپس جائیں")}</button>
+                        </div>
+                    )}
+                    <div className="in-label">{T("What is your case about?", "آپ کا معاملہ کس بارے میں ہے؟")} <span className="req">*</span></div>
+                    <CategoryPicker value={categoryChoice} onChange={cat => chooseCategory(cat)} T={T} />
+                    {categoryChoice && categoryChoice !== UNSURE && (
+                        <SubtypeChips registry={formsRegistry} category={categoryChoice} value={subtype}
+                            onChange={chooseSubtype} T={T} lang={lang} />
+                    )}
+                    {activeForm && (
+                        <TypeForm form={activeForm} answers={formAnswers} onChange={setFormAnswers}
+                            missingCount={formMissing.length} T={T} lang={lang} />
+                    )}
+                    {categoryChoice === UNSURE && (
+                        <div className="in-hint" style={{ marginTop: -8, marginBottom: 16 }}>{T("After your story, the AI may suggest a type. You decide whether to use it.", "کہانی کے بعد اے آئی ایک قسم تجویز کر سکتا ہے۔ فیصلہ آپ کا ہوگا۔")}</div>
+                    )}
 
                     <div className="in-label">{T("Your role", "آپ کا کردار")} <span className="req">*</span></div>
                     <div className="in-roles" role="radiogroup" aria-label={T("Your role", "آپ کا کردار")}>
@@ -2031,11 +2534,34 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     </div>
                     <div className="in-hint">{T("Used to apply the correct jurisdiction and legal framework to your case.", "آپ کے کیس پر درست دائرہ اختیار اور قانون لاگو کرنے کے لیے۔")}</div>
 
+                    <div className="it-grid" style={{ marginTop: 16 }}>
+                        <div className="it-field">
+                            <label className="q" htmlFor="in-city">{T("Which city or district do you live in now?", "آپ ابھی کس شہر یا ضلع میں رہتے ہیں؟")} <span className="opt">({T("recommended", "تجویز")})</span></label>
+                            <div className="it-text"><input id="in-city" maxLength={80} dir="auto" placeholder={T("e.g. Karachi East", "مثلاً کراچی ایسٹ")}
+                                value={city} onChange={e => setCity(e.target.value)} /></div>
+                        </div>
+                        {(categoryChoice === "family") && (
+                            <div className="it-field">
+                                <label className="q" htmlFor="in-last-lived">{T("Where did you last live together?", "آخری بار آپ کہاں اکٹھے رہے؟")} <span className="opt">({T("optional", "اختیاری")})</span></label>
+                                <div className="it-text"><input id="in-last-lived" maxLength={80} dir="auto" placeholder={T("e.g. Hyderabad", "مثلاً حیدرآباد")}
+                                    value={lastLivedTogether} onChange={e => setLastLivedTogether(e.target.value)} /></div>
+                            </div>
+                        )}
+                    </div>
+                    <div className="in-hint">{T("Where you live helps decide which court can hear your case — not the address on your CNIC. We never ask you to upload your CNIC.",
+                        "آپ کی رہائش سے طے ہوتا ہے کہ کون سی عدالت کیس سن سکتی ہے — شناختی کارڈ کا پتہ نہیں۔ ہم کبھی شناختی کارڈ اپ لوڈ نہیں کرواتے۔")}</div>
+
                     <footer className="in-foot">
-                        <span className="why">{!role || !province
+                        <span className="why">{!categoryChoice
+                            ? T("Choose what your case is about to continue.", "جاری رکھنے کے لیے معاملے کی قسم چنیں۔")
+                            : needsSubtype
+                            ? T("Choose which matter it is.", "معاملہ چنیں۔")
+                            : formMissing.length
+                            ? T(`Answer ${formMissing.length} more question(s) marked * — “Don't know” is fine.`, `* والے ${formMissing.length} سوالوں کے جواب دیں — “معلوم نہیں” بھی ٹھیک ہے۔`)
+                            : !role || !province
                             ? T("Choose your role and province to continue.", "جاری رکھنے کے لیے کردار اور صوبہ منتخب کریں۔")
-                            : T("Next: tell us what happened, in your own words.", "اگلا: اپنے الفاظ میں بتائیں کیا ہوا۔")}</span>
-                        <button type="button" className="in-next" disabled={!role || !province || !intakeToken || advancing} onClick={() => handleStep1Continue()}>
+                            : T("Next: your story, and the documents that usually help a case like this.", "اگلا: آپ کی کہانی، اور ایسے کیس میں مددگار کاغذات۔")}</span>
+                        <button type="button" className="in-next" disabled={!role || !province || !step1TypeOk || !intakeToken || advancing} onClick={() => handleStep1Continue()}>
                             {!intakeToken && !intakeBootError ? T("Starting…", "شروع ہو رہا ہے…") : T("Continue", "جاری رکھیں")}
                             <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                         </button>
@@ -2083,19 +2609,23 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                     {Array.from({ length: 28 }, (_, k) => <i key={k} style={{ animationDelay: `${(k % 7) * 0.09}s`, height: `${30 + ((k * 37) % 55)}%` }} />)}
                                 </div>
                                 <span className="in-time">{formatTime(recTime)}</span>
-                                <button type="button" className="in-ghost" onClick={handleConvert}
-                                    disabled={transcribing || isRecording || recTime === 0 || voiceStatus === "ready"}>
-                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7" /></svg>
-                                    {transcribing ? T("Converting…", "تبدیل ہو رہا ہے…") : T("Convert to Text", "متن میں بدلیں")}
-                                </button>
+                                {voiceStatus === "error" && audioChunksRef.current.length > 0 && (
+                                    <button type="button" className="in-retry" data-voice-retry onClick={handleConvert}>{T("Try again", "دوبارہ کوشش")}</button>
+                                )}
                             </div>
                             <div className="in-vlang" role="radiogroup" aria-label={T("Language you will speak", "آپ کس زبان میں بولیں گے")}
                                 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "10px 0 2px", fontSize: 12.5, color: "var(--muted)" }}>
-                                <span>{T("I will speak in", "میں بولوں گا")}</span>
-                                {[["ur", "اردو · Urdu"], ["en", "English"]].map(([code, label]) => (
+                                <span>{T("I'll speak in", "میں بولوں گا")}</span>
+                                {[["auto", T("Urdu, English or both", "اردو، انگریزی یا دونوں")], ["ur", "اردو · Urdu"], ["en", "English"]].map(([code, label]) => (
                                     <button key={code} type="button" role="radio" aria-checked={speakLang === code} className="in-chip"
                                         data-speak-lang={code} disabled={isRecording || transcribing}
                                         onClick={() => setSpeakLang(code)}>{label}</button>
+                                ))}
+                                <span style={{ marginLeft: 10 }}>{T("Write my words in", "میرے الفاظ لکھیں")}</span>
+                                {[["roman", "Roman Urdu"], ["urdu", "اردو"]].map(([code, label]) => (
+                                    <button key={code} type="button" role="radio" aria-checked={answerScript === code} className="in-chip"
+                                        data-answer-script={code} disabled={isRecording || transcribing}
+                                        onClick={() => chooseScript(code)}>{label}</button>
                                 ))}
                             </div>
                             <div className="in-vstatus" style={{ color: vui.color }} role="status">
@@ -2116,22 +2646,27 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                 {transcribing ? (
                                     <div className="in-tr-empty">{T("Transcribing audio…", "آڈیو متن میں بدل رہی ہے…")}<span className="in-typing"><i /><i /><i /></span></div>
                                 ) : voiceTranscript ? (
-                                    <textarea aria-label={T("Transcript", "متن")} maxLength={STORY_MAX} value={voiceTranscript} onChange={e => setVoiceTranscript(e.target.value)} />
+                                    <>
+                                        <textarea aria-label={T("Transcript", "متن")} dir="auto" maxLength={STORY_MAX} value={voiceTranscript}
+                                            onChange={e => { setVoiceTranscript(e.target.value); boxRef.current.story = e.target.value; setVoiceEdited(true); }} />
+                                        <RomanStatus k="story" retry={() => romanizeLater("story", voiceTranscript, "", setVoiceTranscript)} />
+                                        <span className="in-tr-hint" data-check-hint>{T("Check names, dates and amounts — the computer can mishear them.", "نام، تاریخیں اور رقم چیک کریں — کمپیوٹر غلط سن سکتا ہے۔")}</span>
+                                    </>
                                 ) : (
-                                    <div className="in-tr-empty">{T("Tap the mic, speak, then Convert to Text. You can edit the words before using them.", "مائیک دبائیں، بولیں، پھر متن میں بدلیں۔ استعمال سے پہلے الفاظ درست کر سکتے ہیں۔")}</div>
+                                    <div className="in-tr-empty">{T("Tap the mic and speak. When you stop, your words appear here to check and edit.", "مائیک دبائیں اور بولیں۔ رکتے ہی آپ کے الفاظ یہاں آ جائیں گے، جنہیں آپ درست کر سکتے ہیں۔")}</div>
                                 )}
                                 <div className="in-tr-actions">
                                     <button type="button" className="in-ghost" disabled={transcribing}
-                                        onClick={() => { setVoiceTranscript(""); setVoiceLang(null); audioChunksRef.current = []; setRecTime(0); setVoiceStatus("idle"); }}>{T("Clear", "صاف کریں")}</button>
+                                        onClick={() => { setVoiceTranscript(""); setVoiceRaw(""); setVoiceLang(null); audioChunksRef.current = []; setRecTime(0); setVoiceStatus("idle"); }}>{T("Clear", "صاف کریں")}</button>
                                     <button type="button" className="in-next" style={{ height: 38, padding: "0 18px", fontSize: 13 }}
-                                        disabled={!voiceTranscript.trim() || transcribing} onClick={handleSubmitVoice}>{T("Submit Voice Input ↑", "آواز کا متن شامل کریں ↑")}</button>
+                                        disabled={!voiceTranscript.trim() || transcribing} onClick={handleSubmitVoice}>{T("Use this text ↑", "یہ متن شامل کریں ↑")}</button>
                                 </div>
                             </div>
                         </div>
                     ) : (
                         <div className="in-compose">
                             <label htmlFor="in-story-text" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{T("Describe what happened", "بتائیں کیا ہوا")}</label>
-                            <textarea id="in-story-text" rows={6} maxLength={STORY_MAX}
+                            <textarea id="in-story-text" dir="auto" rows={6} maxLength={STORY_MAX}
                                 placeholder={T("Please describe the events leading up to your dispute in detail...", "براہ کرم اپنے تنازعے کے واقعات کی تفصیل لکھیں...")}
                                 value={description}
                                 onChange={e => {
@@ -2157,13 +2692,24 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                         </div>
                     )}
 
-                    {/* What the browser's quick reading suggests; the client can correct it. */}
+                    {/* The client's own choice from step 1 is shown, never re-guessed. */}
+                    {categorySource === "user" && categoryChoice && categoryChoice !== UNSURE ? (
+                    <div className="in-detect" data-chosen-type>
+                        <span>{T("Your case type:", "آپ کے کیس کی قسم:")} <b>{caseTypeName}{subtypeLabel ? ` · ${subtypeLabel}` : ""}</b></span>
+                        <button type="button" className="in-chip" onClick={() => setStep(1)}>{T("Change", "تبدیل کریں")}</button>
+                    </div>
+                    ) : (
+                    /* What the browser's quick reading suggests; the client can correct it. */
                     <div className="in-detect">
                         <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="var(--brand-text)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" /></svg>
                         <span>{caseTypeName
-                            ? <>{T("This reads like a", "یہ لگتا ہے")} <b>{caseTypeName}</b> {T("case.", "مقدمہ۔")}</>
+                            ? <>{categoryChoice === UNSURE
+                                ? T("You chose “I'm not sure”. From your story, the AI's guess is", "آپ نے “مجھے معلوم نہیں” چنا۔ کہانی سے اے آئی کا اندازہ:")
+                                : T("This reads like a", "یہ لگتا ہے")} <b>{caseTypeName}</b> {T("case.", "مقدمہ۔")}</>
+                            : categoryChoice === UNSURE
+                            ? T("You chose “I'm not sure” — write your story and the AI will guess the area of law.", "آپ نے “مجھے معلوم نہیں” چنا — کہانی لکھیں، اے آئی شعبہ بتائے گا۔")
                             : T("Which area of law is this?", "یہ قانون کا کون سا شعبہ ہے؟")}</span>
-                        <span className="muted">{caseTypeName ? T("Not right? Pick one:", "درست نہیں؟ منتخب کریں:") : ""}</span>
+                        <span className="muted">{caseTypeName ? T("Keep it, or pick one:", "یہی رکھیں یا منتخب کریں:") : ""}</span>
                         <span role="radiogroup" aria-label={T("Case type", "کیس کی قسم")} style={{ display: "contents" }}>
                             {CASE_TYPES.map(c => (
                                 <button key={c.value} type="button" role="radio" aria-checked={caseTypeInput === c.value} className="in-chip" onClick={() => { caseTypePicked.current = true; setCaseTypeInput(c.value); }}>
@@ -2172,9 +2718,22 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                             ))}
                         </span>
                     </div>
+                    )}
 
                     <div className="in-two">
                         <div>
+                            {showDocs && (
+                                <DocsCheck docs={docs} answers={docAnswers} T={T} lang={lang} attachedByDoc={docFiles}
+                                    onAnswer={(id, v) => setDocAnswers(a => { const n = { ...a }; if (v) n[id] = v; else delete n[id]; return n; })}
+                                    onAttach={id => { docAttachTarget.current = id; docFileInputRef.current?.click(); }}>
+                                    <input ref={docFileInputRef} type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp"
+                                        style={{ display: "none" }} data-doc-file-input
+                                        onChange={e => { const files = Array.from(e.target.files || []); e.target.value = "";
+                                            uploadEvidenceFiles(files, docAttachTarget.current); docAttachTarget.current = null; }} />
+                                </DocsCheck>
+                            )}
+                            {showDocs && <div className="in-label" style={{ marginTop: 16 }}>{T("Other files", "دیگر فائلیں")}</div>}
+                            {!showDocs && (<>
                             <div className="in-label">{T("Evidence", "ثبوت")}</div>
                             <div className="in-seg" role="radiogroup" aria-label={T("Do you have evidence?", "کیا آپ کے پاس ثبوت ہیں؟")}>
                                 {[{ v: true, label: T("Yes, I have evidence", "ہاں، ثبوت ہے") }, { v: false, label: T("No evidence yet", "ابھی ثبوت نہیں") }].map(({ v, label }) => (
@@ -2189,7 +2748,8 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                     }}>{label}</button>
                                 ))}
                             </div>
-                            {hasEvidence && (
+                            </>)}
+                            {(hasEvidence || showDocs) && (
                                 <div className="in-drop">
                                     <input
                                             ref={fileInputRef}
@@ -2197,22 +2757,10 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                             multiple
                                             accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp"
                                             style={{ display: "none" }}
-                                            onChange={async e => {
+                                            onChange={e => {
                                                 const files = Array.from(e.target.files || []);
                                                 e.target.value = "";
-                                                if (!intakeToken) { toast.show("Start intake first to upload files", "error"); return; }
-                                                for (const f of files) {
-                                                    const tempId = `temp-${Date.now()}-${Math.random()}`;
-                                                    setEvidenceFiles(prev => [...prev, { file_id: tempId, filename: f.name, size: f.size, content_type: f.type, uploading: true, error: null }]);
-                                                    const { data, error } = await uploadIntakeEvidence(intakeToken, f);
-                                                    setEvidenceFiles(prev => prev.map(ef =>
-                                                        ef.file_id === tempId
-                                                            ? error
-                                                                ? { ...ef, uploading: false, error: error?.message || error?.detail || "Upload failed" }
-                                                                : { ...data, uploading: false, error: null }
-                                                            : ef
-                                                    ));
-                                                }
+                                                uploadEvidenceFiles(files, null);
                                             }}
                                         />
                                     <button type="button" className="in-drop-btn" onClick={() => fileInputRef.current?.click()}>
@@ -2238,7 +2786,27 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                                                 <div style={{ fontSize: 12, fontWeight: 600, color: ef.error ? "#ef4444" : t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                                                     {ef.filename}
                                                                 </div>
-                                                                <div style={{ fontSize: 10, color: t.textMuted }}>{ef.error || (ef.uploading ? "Uploading…" : kb)}</div>
+                                                                <div style={{ fontSize: 10, color: t.textMuted }}>{ef.error || (ef.uploading ? "Uploading…" : kb)}
+                                                                    {!ef.error && !ef.uploading && linkedHere(ef) && docs.find(d => d.id === ef.doc_id)
+                                                                        ? ` · ${T("for", "برائے")} ${regLabel(docs.find(d => d.id === ef.doc_id).label, lang)}` : ""}</div>
+                                                                {/* Attached under ANOTHER sub-type: never counted as this
+                                                                    one's document. The client decides what it is now. */}
+                                                                {!ef.error && !ef.uploading && ef.doc_id && !linkedHere(ef) && (() => {
+                                                                    const [fc, fs] = String(ef.doc_for || "").split(".");
+                                                                    const fEntry = subtypeEntry(formsRegistry, fc, fs);
+                                                                    const fDoc = (formsRegistry?.documents?.[fEntry?.form_id] || []).find(d => d.id === ef.doc_id);
+                                                                    return (
+                                                                        <div data-other-subtype-file={ef.file_id} style={{ marginTop: 4, fontSize: 11, color: "var(--ink)", whiteSpace: "normal" }}>
+                                                                            {T("Attached for", "منسلک برائے")} {regLabel(fEntry?.label, lang) || ef.doc_for}{fDoc ? ` — ${regLabel(fDoc.label, lang)}` : ""}. {T("Not counted for this case type. Keep it as general evidence, or remove it.", "اس کیس کی قسم کے لیے شمار نہیں۔ اسے عمومی ثبوت رکھیں یا ہٹا دیں۔")}
+                                                                            <button type="button" className="in-chip" data-keep-general={ef.file_id} style={{ marginLeft: 8, height: 26 }}
+                                                                                onClick={async () => {
+                                                                                    const { error } = (await unlinkIntakeEvidence(intakeToken, ef.file_id)) || {};
+                                                                                    if (error) { toast.show(error.message || "Could not update the file.", "error", 3000); return; }
+                                                                                    setEvidenceFiles(prev => prev.map(x => x.file_id === ef.file_id ? { ...x, doc_id: undefined, doc_for: undefined } : x));
+                                                                                }}>{T("Keep as general evidence", "عمومی ثبوت رکھیں")}</button>
+                                                                        </div>
+                                                                    );
+                                                                })()}
                                                                 {/* Uploading and upload-failure already have the line above;
                                                                     this covers the other five states, including the
                                                                     storage-only one that is known before any extraction runs
@@ -2254,23 +2822,23 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                                             {ef.uploading && <div style={{ width: 12, height: 12, border: `2px solid ${t.primary}`, borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
                                                             {!ef.uploading && !ef.error && (
                                                                 <button
-                                                                    title="Download"
+                                                                    title="Download" aria-label={`Download ${ef.filename || "file"}`}
                                                                     onClick={() => downloadEvidence(ef)}
-                                                                    style={{ background: "none", border: "none", cursor: "pointer", color: t.textMuted, fontSize: 13, lineHeight: 1, padding: 2 }}>⭳</button>
+                                                                    style={{ background: "var(--chip-n, rgba(127,127,127,.14))", border: "none", borderRadius: 6, cursor: "pointer", color: t.text, fontSize: 13, lineHeight: 1, padding: "4px 6px" }}>⭳</button>
                                                             )}
                                                             {!ef.uploading && (
                                                                 <button
-                                                                    title="Remove"
+                                                                    title="Remove" aria-label={`Remove ${ef.filename || "file"}`}
                                                                     disabled={removingFile === ef.file_id}
                                                                     onClick={() => removeEvidence(ef)}
-                                                                    style={{ background: "none", border: "none", cursor: "pointer", color: t.textMuted, fontSize: 14, lineHeight: 1, padding: 2, opacity: removingFile === ef.file_id ? 0.4 : 1 }}>✕</button>
+                                                                    style={{ background: "var(--chip-n, rgba(127,127,127,.14))", border: "none", borderRadius: 6, cursor: "pointer", color: t.text, fontSize: 14, lineHeight: 1, padding: "4px 6px", opacity: removingFile === ef.file_id ? 0.4 : 1 }}>✕</button>
                                                             )}
                                                         </div>
                                                     );
                                                 })}
                                             </div>
                                         )}
-                                    <textarea
+                                    <textarea dir="auto" aria-label={T("Notes about your evidence (optional)", "اپنے ثبوت کے بارے میں نوٹ (اختیاری)")}
                                             placeholder="Optional: add notes about witnesses, context, or additional evidence…"
                                             value={evidenceDesc}
                                             maxLength={NOTE_MAX}
@@ -2281,6 +2849,8 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                             )}
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                            {showDocs && <ReadinessCard docs={docs} answers={docAnswers} T={T} lang={lang} />}
+                            {showDocs && <NextSteps steps={nextSteps} T={T} lang={lang} />}
                             <div>
                                 <div className="in-label">{T("How urgent is it?", "کتنا فوری ہے؟")}</div>
                                 <div className="in-seg in-urg" role="radiogroup" aria-label={T("Urgency", "فوری نوعیت")}>
@@ -2291,20 +2861,42 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                             </div>
                             <div>
                                 <label htmlFor="in-outcome" className="in-label" style={{ display: "flex" }}>{T("What outcome do you want?", "آپ کیا نتیجہ چاہتے ہیں؟")} <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>({T("optional", "اختیاری")})</span></label>
-                                <textarea id="in-outcome" className="in-input" rows={2}
+                                <textarea id="in-outcome" dir="auto" className="in-input" rows={2}
                                     placeholder="e.g. File FIR and seek bail, recover unpaid wages, gain custody of children…"
                                     value={desiredOutcome}
                                     maxLength={NOTE_MAX}
                                     onChange={e => setDesiredOutcome(e.target.value)} />
+                                {activeForm && wantedSentence(activeForm, formAnswers, lang) ? (
+                                    <div className="in-hint" data-wanted-from-form style={{ marginTop: 8 }}>
+                                        {T("From your answers:", "آپ کے جوابات سے:")} <b style={{ color: "var(--ink)" }}>{wantedSentence(activeForm, formAnswers, lang)}</b>. {T("Add anything else above.", "مزید کچھ ہو تو اوپر لکھیں۔")}
+                                    </div>
+                                ) : (
                                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                                    {[T("Get my money back", "میری رقم واپس"), T("Stop them", "انہیں روکنا"), T("Just advice", "صرف مشورہ")].map(o => (
+                                    {outcomeChoices(caseTypeInput, T).map(o => (
                                         <button key={o} type="button" className="in-chip" onClick={() => setDesiredOutcome(o)}>{o}</button>
                                     ))}
                                 </div>
+                                )}
                                 <div className="in-hint" style={{ marginTop: 8 }}>{T("Helps the AI build a more targeted case analysis.", "اس سے اے آئی بہتر تجزیہ کرتا ہے۔")}</div>
                             </div>
                         </div>
                     </div>
+
+                    {mismatch && (() => {
+                        const catName = (id) => (CASE_TYPES.find(c => c.value === id)?.label || id).replace(" Law", "");
+                        const subName = (cat, sub) => regLabel(subtypeEntry(formsRegistry, cat, sub)?.label, lang);
+                        const chosenLabel = [catName(categoryChoice), subtypeLabel].filter(Boolean).join(" · ");
+                        const suggestedLabel = [catName(mismatch.category), subName(mismatch.category, mismatch.subtype)].filter(Boolean).join(" · ");
+                        return (
+                            <MismatchPrompt T={T} chosenLabel={chosenLabel} suggestedLabel={suggestedLabel}
+                                onStay={() => { setMismatch(null); handleStep2Continue(); }}
+                                onSee={() => {
+                                    setSwitchedFrom({ category: categoryChoice, subtype });
+                                    chooseCategory(mismatch.category, mismatch.subtype || "");
+                                    setStep(1);
+                                }} />
+                        );
+                    })()}
 
                     <footer className="in-foot">
                         <button type="button" className="in-back" onClick={() => setStep(1)}>← {T("Back", "واپس")}</button>
@@ -2463,8 +3055,17 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                         <div className="in-msg ai">
                                             <span className="in-ai" aria-hidden="true">✦</span>
                                             <div className="in-bub" data-now={current ? "" : undefined}>
-                                                <span className="in-qn">{T("Question", "سوال")} {n}</span>
-                                                {q}
+                                                <span className="in-qn">{T("Question", "سوال")} {n}
+                                                    {current && canSpeak && (
+                                                        <button type="button" className="in-listen" data-listen={n} aria-pressed={speakingQ === n}
+                                                            aria-label={speakingQ === n ? T("Stop reading", "پڑھنا روکیں") : T(`Listen to question ${n}`, `سوال ${n} سنیں`)}
+                                                            onClick={() => listenTo(n, q)}>
+                                                            <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg>
+                                                            {speakingQ === n ? T("Stop", "روکیں") : T("Listen", "سنیں")}
+                                                        </button>
+                                                    )}
+                                                </span>
+                                                <span dir="auto">{q}</span>
                                             </div>
                                         </div>
                                         {current || n === 4 ? (
@@ -2475,11 +3076,21 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                                         <button key={qa} type="button" className="in-chip" onClick={() => setA(qa)}>{qa}</button>
                                                     ))}
                                                 </div>
-                                                <textarea id={`in-a${n}`} rows={2} placeholder="Your answer…" value={a} maxLength={NOTE_MAX}
-                                                    onChange={e => setA(e.target.value)} />
+                                                <div className="in-afield">
+                                                    <textarea id={`in-a${n}`} rows={2} dir="auto" value={a} maxLength={NOTE_MAX}
+                                                        placeholder={T("Type your answer… or tap the mic and speak", "جواب لکھیں… یا مائیک دبا کر بولیں")}
+                                                        onChange={e => setA(e.target.value)} />
+                                                    <span className="in-amic-wrap">
+                                                        <VoiceButton value={a} onText={full => answerHeard(n, setA, full)} className="in-amic" mode="server" serverLanguage={speakLang} size={19}
+                                                            label={T("Speak your answer", "جواب بول کر دیں")}
+                                                            onError={msg => toast.show(msg, "warn", 4000)} onNotice={msg => toast.show(msg, "info", 6000)} />
+                                                    </span>
+                                                </div>
+                                                <RomanStatus k={n} retry={() => romanizeLater(n, a, "", setA)} />
+                                                <span className="in-ahint">{T("Type, or tap the mic and speak — Urdu, English or both. Check the words before Next.", "لکھیں، یا مائیک دبا کر بولیں — اردو، انگریزی یا دونوں۔ آگے بڑھنے سے پہلے الفاظ چیک کریں۔")}</span>
                                             </div>
                                         ) : a ? (
-                                            <div className="in-msg me"><div className="in-bub">{a}</div></div>
+                                            <div className="in-msg me"><div className="in-bub" dir="auto">{a}</div></div>
                                         ) : null}
                                     </Fragment>
                                 );
@@ -2591,7 +3202,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     </header>
 
                     <div className="in-facts">
-                        {[[T("Role", "کردار"), roleName], [T("Province", "صوبہ"), PROVINCE_SHORT[province] || province], [T("Case type", "کیس کی قسم"), caseTypeName], [T("Urgency", "فوریت"), urgency ? urgency.charAt(0).toUpperCase() + urgency.slice(1) : ""]].map(([k, v]) => (
+                        {[[T("Role", "کردار"), roleName], [T("Province", "صوبہ"), PROVINCE_SHORT[province] || province], [T("Case type", "کیس کی قسم"), clientChoseType && subtypeLabel ? `${caseTypeName} · ${subtypeLabel}` : caseTypeName], [T("Urgency", "فوریت"), urgency ? urgency.charAt(0).toUpperCase() + urgency.slice(1) : ""]].map(([k, v]) => (
                             <div key={k}><small>{k}</small><b data-u={k === T("Urgency", "فوریت") ? urgency : undefined}>{v || "—"}</b></div>
                         ))}
                         {aiStructured?.risk_level && aiStructured.grounding_status !== "pipeline_failed" && (
@@ -2651,6 +3262,28 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                     )}
                                 </section>
 
+                                {/* The client's own short-form answers, exactly as given
+                                    (2026-12-08) -- never rewritten by the AI. Edit = step 1. */}
+                                {activeForm && Object.keys(formAnswers || {}).length > 0 && (
+                                    <section className="in-rv-sec" data-form-answers aria-label={T("What you told us", "آپ نے کیا بتایا")}>
+                                        <h3 className="in-rv-h">{T("What you told us", "آپ نے کیا بتایا")}</h3>
+                                        <dl style={{ display: "grid", gridTemplateColumns: "minmax(140px, 38%) 1fr", gap: "6px 12px", margin: "8px 0 0", fontSize: 13.5 }}>
+                                            {visibleFields(activeForm, formAnswers).filter(f => formAnswers[f.id] != null && formAnswers[f.id] !== "" && !(Array.isArray(formAnswers[f.id]) && !formAnswers[f.id].length)).map(f => {
+                                                const v = formAnswers[f.id];
+                                                const dk = v === "dont_know" || (Array.isArray(v) && v[0] === "dont_know");
+                                                const shownValue = dk ? T("Don't know", "معلوم نہیں")
+                                                    : Array.isArray(v) ? v.map(id => regLabel(f.options.find(o => o.id === id)?.label, lang)).join(", ")
+                                                    : f.kind === "single" ? regLabel(f.options.find(o => o.id === v)?.label, lang) : v;
+                                                return [
+                                                    <dt key={`${f.id}-q`} style={{ color: "var(--muted)" }}>{regLabel(f.label, lang)}</dt>,
+                                                    <dd key={`${f.id}-a`} style={{ margin: 0, color: dk ? "#a16207" : "var(--ink)", fontWeight: dk ? 700 : 500 }}>{shownValue}</dd>,
+                                                ];
+                                            })}
+                                        </dl>
+                                        <div className="in-hint">{T("Shown exactly as you answered. A “Don't know” is kept as unknown — the AI does not guess it.", "بالکل ویسے ہی جیسے آپ نے جواب دیا۔ “معلوم نہیں” نامعلوم ہی رہتا ہے — اے آئی اندازہ نہیں لگاتا۔")}</div>
+                                    </section>
+                                )}
+
                                 {/* WHAT THE ANALYSIS DID NOT SEE.
                                     Shown beside the summary, not on the upload screen, because
                                     this is the screen where the client decides whether to trust
@@ -2697,6 +3330,13 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                     );
                                 })()}
 
+                                {/* Said every time (2026-12-09): a "grounded" analysis
+                                    showed steps and laws with no such line. */}
+                                <p data-not-legal-advice style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }} {...urduText}>
+                                    {viewUrdu ? "یہ AI کی مدد سے کیا گیا تجزیہ ہے، قانونی مشورہ نہیں۔ کوئی قدم اٹھانے سے پہلے وکیل سے تصدیق کریں۔"
+                                        : T("This is an AI-assisted analysis, not legal advice. Check it with a lawyer before you act on it.",
+                                            "یہ AI کی مدد سے کیا گیا تجزیہ ہے، قانونی مشورہ نہیں۔ کوئی قدم اٹھانے سے پہلے وکیل سے تصدیق کریں۔")}
+                                </p>
                                 {shown.actions.length > 0 && (
                                     <section className="in-rv-sec" aria-label={T("What you should do", "آپ کو کیا کرنا چاہیے")}>
                                         <h3 className="in-rv-h">{viewUrdu ? "آپ کو کیا کرنا چاہیے" : T("What you should do", "آپ کو کیا کرنا چاہیے")}</h3>
@@ -2784,8 +3424,12 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                     <header className="in-card-head">
                         <span className="in-card-ic" aria-hidden="true"><Ic n="check" s={19} c="currentColor" /></span>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <h2 className="in-card-title">{T("Confirm the category", "زمرے کی تصدیق کریں")}</h2>
-                            <div className="in-card-sub" data-category-basis={!caseTypeInput ? "none" : convertedCaseType && convertedCaseType !== caseTypeInput ? "chosen" : storyThin ? "guess" : "ai"}>{caseTypeInput && convertedCaseType && convertedCaseType !== caseTypeInput
+                            <h2 className="in-card-title">{clientChoseType && !confirmChangeOpen
+                                ? T("Confirm your case", "اپنے کیس کی تصدیق کریں")
+                                : T("Confirm the category", "زمرے کی تصدیق کریں")}</h2>
+                            <div className="in-card-sub" data-category-basis={clientChoseType && !confirmChangeOpen ? "client" : !caseTypeInput ? "none" : convertedCaseType && convertedCaseType !== caseTypeInput ? "chosen" : storyThin ? "guess" : "ai"}>{clientChoseType && !confirmChangeOpen
+                                ? T("Name your case and open it. Until you confirm, it is a private draft.", "کیس کا نام رکھیں اور کھولیں۔ تصدیق تک یہ نجی مسودہ ہے۔")
+                                : caseTypeInput && convertedCaseType && convertedCaseType !== caseTypeInput
                                 ? <>{storyThin ? T("Our starting guess was", "ہمارا ابتدائی اندازہ تھا:") : T("The AI suggested", "اے آئی نے تجویز کیا:")} <b>{(CASE_TYPES.find(c => c.value === convertedCaseType)?.label || convertedCaseType).replace(" Law", "")}</b>{T("; you chose", "؛ آپ نے چنا:")} <b style={{ color: "var(--brand-text)" }}>{caseTypeName}</b>. {T("Lawyers are matched on the category you confirm.", "وکیل اسی زمرے پر منتخب ہوں گے جس کی آپ تصدیق کریں۔")}</>
                                 : caseTypeInput && storyThin
                                 ? <>{T("Your story did not say enough to tell the area of law, so", "آپ کی کہانی سے قانون کا شعبہ واضح نہیں ہوا، اس لیے")} <b style={{ color: "var(--brand-text)" }}>{caseTypeName}</b> {T("is only a starting guess. Choose the one that fits — lawyers are matched on it.", "صرف ابتدائی اندازہ ہے۔ جو درست ہو وہ چنیں — وکیل اسی پر منتخب ہوتے ہیں۔")}</>
@@ -2796,6 +3440,23 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                         {exportMenu}
                     </header>
 
+                    {/* The client chose the type on step 1 (2026-12-08): shown, not
+                        re-asked. Changing it here is allowed but says plainly what
+                        happens to the step-1 answers. */}
+                    {clientChoseType && !confirmChangeOpen && (
+                        <div className="in-detect" data-confirm-chosen-type style={{ marginBottom: 6 }}>
+                            <span>{T("You chose", "آپ نے چنا")} <b>{caseTypeName}{subtypeLabel ? ` · ${subtypeLabel}` : ""}</b> {T("in step 1. Lawyers are matched on it.", "پہلے مرحلے میں۔ وکیل اسی پر منتخب ہوں گے۔")}</span>
+                            {!caseConfirmed && <button type="button" className="in-chip" data-confirm-change onClick={() => setConfirmChangeOpen(true)}>{T("Change", "تبدیل کریں")}</button>}
+                        </div>
+                    )}
+                    {clientChoseType && confirmChangeOpen && (
+                        <div className="in-callout" data-confirm-change-warning style={{ marginBottom: 12 }}>
+                            <span>{T(`If you choose another area, your ${subtypeLabel || caseTypeName} answers stay saved with this intake but are not used for the new area — its own questions are not asked here. To answer them, start a new matter.`,
+                                `اگر آپ دوسرا شعبہ چنیں تو آپ کے ${subtypeLabel || caseTypeName} کے جوابات محفوظ رہیں گے مگر نئے شعبے کے لیے استعمال نہیں ہوں گے۔ اس کے سوال یہاں نہیں پوچھے جاتے — ان کے لیے نیا معاملہ شروع کریں۔`)}</span>
+                            <button type="button" className="in-chip" data-confirm-keep onClick={() => { setConfirmChangeOpen(false); setCaseTypeInput(categoryChoice); }}>{T(`Keep ${caseTypeName || "my choice"}`, `${caseTypeName} رکھیں`)}</button>
+                        </div>
+                    )}
+                    {(!clientChoseType || confirmChangeOpen) && (<>
                     <div className="in-label">{T("Area of law", "قانون کا شعبہ")}</div>
                     <div className="in-cats" role="radiogroup" aria-label={T("Category", "زمرہ")}>
                         {[
@@ -2814,6 +3475,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                             </button>
                         ))}
                     </div>
+                    </>)}
 
                     <label className="in-label" htmlFor="in-case-name" style={{ marginTop: 22 }}>{T("Case name", "کیس کا نام")} <span className="req">*</span></label>
                     <input id="in-case-name" className="in-input" data-case-name value={caseNameValue} maxLength={80} disabled={caseConfirmed}
@@ -2844,7 +3506,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                     {T("Find a lawyer", "وکیل تلاش کریں")}
                                     <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                                 </button>
-                                <button type="button" className="in-back" data-next="document" onClick={() => router.push("/documents")}>{T("Draft a document", "دستاویز تیار کریں")}</button>
+                                <button data-module-link="documents" type="button" className="in-back" data-next="document" onClick={() => router.push("/documents")}>{T("Draft a document", "دستاویز تیار کریں")}</button>
                                 <button type="button" className="in-back" data-next="track" onClick={() => router.push(matterHref(caseId))}>{T("Track the case", "کیس دیکھیں")}</button>
                             </div>
                         </>

@@ -22,10 +22,10 @@ def sent(monkeypatch):
     async def _find(case_id):
         return dict(CASE)
 
-    async def _add(case_id, msg):
+    async def _add(case_id, msg, holder=None):   # holder: the lawyer the write is pinned to (2026-12-09)
         return True
 
-    async def _capture(user_id, ntype, title, body, payload=None):
+    async def _capture(user_id, ntype, title, body, payload=None, logical_event_id=None):   # event id: 2026-12-09
         out.append({"to": user_id, "type": ntype, "title": title,
                     "body": body, "payload": payload})
 
@@ -60,16 +60,17 @@ class TestItReachesTheOtherParty:
 
 
 class TestTheContent:
-    async def test_the_preview_carries_the_message(self, sent):
-        """An urgent request should be legible without opening the app."""
+    async def test_the_notice_never_carries_the_message(self, sent):
+        """2026-12-09: no message text in the notice (it is stored apart and
+        can show on a lock screen), as on appointment threads."""
         await cs.send_message("c1", "LW1", "lawyer", "Adv. Khan",
                               "Send me the fard before Thursday")
-        assert "fard before Thursday" in sent[0]["body"]
+        assert "fard" not in sent[0]["body"]
+        assert "Open the case to read it" in sent[0]["body"]
 
-    async def test_a_long_message_is_truncated(self, sent):
+    async def test_a_long_message_makes_a_short_notice(self, sent):
         await cs.send_message("c1", "LW1", "lawyer", "K", "x" * 500)
         assert len(sent[0]["body"]) < 250
-        assert sent[0]["body"].endswith("…")
 
     async def test_newlines_do_not_break_the_preview(self, sent):
         await cs.send_message("c1", "LW1", "lawyer", "K", "line one\nline two")
@@ -95,7 +96,7 @@ class TestItIsSafe:
         notification blew up would be strictly worse than a silent message."""
         async def _find(case_id):
             return dict(CASE)
-        async def _add(case_id, msg):
+        async def _add(case_id, msg, holder=None):   # holder: the lawyer the write is pinned to (2026-12-09)
             return True
         async def _boom(*a, **k):
             raise RuntimeError("notification backend down")

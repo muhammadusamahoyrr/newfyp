@@ -340,39 +340,16 @@ def test_an_unconfigured_schedule_yields_no_slots():
         assert policy.bookable_slots(schedule, TUESDAY, 60, set(), LONG_AGO) == []
 
 
-def test_no_default_working_hours_exist_anywhere():
-    """THE INVENTION THIS MODULE REFUSES TO MAKE.
-
-    Monday-to-Saturday nine-to-five is the plausible fallback, and it would be
-    this system telling clients a real person is available at times they never
-    agreed to. Asserted against the source so it cannot creep back as a
-    "sensible default" in a later change.
-    """
-    import ast
-    import inspect
-
-    for module in (policy, svc):
-        source = inspect.getsource(module)
-        # Comments AND docstrings are stripped: both modules explain at length
-        # why they refuse to invent Monday-to-Saturday nine-to-five, so a naive
-        # text scan fails on the very reasoning it exists to protect.
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, (ast.Module, ast.FunctionDef,
-                                 ast.AsyncFunctionDef, ast.ClassDef)):
-                # `clean=False`: the cleaned form has its indentation and
-                # blank lines normalised, so it no longer matches the raw
-                # source text and the replace silently does nothing.
-                doc = ast.get_docstring(node, clean=False)
-                if doc:
-                    source = source.replace(doc, "")
-        code = "\n".join(
-            line for line in source.splitlines()
-            if not line.lstrip().startswith("#"))
-        for invented in ("09:00", "17:00", "DEFAULT_HOURS",
-                         "DEFAULT_WORKING"):
-            assert invented not in code, (
-                f"{module.__name__} contains a hardcoded hour: {invented!r}")
-
+def test_the_default_day_limits_requests_but_is_never_offered_as_availability():
+    """2026-12-08, owner's decision: a lawyer without a schedule stays bookable,
+    but only 09:00-21:00 Pakistan time. That window is a limit on REQUESTS --
+    it must never be shown as times the lawyer has said they are free."""
+    assert policy.DEFAULT_DAY_START == "09:00" and policy.DEFAULT_DAY_END == "21:00"
+    assert policy.is_configured(None) is False
+    assert policy.candidate_starts(None, TUESDAY, 60) == []
+    assert policy.covers(policy.DEFAULT_SCHEDULE, _slot_at(TUESDAY, 10, 0), 60)
+    assert not policy.covers(policy.DEFAULT_SCHEDULE, _slot_at(TUESDAY, 3, 0), 60)
+    assert not policy.covers(policy.DEFAULT_SCHEDULE, _slot_at(TUESDAY, 20, 30), 60)   # ends 21:30
 
 async def test_an_unconfigured_lawyer_is_reported_honestly(parties):
     view = await svc.public_availability(parties["lawyer_id"])
@@ -671,29 +648,32 @@ async def test_with_enforcement_off_an_unconfigured_lawyer_is_still_bookable(
     assert appt
 
 
-async def test_with_enforcement_off_a_time_outside_the_schedule_is_accepted(
+async def test_a_published_schedule_applies_even_with_the_switch_off(
         parties, enforcement):
-    """The contract is unchanged while the switch is off — but the availability
-    lookup says so rather than calling the time available."""
+    """2026-12-08: a lawyer who listed their hours is booked only inside them,
+    whatever the old switch says."""
     enforcement(False)
     day = _future_tuesday()
     await _save(parties, hours((1, "09:00", "10:00")))
 
-    appt = await _book(parties, _slot_at(day, 15, 0))
-    assert appt
+    with pytest.raises(AppValidationError, match="outside this lawyer's working hours"):
+        await _book(parties, _slot_at(day, 15, 0))
 
     view = await svc.public_availability(parties["lawyer_id"])
-    assert view["enforced"] is False
-    assert "not yet enforced" in view["message"]
+    assert view["enforced"] is True
+    assert view["message"] == "These are the times this lawyer is available."
 
 
-async def test_with_enforcement_on_an_unconfigured_lawyer_cannot_be_booked(
-        parties, enforcement):
-    enforcement(True)
-    day = _future_tuesday()
-
-    with pytest.raises(AppValidationError, match="has not set their working hours"):
-        await _book(parties, _slot_at(day, 10, 0))
+async def test_an_unconfigured_lawyer_is_bookable_in_the_ordinary_day_only(
+        parties, enforcement, default_booking_window):
+    """2026-12-08: flexible. No schedule does not make a lawyer unbookable,
+    but 3 a.m. is refused."""
+    for flag in (True, False):
+        enforcement(flag)
+        day = _future_tuesday() + timedelta(days=7 if flag else 0)
+        with pytest.raises(AppValidationError, match="between 9:00 AM and 9:00 PM"):
+            await _book(parties, _slot_at(day, 3, 0))
+        assert await _book(parties, _slot_at(day, 10, 0))
 
 
 async def test_with_enforcement_on_a_time_outside_the_schedule_is_refused(

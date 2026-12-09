@@ -73,6 +73,8 @@ class CancelReason(str, Enum):
     CLIENT_CANCELLED = "client_cancelled"
     ENGAGEMENT_ENDED = "engagement_ended"
     DOCUMENT_DELETED = "document_deleted"
+    # No answer within the window (2026-12-09).
+    EXPIRED = "expired"
 
 
 class RetentionReason(str, Enum):

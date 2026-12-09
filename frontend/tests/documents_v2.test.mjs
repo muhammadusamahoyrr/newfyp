@@ -553,7 +553,7 @@ test("a new translation gets a new key", () => {
     // text they had already replaced.
     const fn = automation.slice(automation.indexOf("const downloadUrduPdf"));
     const body = fn.slice(0, fn.indexOf("\n    };"));
-    assert.match(body, /urduKeyedTextRef\.current !== urduText/);
+    assert.match(body, /urduKeyedTextRef\.current !== urduIntent/);  // 2026-12-09 #9: text + title + court + case
     assert.match(body, /urduKeyRef\.current = null/);
 });
 
@@ -603,7 +603,7 @@ test("filing a draft is idempotent and re-keys on edit", () => {
     // tells the lawyer their edits were filed when they were not.
     const fn = automation.slice(automation.indexOf("const publishAsDocument"));
     const body = fn.slice(0, fn.indexOf("\n    };"));
-    assert.match(body, /publishedHtmlRef\.current !== bodyHtml/);
+    assert.match(body, /publishedHtmlRef\.current !== publishIntent/);  // 2026-12-09 #9: html + title + case
     assert.match(body, /publishKeyRef\.current = null/);
     assert.match(body, /publishKeyRef\.current = publishKeyRef\.current \|\| idempotencyKey\(\)/);
 });

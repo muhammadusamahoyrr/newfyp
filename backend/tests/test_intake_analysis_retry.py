@@ -128,10 +128,15 @@ async def test_only_the_owner_may_retry(clients, ai):
         await intake_service.retry_analysis(done["token"], clients[1])
 
 
-async def test_a_confirmed_case_is_not_re_analysed_here(clients, ai):
+async def test_a_case_with_a_lawyer_is_not_re_analysed_here(clients, ai):
+    # 2026-12-09: a confirmed case with NO lawyer may still re-run a failed
+    # analysis (confirming from the hire dialog used to lock it in); once a
+    # lawyer is on it, it may not.
+    from app.db.collections import get_cases_col
     done = await _convert(clients[0])
     await case_service.confirm_case(done["case_id"], clients[0], case_type="civil")
-    with pytest.raises(ConflictError, match="already open"):
+    await get_cases_col().update_one({"_id": done["case_id"]}, {"$set": {"lawyer_id": "L-SOMEONE"}})
+    with pytest.raises(ConflictError, match="lawyer is already on this case"):
         await intake_service.retry_analysis(done["token"], clients[0])
 
 

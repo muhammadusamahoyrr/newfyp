@@ -1,0 +1,3550 @@
+{
+ "version": "intake-forms-2026-12-08",
+ "dont_know": "dont_know",
+ "categories": [
+  {
+   "id": "family",
+   "label": {
+    "en": "Family",
+    "ur": "خاندانی"
+   },
+   "subtypes": [
+    {
+     "id": "khula",
+     "label": {
+      "en": "Khula / divorce",
+      "ur": "خلع / طلاق"
+     },
+     "form_id": "family.khula"
+    },
+    {
+     "id": "custody",
+     "label": {
+      "en": "Custody",
+      "ur": "حوالگی"
+     },
+     "form_id": "family.custody"
+    },
+    {
+     "id": "maintenance",
+     "label": {
+      "en": "Maintenance (nafqa)",
+      "ur": "نان نفقہ"
+     },
+     "form_id": "family.maintenance"
+    },
+    {
+     "id": "dowry",
+     "label": {
+      "en": "Dowry / haq mehr",
+      "ur": "جہیز / حق مہر"
+     },
+     "form_id": "family.dowry"
+    },
+    {
+     "id": "other",
+     "label": {
+      "en": "Something else",
+      "ur": "کچھ اور"
+     },
+     "form_id": "general"
+    }
+   ]
+  },
+  {
+   "id": "civil",
+   "label": {
+    "en": "Civil",
+    "ur": "دیوانی"
+   },
+   "subtypes": [
+    {
+     "id": "property",
+     "label": {
+      "en": "Property / qabza",
+      "ur": "جائیداد / قبضہ"
+     },
+     "form_id": "civil.property"
+    },
+    {
+     "id": "rent",
+     "label": {
+      "en": "Rent / tenant",
+      "ur": "کرایہ / کرایہ دار"
+     },
+     "form_id": "civil.rent"
+    },
+    {
+     "id": "money_owed",
+     "label": {
+      "en": "Money owed / business deal",
+      "ur": "واجب رقم / کاروباری معاملہ"
+     },
+     "form_id": "civil.money_owed"
+    },
+    {
+     "id": "other",
+     "label": {
+      "en": "Something else",
+      "ur": "کچھ اور"
+     },
+     "form_id": "general"
+    }
+   ]
+  },
+  {
+   "id": "criminal",
+   "label": {
+    "en": "Criminal",
+    "ur": "فوجداری"
+   },
+   "subtypes": [
+    {
+     "id": "fir",
+     "label": {
+      "en": "FIR / police case",
+      "ur": "ایف آئی آر / پولیس کیس"
+     },
+     "form_id": "criminal.fir"
+    },
+    {
+     "id": "bail",
+     "label": {
+      "en": "Bail",
+      "ur": "ضمانت"
+     },
+     "form_id": "criminal.bail"
+    },
+    {
+     "id": "cheque_bounce",
+     "label": {
+      "en": "Cheque bounce",
+      "ur": "چیک باؤنس"
+     },
+     "form_id": "criminal.cheque_bounce"
+    },
+    {
+     "id": "fraud",
+     "label": {
+      "en": "Fraud",
+      "ur": "دھوکہ دہی"
+     },
+     "form_id": "general"
+    },
+    {
+     "id": "harassment",
+     "label": {
+      "en": "Harassment / cyber",
+      "ur": "ہراسانی / سائبر"
+     },
+     "form_id": "general"
+    },
+    {
+     "id": "other",
+     "label": {
+      "en": "Something else",
+      "ur": "کچھ اور"
+     },
+     "form_id": "general"
+    }
+   ]
+  },
+  {
+   "id": "constitutional",
+   "label": {
+    "en": "Constitutional",
+    "ur": "آئینی"
+   },
+   "subtypes": [
+    {
+     "id": "govt_decision",
+     "label": {
+      "en": "A government office's decision",
+      "ur": "سرکاری دفتر کا فیصلہ"
+     },
+     "form_id": "constitutional.govt_decision"
+    },
+    {
+     "id": "police_inaction",
+     "label": {
+      "en": "Police not acting",
+      "ur": "پولیس کارروائی نہیں کر رہی"
+     },
+     "form_id": "constitutional.police_inaction"
+    },
+    {
+     "id": "other",
+     "label": {
+      "en": "Something else",
+      "ur": "کچھ اور"
+     },
+     "form_id": "general"
+    }
+   ]
+  }
+ ],
+ "forms": {
+  "general": {
+   "form_id": "general",
+   "version": 1,
+   "title": {
+    "en": "General questions",
+    "ur": "عام سوالات"
+   },
+   "fields": [
+    {
+     "id": "started_when",
+     "kind": "text",
+     "label": {
+      "en": "When did it start?",
+      "ur": "یہ کب شروع ہوا؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. about 3 months ago"
+    },
+    {
+     "id": "against_whom",
+     "kind": "single",
+     "label": {
+      "en": "Who is it against?",
+      "ur": "یہ کس کے خلاف ہے؟"
+     },
+     "options": [
+      {
+       "id": "person",
+       "label": {
+        "en": "A person",
+        "ur": "کوئی شخص"
+       }
+      },
+      {
+       "id": "company",
+       "label": {
+        "en": "A company",
+        "ur": "کوئی کمپنی"
+       }
+      },
+      {
+       "id": "government",
+       "label": {
+        "en": "Government office",
+        "ur": "سرکاری دفتر"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "deadline",
+     "kind": "single",
+     "label": {
+      "en": "Is there a deadline or hearing?",
+      "ur": "کیا کوئی آخری تاریخ یا پیشی ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted_text",
+     "kind": "text",
+     "label": {
+      "en": "What result do you want?",
+      "ur": "آپ کیا نتیجہ چاہتے ہیں؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": "In a line, e.g. get my money back, stop the harassment, get my job back.",
+     "placeholder": "e.g. get my money back"
+    }
+   ]
+  },
+  "family.khula": {
+   "form_id": "family.khula",
+   "version": 1,
+   "title": {
+    "en": "Khula / divorce",
+    "ur": "خلع / طلاق"
+   },
+   "fields": [
+    {
+     "id": "nikah_date",
+     "kind": "text",
+     "label": {
+      "en": "When was the nikah?",
+      "ur": "نکاح کب ہوا؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. March 2019"
+    },
+    {
+     "id": "living_together",
+     "kind": "single",
+     "label": {
+      "en": "Living together now?",
+      "ur": "کیا ابھی ساتھ رہ رہے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "separated",
+       "label": {
+        "en": "Separated",
+        "ur": "الگ ہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "children",
+     "kind": "single",
+     "label": {
+      "en": "Do you have children?",
+      "ur": "کیا بچے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": false,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "children_ages",
+     "kind": "text",
+     "label": {
+      "en": "Their ages",
+      "ur": "ان کی عمریں"
+     },
+     "options": [],
+     "required": false,
+     "show_if": {
+      "field": "children",
+      "any": [
+       "yes"
+      ]
+     },
+     "hint": null,
+     "placeholder": "e.g. 4 and 2"
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتی/چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "end_marriage",
+       "label": {
+        "en": "End the marriage (khula / divorce)",
+        "ur": "نکاح ختم کرنا (خلع / طلاق)"
+       }
+      },
+      {
+       "id": "maintenance",
+       "label": {
+        "en": "Maintenance",
+        "ur": "نان نفقہ"
+       }
+      },
+      {
+       "id": "custody",
+       "label": {
+        "en": "Custody of children",
+        "ur": "بچوں کی حوالگی"
+       }
+      },
+      {
+       "id": "dowry_mehr",
+       "label": {
+        "en": "Return of dowry / haq mehr",
+        "ur": "جہیز / حق مہر کی واپسی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "family.custody": {
+   "form_id": "family.custody",
+   "version": 1,
+   "title": {
+    "en": "Custody of children",
+    "ur": "بچوں کی حوالگی"
+   },
+   "fields": [
+    {
+     "id": "children_ages",
+     "kind": "text",
+     "label": {
+      "en": "How many children, and their ages?",
+      "ur": "کتنے بچے ہیں اور ان کی عمریں؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. 2 — ages 6 and 3"
+    },
+    {
+     "id": "live_with",
+     "kind": "single",
+     "label": {
+      "en": "Who do they live with now?",
+      "ur": "بچے ابھی کس کے ساتھ رہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "me",
+       "label": {
+        "en": "With me",
+        "ur": "میرے ساتھ"
+       }
+      },
+      {
+       "id": "other_parent",
+       "label": {
+        "en": "With the other parent",
+        "ur": "دوسرے والد/والدہ کے ساتھ"
+       }
+      },
+      {
+       "id": "someone_else",
+       "label": {
+        "en": "With someone else",
+        "ur": "کسی اور کے ساتھ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "marriage_status",
+     "kind": "single",
+     "label": {
+      "en": "The marriage is…",
+      "ur": "نکاح کی حالت…"
+     },
+     "options": [
+      {
+       "id": "separated",
+       "label": {
+        "en": "Separated",
+        "ur": "الگ ہیں"
+       }
+      },
+      {
+       "id": "divorced",
+       "label": {
+        "en": "Divorced",
+        "ur": "طلاق ہو چکی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "custody",
+       "label": {
+        "en": "Custody",
+        "ur": "حوالگی"
+       }
+      },
+      {
+       "id": "visitation",
+       "label": {
+        "en": "Time to meet the children",
+        "ur": "بچوں سے ملاقات"
+       }
+      },
+      {
+       "id": "maintenance",
+       "label": {
+        "en": "Maintenance for the children",
+        "ur": "بچوں کا خرچہ"
+       }
+      },
+      {
+       "id": "stop_removal",
+       "label": {
+        "en": "Stop the children being taken away",
+        "ur": "بچوں کو لے جانے سے روکنا"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "family.maintenance": {
+   "form_id": "family.maintenance",
+   "version": 1,
+   "title": {
+    "en": "Maintenance (nafqa)",
+    "ur": "نان نفقہ"
+   },
+   "fields": [
+    {
+     "id": "who_for",
+     "kind": "multi",
+     "label": {
+      "en": "Maintenance for…",
+      "ur": "خرچہ کس کے لیے…"
+     },
+     "options": [
+      {
+       "id": "me",
+       "label": {
+        "en": "Me",
+        "ur": "میرے لیے"
+       }
+      },
+      {
+       "id": "children",
+       "label": {
+        "en": "The children",
+        "ur": "بچوں کے لیے"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "stopped_when",
+     "kind": "text",
+     "label": {
+      "en": "When did payments stop?",
+      "ur": "خرچہ کب سے بند ہے؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. August 2026"
+    },
+    {
+     "id": "living_together",
+     "kind": "single",
+     "label": {
+      "en": "Living together now?",
+      "ur": "کیا ابھی ساتھ رہ رہے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "separated",
+       "label": {
+        "en": "Separated",
+        "ur": "الگ ہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "his_work",
+     "kind": "text",
+     "label": {
+      "en": "What does he do for work, if you know?",
+      "ur": "وہ کیا کام کرتا ہے، اگر معلوم ہو؟"
+     },
+     "options": [],
+     "required": false,
+     "show_if": null,
+     "hint": null,
+     "placeholder": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتی ہیں؟"
+     },
+     "options": [
+      {
+       "id": "monthly",
+       "label": {
+        "en": "Monthly maintenance",
+        "ur": "ماہانہ خرچہ"
+       }
+      },
+      {
+       "id": "past",
+       "label": {
+        "en": "Unpaid past maintenance",
+        "ur": "پچھلا بقایا خرچہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "family.dowry": {
+   "form_id": "family.dowry",
+   "version": 1,
+   "title": {
+    "en": "Dowry / haq mehr",
+    "ur": "جہیز / حق مہر"
+   },
+   "fields": [
+    {
+     "id": "claim",
+     "kind": "multi",
+     "label": {
+      "en": "What is this about?",
+      "ur": "یہ کس بارے میں ہے؟"
+     },
+     "options": [
+      {
+       "id": "dowry_items",
+       "label": {
+        "en": "Dowry items (jahez)",
+        "ur": "جہیز کا سامان"
+       }
+      },
+      {
+       "id": "haq_mehr",
+       "label": {
+        "en": "Haq mehr",
+        "ur": "حق مہر"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "mehr_amount",
+     "kind": "text",
+     "label": {
+      "en": "Haq mehr written in the nikah nama",
+      "ur": "نکاح نامے میں لکھا حق مہر"
+     },
+     "options": [],
+     "required": false,
+     "show_if": {
+      "field": "claim",
+      "any": [
+       "haq_mehr"
+      ]
+     },
+     "hint": null,
+     "placeholder": "e.g. PKR 200,000"
+    },
+    {
+     "id": "items_where",
+     "kind": "single",
+     "label": {
+      "en": "Where are the dowry items now?",
+      "ur": "جہیز کا سامان ابھی کہاں ہے؟"
+     },
+     "options": [
+      {
+       "id": "with_husband",
+       "label": {
+        "en": "With the husband",
+        "ur": "شوہر کے پاس"
+       }
+      },
+      {
+       "id": "with_his_family",
+       "label": {
+        "en": "With his family",
+        "ur": "اس کے گھر والوں کے پاس"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": {
+      "field": "claim",
+      "any": [
+       "dowry_items"
+      ]
+     },
+     "hint": null
+    },
+    {
+     "id": "marriage_status",
+     "kind": "single",
+     "label": {
+      "en": "The marriage is…",
+      "ur": "نکاح کی حالت…"
+     },
+     "options": [
+      {
+       "id": "married",
+       "label": {
+        "en": "Still married",
+        "ur": "ابھی نکاح میں"
+       }
+      },
+      {
+       "id": "separated",
+       "label": {
+        "en": "Separated",
+        "ur": "الگ ہیں"
+       }
+      },
+      {
+       "id": "divorced",
+       "label": {
+        "en": "Divorced",
+        "ur": "طلاق ہو چکی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتی ہیں؟"
+     },
+     "options": [
+      {
+       "id": "return_items",
+       "label": {
+        "en": "Return of the items",
+        "ur": "سامان کی واپسی"
+       }
+      },
+      {
+       "id": "value_of_items",
+       "label": {
+        "en": "Their value in money",
+        "ur": "سامان کی قیمت"
+       }
+      },
+      {
+       "id": "mehr_payment",
+       "label": {
+        "en": "Payment of haq mehr",
+        "ur": "حق مہر کی ادائیگی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "civil.property": {
+   "form_id": "civil.property",
+   "version": 1,
+   "title": {
+    "en": "Property / qabza",
+    "ur": "جائیداد / قبضہ"
+   },
+   "fields": [
+    {
+     "id": "kind",
+     "kind": "single",
+     "label": {
+      "en": "What kind of property?",
+      "ur": "کس قسم کی جائیداد؟"
+     },
+     "options": [
+      {
+       "id": "house",
+       "label": {
+        "en": "House",
+        "ur": "مکان"
+       }
+      },
+      {
+       "id": "plot",
+       "label": {
+        "en": "Plot",
+        "ur": "پلاٹ"
+       }
+      },
+      {
+       "id": "shop",
+       "label": {
+        "en": "Shop",
+        "ur": "دکان"
+       }
+      },
+      {
+       "id": "agricultural",
+       "label": {
+        "en": "Agricultural land",
+        "ur": "زرعی زمین"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "location",
+     "kind": "text",
+     "label": {
+      "en": "Where is it?",
+      "ur": "یہ کہاں ہے؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. Gulshan-e-Iqbal, Karachi"
+    },
+    {
+     "id": "possession",
+     "kind": "single",
+     "label": {
+      "en": "Who holds it now?",
+      "ur": "ابھی قبضہ کس کے پاس ہے؟"
+     },
+     "options": [
+      {
+       "id": "me",
+       "label": {
+        "en": "I do",
+        "ur": "میرے پاس"
+       }
+      },
+      {
+       "id": "other_side",
+       "label": {
+        "en": "The other side",
+        "ur": "دوسرے فریق کے پاس"
+       }
+      },
+      {
+       "id": "someone_else",
+       "label": {
+        "en": "Someone else",
+        "ur": "کسی اور کے پاس"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "other_side",
+     "kind": "single",
+     "label": {
+      "en": "The dispute is with…",
+      "ur": "جھگڑا کس سے ہے…"
+     },
+     "options": [
+      {
+       "id": "family_member",
+       "label": {
+        "en": "A family member",
+        "ur": "خاندان کا فرد"
+       }
+      },
+      {
+       "id": "buyer_seller",
+       "label": {
+        "en": "A buyer / seller",
+        "ur": "خریدار / بیچنے والا"
+       }
+      },
+      {
+       "id": "tenant",
+       "label": {
+        "en": "A tenant",
+        "ur": "کرایہ دار"
+       }
+      },
+      {
+       "id": "occupier",
+       "label": {
+        "en": "A neighbour / occupier",
+        "ur": "پڑوسی / قابض"
+       }
+      },
+      {
+       "id": "government",
+       "label": {
+        "en": "A government office",
+        "ur": "سرکاری دفتر"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "papers",
+     "kind": "multi",
+     "label": {
+      "en": "Which papers do you have?",
+      "ur": "آپ کے پاس کون سے کاغذات ہیں؟"
+     },
+     "options": [
+      {
+       "id": "registry",
+       "label": {
+        "en": "Registry / sale deed",
+        "ur": "رجسٹری / بیع نامہ"
+       }
+      },
+      {
+       "id": "fard_intiqal",
+       "label": {
+        "en": "Fard / intiqal",
+        "ur": "فرد / انتقال"
+       }
+      },
+      {
+       "id": "stamp_agreement",
+       "label": {
+        "en": "Stamp-paper agreement",
+        "ur": "اسٹامپ پیپر معاہدہ"
+       }
+      },
+      {
+       "id": "none",
+       "label": {
+        "en": "None yet",
+        "ur": "ابھی کوئی نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": "You attach them in step 2 — nothing is uploaded here."
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "possession_back",
+       "label": {
+        "en": "Get possession back",
+        "ur": "قبضہ واپس لینا"
+       }
+      },
+      {
+       "id": "stop_construction",
+       "label": {
+        "en": "Stop construction",
+        "ur": "تعمیر رکوانا"
+       }
+      },
+      {
+       "id": "partition",
+       "label": {
+        "en": "Partition / my share",
+        "ur": "تقسیم / میرا حصہ"
+       }
+      },
+      {
+       "id": "compensation",
+       "label": {
+        "en": "Payment / compensation",
+        "ur": "رقم / معاوضہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "civil.rent": {
+   "form_id": "civil.rent",
+   "version": 1,
+   "title": {
+    "en": "Rent / tenant",
+    "ur": "کرایہ / کرایہ دار"
+   },
+   "fields": [
+    {
+     "id": "you_are",
+     "kind": "single",
+     "label": {
+      "en": "You are the…",
+      "ur": "آپ ہیں…"
+     },
+     "options": [
+      {
+       "id": "landlord",
+       "label": {
+        "en": "Landlord",
+        "ur": "مالک مکان"
+       }
+      },
+      {
+       "id": "tenant",
+       "label": {
+        "en": "Tenant",
+        "ur": "کرایہ دار"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "property_kind",
+     "kind": "single",
+     "label": {
+      "en": "What is rented?",
+      "ur": "کیا کرائے پر ہے؟"
+     },
+     "options": [
+      {
+       "id": "house",
+       "label": {
+        "en": "House / flat",
+        "ur": "مکان / فلیٹ"
+       }
+      },
+      {
+       "id": "shop",
+       "label": {
+        "en": "Shop / office",
+        "ur": "دکان / دفتر"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "written_agreement",
+     "kind": "single",
+     "label": {
+      "en": "Is there a written rent agreement?",
+      "ur": "کیا کرایہ نامہ لکھا ہوا ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "monthly_rent",
+     "kind": "text",
+     "label": {
+      "en": "Monthly rent",
+      "ur": "ماہانہ کرایہ"
+     },
+     "options": [],
+     "required": false,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. PKR 45,000"
+    },
+    {
+     "id": "problem",
+     "kind": "multi",
+     "label": {
+      "en": "What is the problem?",
+      "ur": "مسئلہ کیا ہے؟"
+     },
+     "options": [
+      {
+       "id": "unpaid_rent",
+       "label": {
+        "en": "Rent not paid",
+        "ur": "کرایہ ادا نہیں ہوا"
+       }
+      },
+      {
+       "id": "eviction",
+       "label": {
+        "en": "Eviction / vacating",
+        "ur": "خالی کروانا"
+       }
+      },
+      {
+       "id": "deposit",
+       "label": {
+        "en": "Security deposit",
+        "ur": "سیکیورٹی ڈپازٹ"
+       }
+      },
+      {
+       "id": "rent_increase",
+       "label": {
+        "en": "Rent increase",
+        "ur": "کرائے میں اضافہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "get_rent",
+       "label": {
+        "en": "Get the rent paid",
+        "ur": "کرایہ وصول کرنا"
+       }
+      },
+      {
+       "id": "vacate",
+       "label": {
+        "en": "Get the property vacated",
+        "ur": "جگہ خالی کروانا"
+       }
+      },
+      {
+       "id": "stay",
+       "label": {
+        "en": "Keep living / working there",
+        "ur": "وہیں رہنا / کام جاری رکھنا"
+       }
+      },
+      {
+       "id": "deposit_back",
+       "label": {
+        "en": "Deposit back",
+        "ur": "ڈپازٹ واپس لینا"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "civil.money_owed": {
+   "form_id": "civil.money_owed",
+   "version": 1,
+   "title": {
+    "en": "Money owed / business deal",
+    "ur": "واجب الادا رقم / کاروباری معاملہ"
+   },
+   "fields": [
+    {
+     "id": "amount",
+     "kind": "text",
+     "label": {
+      "en": "How much is owed?",
+      "ur": "کتنی رقم واجب ہے؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. PKR 850,000"
+    },
+    {
+     "id": "due_when",
+     "kind": "text",
+     "label": {
+      "en": "When was it due?",
+      "ur": "یہ کب ادا ہونی تھی؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. January 2026"
+    },
+    {
+     "id": "notice_sent",
+     "kind": "single",
+     "label": {
+      "en": "Legal notice sent?",
+      "ur": "کیا قانونی نوٹس بھیجا؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "purpose",
+     "kind": "single",
+     "label": {
+      "en": "What was the money for?",
+      "ur": "یہ رقم کس لیے تھی؟"
+     },
+     "options": [
+      {
+       "id": "loan",
+       "label": {
+        "en": "Loan to a person",
+        "ur": "کسی کو قرض"
+       }
+      },
+      {
+       "id": "business",
+       "label": {
+        "en": "Business / partnership",
+        "ur": "کاروبار / شراکت"
+       }
+      },
+      {
+       "id": "goods_services",
+       "label": {
+        "en": "Goods or services",
+        "ur": "سامان یا خدمات"
+       }
+      },
+      {
+       "id": "salary",
+       "label": {
+        "en": "Salary / dues",
+        "ur": "تنخواہ / واجبات"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "proof",
+     "kind": "multi",
+     "label": {
+      "en": "Written proof you have",
+      "ur": "آپ کے پاس لکھا ہوا ثبوت"
+     },
+     "options": [
+      {
+       "id": "agreement",
+       "label": {
+        "en": "Written agreement",
+        "ur": "تحریری معاہدہ"
+       }
+      },
+      {
+       "id": "cheque",
+       "label": {
+        "en": "Cheque",
+        "ur": "چیک"
+       }
+      },
+      {
+       "id": "bank_transfer",
+       "label": {
+        "en": "Bank transfer / receipts",
+        "ur": "بینک ٹرانسفر / رسیدیں"
+       }
+      },
+      {
+       "id": "messages",
+       "label": {
+        "en": "Messages",
+        "ur": "پیغامات"
+       }
+      },
+      {
+       "id": "nothing",
+       "label": {
+        "en": "Nothing written",
+        "ur": "کچھ لکھا ہوا نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "partnership_registered",
+     "kind": "single",
+     "label": {
+      "en": "Is the partnership registered?",
+      "ur": "کیا شراکت رجسٹرڈ ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": {
+      "field": "purpose",
+      "any": [
+       "business"
+      ]
+     },
+     "hint": null
+    },
+    {
+     "id": "share",
+     "kind": "text",
+     "label": {
+      "en": "Your share",
+      "ur": "آپ کا حصہ"
+     },
+     "options": [],
+     "required": false,
+     "show_if": {
+      "field": "purpose",
+      "any": [
+       "business"
+      ]
+     },
+     "hint": null,
+     "placeholder": "e.g. 40%"
+    },
+    {
+     "id": "is_company",
+     "kind": "single",
+     "label": {
+      "en": "Is it a company (Pvt Ltd)?",
+      "ur": "کیا یہ کمپنی (پرائیویٹ لمیٹڈ) ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": {
+      "field": "purpose",
+      "any": [
+       "business"
+      ]
+     },
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "money_back",
+       "label": {
+        "en": "Get the money back",
+        "ur": "رقم واپس لینا"
+       }
+      },
+      {
+       "id": "end_partnership",
+       "label": {
+        "en": "End the partnership",
+        "ur": "شراکت ختم کرنا"
+       }
+      },
+      {
+       "id": "accounts",
+       "label": {
+        "en": "Accounts of the business",
+        "ur": "کاروبار کا حساب"
+       }
+      },
+      {
+       "id": "settle",
+       "label": {
+        "en": "Settle",
+        "ur": "صلح / تصفیہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "criminal.cheque_bounce": {
+   "form_id": "criminal.cheque_bounce",
+   "version": 1,
+   "title": {
+    "en": "Cheque bounce",
+    "ur": "چیک باؤنس"
+   },
+   "fields": [
+    {
+     "id": "side",
+     "kind": "single",
+     "label": {
+      "en": "You are…",
+      "ur": "آپ…"
+     },
+     "options": [
+      {
+       "id": "received",
+       "label": {
+        "en": "The one who got the cheque",
+        "ur": "جسے چیک ملا"
+       }
+      },
+      {
+       "id": "gave",
+       "label": {
+        "en": "The one who gave it",
+        "ur": "جس نے چیک دیا"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "amount",
+     "kind": "text",
+     "label": {
+      "en": "Cheque amount",
+      "ur": "چیک کی رقم"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. PKR 300,000"
+    },
+    {
+     "id": "cheque_date",
+     "kind": "text",
+     "label": {
+      "en": "Date on the cheque",
+      "ur": "چیک پر تاریخ"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. 2 October 2026"
+    },
+    {
+     "id": "return_memo",
+     "kind": "single",
+     "label": {
+      "en": "Bank's return slip?",
+      "ur": "بینک کی واپسی کی پرچی؟"
+     },
+     "options": [
+      {
+       "id": "have",
+       "label": {
+        "en": "I have it",
+        "ur": "میرے پاس ہے"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": "The slip the bank gives when a cheque bounces."
+    },
+    {
+     "id": "fir_filed",
+     "kind": "single",
+     "label": {
+      "en": "Police complaint or FIR filed?",
+      "ur": "کیا پولیس شکایت یا ایف آئی آر درج ہوئی؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "drawer",
+     "kind": "single",
+     "label": {
+      "en": "Who gave the cheque?",
+      "ur": "چیک کس نے دیا؟"
+     },
+     "options": [
+      {
+       "id": "person",
+       "label": {
+        "en": "A person",
+        "ur": "کوئی شخص"
+       }
+      },
+      {
+       "id": "business",
+       "label": {
+        "en": "A business",
+        "ur": "کوئی کاروبار"
+       }
+      }
+     ],
+     "required": false,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "money",
+       "label": {
+        "en": "Get the money",
+        "ur": "رقم لینا"
+       }
+      },
+      {
+       "id": "criminal_case",
+       "label": {
+        "en": "Start a criminal case",
+        "ur": "فوجداری مقدمہ"
+       }
+      },
+      {
+       "id": "settle",
+       "label": {
+        "en": "Settle",
+        "ur": "صلح / تصفیہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "criminal.fir": {
+   "form_id": "criminal.fir",
+   "version": 1,
+   "title": {
+    "en": "FIR / police case",
+    "ur": "ایف آئی آر / پولیس کیس"
+   },
+   "fields": [
+    {
+     "id": "role",
+     "kind": "single",
+     "label": {
+      "en": "Which is it?",
+      "ur": "کون سی صورت ہے؟"
+     },
+     "options": [
+      {
+       "id": "against_me",
+       "label": {
+        "en": "An FIR is against me / my family",
+        "ur": "ایف آئی آر میرے / میرے گھر والوں کے خلاف ہے"
+       }
+      },
+      {
+       "id": "want_to_file",
+       "label": {
+        "en": "I want to register an FIR",
+        "ur": "میں ایف آئی آر درج کروانا چاہتا ہوں"
+       }
+      },
+      {
+       "id": "filed_by_me",
+       "label": {
+        "en": "I registered an FIR",
+        "ur": "میں نے ایف آئی آر درج کروائی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "police_station",
+     "kind": "text",
+     "label": {
+      "en": "Police station",
+      "ur": "تھانہ"
+     },
+     "options": [],
+     "required": false,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. Saddar, Rawalpindi"
+    },
+    {
+     "id": "happened_when",
+     "kind": "text",
+     "label": {
+      "en": "When did it happen?",
+      "ur": "یہ کب ہوا؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. 14 November 2026"
+    },
+    {
+     "id": "arrested",
+     "kind": "single",
+     "label": {
+      "en": "Has anyone been arrested?",
+      "ur": "کیا کوئی گرفتار ہوا ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "injuries",
+     "kind": "single",
+     "label": {
+      "en": "Was anyone hurt?",
+      "ur": "کیا کسی کو چوٹ آئی؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": false,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "bail",
+       "label": {
+        "en": "Bail",
+        "ur": "ضمانت"
+       }
+      },
+      {
+       "id": "register_fir",
+       "label": {
+        "en": "Get the FIR registered",
+        "ur": "ایف آئی آر درج کروانا"
+       }
+      },
+      {
+       "id": "defend",
+       "label": {
+        "en": "Defend the case",
+        "ur": "کیس کا دفاع"
+       }
+      },
+      {
+       "id": "compromise",
+       "label": {
+        "en": "Compromise",
+        "ur": "صلح"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "criminal.bail": {
+   "form_id": "criminal.bail",
+   "version": 1,
+   "title": {
+    "en": "Bail",
+    "ur": "ضمانت"
+   },
+   "fields": [
+    {
+     "id": "who",
+     "kind": "single",
+     "label": {
+      "en": "Bail for…",
+      "ur": "ضمانت کس کے لیے…"
+     },
+     "options": [
+      {
+       "id": "me",
+       "label": {
+        "en": "Me",
+        "ur": "میرے لیے"
+       }
+      },
+      {
+       "id": "family_member",
+       "label": {
+        "en": "A family member",
+        "ur": "گھر کے فرد کے لیے"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "arrest_status",
+     "kind": "single",
+     "label": {
+      "en": "Arrested yet?",
+      "ur": "کیا گرفتاری ہو چکی؟"
+     },
+     "options": [
+      {
+       "id": "arrested",
+       "label": {
+        "en": "Already arrested",
+        "ur": "گرفتار ہو چکا"
+       }
+      },
+      {
+       "id": "fear_arrest",
+       "label": {
+        "en": "Not yet — fear of arrest",
+        "ur": "ابھی نہیں — گرفتاری کا ڈر"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "fir_known",
+     "kind": "single",
+     "label": {
+      "en": "Do you know the FIR number?",
+      "ur": "کیا ایف آئی آر نمبر معلوم ہے؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "applied_before",
+     "kind": "single",
+     "label": {
+      "en": "Applied for bail before?",
+      "ur": "کیا پہلے ضمانت کی درخواست دی؟"
+     },
+     "options": [
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      },
+      {
+       "id": "rejected",
+       "label": {
+        "en": "Yes, it was refused",
+        "ur": "ہاں، مسترد ہوئی"
+       }
+      }
+     ],
+     "required": false,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "constitutional.govt_decision": {
+   "form_id": "constitutional.govt_decision",
+   "version": 1,
+   "title": {
+    "en": "A government office's decision",
+    "ur": "سرکاری دفتر کا فیصلہ"
+   },
+   "fields": [
+    {
+     "id": "office",
+     "kind": "text",
+     "label": {
+      "en": "Which government office?",
+      "ur": "کون سا سرکاری دفتر؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. the city development authority"
+    },
+    {
+     "id": "what_they_did",
+     "kind": "single",
+     "label": {
+      "en": "What did they do?",
+      "ur": "انہوں نے کیا کیا؟"
+     },
+     "options": [
+      {
+       "id": "refused",
+       "label": {
+        "en": "Refused my application",
+        "ur": "میری درخواست رد کی"
+       }
+      },
+      {
+       "id": "delayed",
+       "label": {
+        "en": "Have not decided for a long time",
+        "ur": "بہت دیر سے فیصلہ نہیں کیا"
+       }
+      },
+      {
+       "id": "wrong_order",
+       "label": {
+        "en": "Passed an order against me",
+        "ur": "میرے خلاف حکم دیا"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "applied_before",
+     "kind": "single",
+     "label": {
+      "en": "Did you apply or complain to them first?",
+      "ur": "کیا آپ نے پہلے ان کو درخواست یا شکایت دی؟"
+     },
+     "options": [
+      {
+       "id": "yes",
+       "label": {
+        "en": "Yes",
+        "ur": "ہاں"
+       }
+      },
+      {
+       "id": "no",
+       "label": {
+        "en": "No",
+        "ur": "نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "when",
+     "kind": "text",
+     "label": {
+      "en": "When did this happen?",
+      "ur": "یہ کب ہوا؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. June 2026"
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "reverse",
+       "label": {
+        "en": "The decision changed",
+        "ur": "فیصلہ بدلوانا"
+       }
+      },
+      {
+       "id": "decide",
+       "label": {
+        "en": "My application decided",
+        "ur": "درخواست پر فیصلہ"
+       }
+      },
+      {
+       "id": "compensation",
+       "label": {
+        "en": "Compensation",
+        "ur": "معاوضہ"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  },
+  "constitutional.police_inaction": {
+   "form_id": "constitutional.police_inaction",
+   "version": 1,
+   "title": {
+    "en": "Police not acting",
+    "ur": "پولیس کارروائی نہیں کر رہی"
+   },
+   "fields": [
+    {
+     "id": "issue",
+     "kind": "single",
+     "label": {
+      "en": "What is happening?",
+      "ur": "کیا ہو رہا ہے؟"
+     },
+     "options": [
+      {
+       "id": "no_fir",
+       "label": {
+        "en": "Police will not register my FIR",
+        "ur": "پولیس ایف آئی آر درج نہیں کر رہی"
+       }
+      },
+      {
+       "id": "harassment",
+       "label": {
+        "en": "Police are harassing me",
+        "ur": "پولیس مجھے ہراساں کر رہی ہے"
+       }
+      },
+      {
+       "id": "detention",
+       "label": {
+        "en": "Someone is held without a case",
+        "ur": "کسی کو بغیر کیس کے روکا ہوا ہے"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "applied_to",
+     "kind": "multi",
+     "label": {
+      "en": "Who have you gone to already?",
+      "ur": "آپ پہلے کس کے پاس جا چکے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "police_station",
+       "label": {
+        "en": "The police station",
+        "ur": "تھانہ"
+       }
+      },
+      {
+       "id": "senior_officer",
+       "label": {
+        "en": "A senior police officer",
+        "ur": "سینئر پولیس افسر"
+       }
+      },
+      {
+       "id": "none",
+       "label": {
+        "en": "Nobody yet",
+        "ur": "ابھی کسی کے پاس نہیں"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    },
+    {
+     "id": "when",
+     "kind": "text",
+     "label": {
+      "en": "Since when?",
+      "ur": "کب سے؟"
+     },
+     "options": [],
+     "required": true,
+     "show_if": null,
+     "hint": null,
+     "placeholder": "e.g. 2 weeks"
+    },
+    {
+     "id": "wanted",
+     "kind": "multi",
+     "label": {
+      "en": "What do you want?",
+      "ur": "آپ کیا چاہتے ہیں؟"
+     },
+     "options": [
+      {
+       "id": "register_fir",
+       "label": {
+        "en": "FIR registered",
+        "ur": "ایف آئی آر درج ہو"
+       }
+      },
+      {
+       "id": "stop_harassment",
+       "label": {
+        "en": "Harassment stopped",
+        "ur": "ہراسانی بند ہو"
+       }
+      },
+      {
+       "id": "release",
+       "label": {
+        "en": "The person released",
+        "ur": "اس شخص کی رہائی"
+       }
+      }
+     ],
+     "required": true,
+     "show_if": null,
+     "hint": null
+    }
+   ]
+  }
+ },
+ "documents": {
+  "general": [
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "any_papers",
+    "label": {
+     "en": "Any papers about the matter",
+     "ur": "اس معاملے سے متعلق کوئی بھی کاغذات"
+    },
+    "why": {
+     "en": "Letters, receipts, agreements or messages.",
+     "ur": "خطوط، رسیدیں، معاہدے یا پیغامات۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "family.khula": [
+   {
+    "id": "nikah_nama",
+    "label": {
+     "en": "Nikah nama",
+     "ur": "نکاح نامہ"
+    },
+    "why": {
+     "en": "Proves the marriage and the haq mehr.",
+     "ur": "نکاح اور حق مہر کا ثبوت۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "A copy is kept at the Union Council where the nikah was registered.",
+     "ur": "جس یونین کونسل میں نکاح رجسٹر ہوا وہاں اس کی کاپی ہوتی ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "husband_address",
+    "label": {
+     "en": "Husband's name and last known address",
+     "ur": "شوہر کا نام اور آخری معلوم پتہ"
+    },
+    "why": {
+     "en": "So the court can send him notice.",
+     "ur": "تاکہ عدالت اسے نوٹس بھیج سکے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "children_bform",
+    "label": {
+     "en": "Children's B-forms",
+     "ur": "بچوں کے ب-فارم"
+    },
+    "why": {
+     "en": "Usually asked for when children are part of the case.",
+     "ur": "جب کیس میں بچے شامل ہوں تو عموماً مانگے جاتے ہیں۔"
+    },
+    "tier": "usual",
+    "show_if": [
+     {
+      "field": "children",
+      "any": [
+       "yes"
+      ]
+     },
+     {
+      "field": "wanted",
+      "any": [
+       "maintenance",
+       "custody"
+      ]
+     }
+    ],
+    "upload": true,
+    "how_to_get": {
+     "en": "From a NADRA office, with the parent's CNIC.",
+     "ur": "والد/والدہ کے شناختی کارڈ کے ساتھ نادرا دفتر سے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "separation_proof",
+    "label": {
+     "en": "Proof of when you separated",
+     "ur": "الگ ہونے کی تاریخ کا ثبوت"
+    },
+    "why": {
+     "en": "Shows the date he left.",
+     "ur": "دکھاتا ہے کہ وہ کب گیا۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "living_together",
+     "any": [
+      "separated"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": {
+     "en": "This can be messages from that time, or a relative or neighbour who can confirm it.",
+     "ur": "اس وقت کے پیغامات، یا کوئی رشتہ دار یا پڑوسی جو تصدیق کر سکے۔"
+    }
+   },
+   {
+    "id": "husband_income",
+    "label": {
+     "en": "Proof of his income",
+     "ur": "اس کی آمدنی کا ثبوت"
+    },
+    "why": {
+     "en": "Helps the court decide the maintenance amount.",
+     "ur": "عدالت کو خرچے کی رقم طے کرنے میں مدد دیتا ہے۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "wanted",
+     "any": [
+      "maintenance"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "Not essential — tell your lawyer what you know about his work.",
+     "ur": "ضروری نہیں — وکیل کو بتائیں کہ آپ اس کے کام کے بارے میں کیا جانتی ہیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "dowry_list",
+    "label": {
+     "en": "List of dowry items",
+     "ur": "جہیز کے سامان کی فہرست"
+    },
+    "why": {
+     "en": "Shows what was given.",
+     "ur": "دکھاتی ہے کہ کیا دیا گیا۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "wanted",
+     "any": [
+      "dowry_mehr"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "family.custody": [
+   {
+    "id": "children_bform",
+    "label": {
+     "en": "Children's B-forms",
+     "ur": "بچوں کے ب-فارم"
+    },
+    "why": {
+     "en": "Usually asked for when children are part of the case.",
+     "ur": "جب کیس میں بچے شامل ہوں تو عموماً مانگے جاتے ہیں۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "From a NADRA office, with the parent's CNIC.",
+     "ur": "والد/والدہ کے شناختی کارڈ کے ساتھ نادرا دفتر سے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "nikah_nama",
+    "label": {
+     "en": "Nikah nama",
+     "ur": "نکاح نامہ"
+    },
+    "why": {
+     "en": "Proves the marriage and the haq mehr.",
+     "ur": "نکاح اور حق مہر کا ثبوت۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "A copy is kept at the Union Council where the nikah was registered.",
+     "ur": "جس یونین کونسل میں نکاح رجسٹر ہوا وہاں اس کی کاپی ہوتی ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "divorce_papers",
+    "label": {
+     "en": "Divorce papers",
+     "ur": "طلاق کے کاغذات"
+    },
+    "why": {
+     "en": "Shows the marriage has ended.",
+     "ur": "دکھاتے ہیں کہ نکاح ختم ہو چکا۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "marriage_status",
+     "any": [
+      "divorced"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "school_records",
+    "label": {
+     "en": "School or medical records of the children",
+     "ur": "بچوں کے اسکول یا طبی ریکارڈ"
+    },
+    "why": {
+     "en": "Show who has been caring for them.",
+     "ur": "دکھاتے ہیں کہ ان کی دیکھ بھال کون کر رہا ہے۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "family.maintenance": [
+   {
+    "id": "nikah_nama",
+    "label": {
+     "en": "Nikah nama",
+     "ur": "نکاح نامہ"
+    },
+    "why": {
+     "en": "Proves the marriage and the haq mehr.",
+     "ur": "نکاح اور حق مہر کا ثبوت۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "A copy is kept at the Union Council where the nikah was registered.",
+     "ur": "جس یونین کونسل میں نکاح رجسٹر ہوا وہاں اس کی کاپی ہوتی ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "children_bform",
+    "label": {
+     "en": "Children's B-forms",
+     "ur": "بچوں کے ب-فارم"
+    },
+    "why": {
+     "en": "Usually asked for when children are part of the case.",
+     "ur": "جب کیس میں بچے شامل ہوں تو عموماً مانگے جاتے ہیں۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "who_for",
+     "any": [
+      "children"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "From a NADRA office, with the parent's CNIC.",
+     "ur": "والد/والدہ کے شناختی کارڈ کے ساتھ نادرا دفتر سے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "expense_proof",
+    "label": {
+     "en": "Proof of expenses",
+     "ur": "اخراجات کا ثبوت"
+    },
+    "why": {
+     "en": "School fees, medical bills or rent.",
+     "ur": "اسکول فیس، طبی بل یا کرایہ۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "husband_income",
+    "label": {
+     "en": "Proof of his income",
+     "ur": "اس کی آمدنی کا ثبوت"
+    },
+    "why": {
+     "en": "Helps the court decide the amount.",
+     "ur": "عدالت کو رقم طے کرنے میں مدد دیتا ہے۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "payment_stop",
+    "label": {
+     "en": "Records showing payments stopped",
+     "ur": "خرچہ بند ہونے کا ریکارڈ"
+    },
+    "why": {
+     "en": "Bank or message records.",
+     "ur": "بینک یا پیغامات کا ریکارڈ۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "family.dowry": [
+   {
+    "id": "nikah_nama",
+    "label": {
+     "en": "Nikah nama",
+     "ur": "نکاح نامہ"
+    },
+    "why": {
+     "en": "Proves the marriage and the haq mehr.",
+     "ur": "نکاح اور حق مہر کا ثبوت۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "A copy is kept at the Union Council where the nikah was registered.",
+     "ur": "جس یونین کونسل میں نکاح رجسٹر ہوا وہاں اس کی کاپی ہوتی ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "dowry_list",
+    "label": {
+     "en": "List of dowry items",
+     "ur": "جہیز کے سامان کی فہرست"
+    },
+    "why": {
+     "en": "Shows what was given.",
+     "ur": "دکھاتی ہے کہ کیا دیا گیا۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "claim",
+     "any": [
+      "dowry_items"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "dowry_receipts",
+    "label": {
+     "en": "Receipts or photos of the items",
+     "ur": "سامان کی رسیدیں یا تصاویر"
+    },
+    "why": {
+     "en": "Show the items and their value.",
+     "ur": "سامان اور اس کی قیمت دکھاتی ہیں۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "claim",
+     "any": [
+      "dowry_items"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "divorce_papers",
+    "label": {
+     "en": "Divorce papers",
+     "ur": "طلاق کے کاغذات"
+    },
+    "why": {
+     "en": "Shows the marriage has ended.",
+     "ur": "دکھاتے ہیں کہ نکاح ختم ہو چکا۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "marriage_status",
+     "any": [
+      "divorced"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "civil.property": [
+   {
+    "id": "ownership_papers",
+    "label": {
+     "en": "Registry / sale deed",
+     "ur": "رجسٹری / بیع نامہ"
+    },
+    "why": {
+     "en": "Shows who owns the property.",
+     "ur": "دکھاتا ہے کہ جائیداد کا مالک کون ہے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "A certified copy can be asked for at the Sub-Registrar's office.",
+     "ur": "سب رجسٹرار کے دفتر سے مصدقہ نقل لی جا سکتی ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "fard",
+    "label": {
+     "en": "Fard / land record",
+     "ur": "فرد / زمین کا ریکارڈ"
+    },
+    "why": {
+     "en": "The official land record entry.",
+     "ur": "زمین کے سرکاری ریکارڈ کا اندراج۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "From the land record office (patwari / record centre).",
+     "ur": "لینڈ ریکارڈ آفس (پٹواری / ریکارڈ سینٹر) سے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "death_certificate",
+    "label": {
+     "en": "Death certificate",
+     "ur": "وفات کا سرٹیفکیٹ"
+    },
+    "why": {
+     "en": "Usually asked for when the property was inherited.",
+     "ur": "جب جائیداد وراثت میں ملی ہو تو عموماً مانگا جاتا ہے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "other_side",
+     "any": [
+      "family_member"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "From the Union Council where the death was registered.",
+     "ur": "جس یونین کونسل میں وفات درج ہوئی وہاں سے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "heirs_list",
+    "label": {
+     "en": "List of legal heirs",
+     "ur": "قانونی ورثاء کی فہرست"
+    },
+    "why": {
+     "en": "Shows who shares the property.",
+     "ur": "دکھاتی ہے کہ جائیداد میں کون شریک ہے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "other_side",
+     "any": [
+      "family_member"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "Your lawyer can help get a succession certificate.",
+     "ur": "آپ کا وکیل وراثتی سرٹیفکیٹ بنوانے میں مدد کر سکتا ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "photos_now",
+    "label": {
+     "en": "Photos of the property now",
+     "ur": "جائیداد کی موجودہ تصاویر"
+    },
+    "why": {
+     "en": "Show the current state or construction.",
+     "ur": "موجودہ حالت یا تعمیر دکھاتی ہیں۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "bills",
+    "label": {
+     "en": "Property tax or utility bills",
+     "ur": "پراپرٹی ٹیکس یا بجلی گیس کے بل"
+    },
+    "why": {
+     "en": "Can show who has been using the property.",
+     "ur": "دکھا سکتے ہیں کہ جائیداد کون استعمال کر رہا ہے۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "civil.rent": [
+   {
+    "id": "rent_agreement",
+    "label": {
+     "en": "Rent agreement",
+     "ur": "کرایہ نامہ"
+    },
+    "why": {
+     "en": "Shows the rent and the terms.",
+     "ur": "کرایہ اور شرائط دکھاتا ہے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "written_agreement",
+     "any": [
+      "yes"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "rent_receipts",
+    "label": {
+     "en": "Rent receipts or bank transfers",
+     "ur": "کرائے کی رسیدیں یا بینک ٹرانسفر"
+    },
+    "why": {
+     "en": "Show what was paid and when.",
+     "ur": "دکھاتی ہیں کہ کیا اور کب ادا ہوا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "tenant_registration",
+    "label": {
+     "en": "Tenant registration form (police)",
+     "ur": "کرایہ دار رجسٹریشن فارم (پولیس)"
+    },
+    "why": {
+     "en": "Shows the tenancy was registered.",
+     "ur": "دکھاتا ہے کہ کرایہ داری رجسٹر ہوئی۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "notices",
+    "label": {
+     "en": "Notices or messages between you",
+     "ur": "آپس کے نوٹس یا پیغامات"
+    },
+    "why": {
+     "en": "Show what each side asked for.",
+     "ur": "دکھاتے ہیں کہ ہر فریق نے کیا مانگا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "civil.money_owed": [
+   {
+    "id": "payment_proof",
+    "label": {
+     "en": "Proof the money was given",
+     "ur": "رقم دینے کا ثبوت"
+    },
+    "why": {
+     "en": "A bank transfer, receipt or cheque.",
+     "ur": "بینک ٹرانسفر، رسید یا چیک۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "partnership_deed",
+    "label": {
+     "en": "Partnership deed",
+     "ur": "شراکت نامہ"
+    },
+    "why": {
+     "en": "Shows the partners and their shares.",
+     "ur": "شراکت داروں اور ان کے حصے دکھاتا ہے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "purpose",
+     "any": [
+      "business"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "agreement_copy",
+    "label": {
+     "en": "The written agreement",
+     "ur": "تحریری معاہدہ"
+    },
+    "why": {
+     "en": "Shows what was agreed.",
+     "ur": "دکھاتا ہے کہ کیا طے ہوا تھا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "legal_notice_copy",
+    "label": {
+     "en": "Copy of the legal notice",
+     "ur": "قانونی نوٹس کی کاپی"
+    },
+    "why": {
+     "en": "Shows you asked first.",
+     "ur": "دکھاتی ہے کہ آپ نے پہلے مطالبہ کیا۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "notice_sent",
+     "any": [
+      "yes"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "admission_messages",
+    "label": {
+     "en": "Messages where they admit the debt",
+     "ur": "پیغامات جن میں قرض مانا گیا ہو"
+    },
+    "why": {
+     "en": "Can support your claim.",
+     "ur": "آپ کے دعوے کی تائید کر سکتے ہیں۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "criminal.cheque_bounce": [
+   {
+    "id": "cheque",
+    "label": {
+     "en": "The cheque",
+     "ur": "چیک"
+    },
+    "why": {
+     "en": "Keep the original safe; attach a photo.",
+     "ur": "اصل چیک محفوظ رکھیں؛ تصویر لگائیں۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "side",
+     "any": [
+      "received"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "return_memo",
+    "label": {
+     "en": "Bank's return slip",
+     "ur": "بینک کی واپسی کی پرچی"
+    },
+    "why": {
+     "en": "Shows the cheque bounced.",
+     "ur": "دکھاتی ہے کہ چیک باؤنس ہوا۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "side",
+     "any": [
+      "received"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "Ask your bank for the cheque return memo.",
+     "ur": "اپنے بینک سے چیک ریٹرن میمو مانگیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "deal_proof",
+    "label": {
+     "en": "Why the cheque was given",
+     "ur": "چیک کیوں دیا گیا"
+    },
+    "why": {
+     "en": "An agreement or messages about the deal.",
+     "ur": "معاملے کے بارے میں معاہدہ یا پیغامات۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "paid_proof",
+    "label": {
+     "en": "Proof of anything already paid",
+     "ur": "پہلے سے ادا شدہ رقم کا ثبوت"
+    },
+    "why": {
+     "en": "Shows what was settled.",
+     "ur": "دکھاتا ہے کہ کیا ادا ہو چکا۔"
+    },
+    "tier": "helpful",
+    "show_if": {
+     "field": "side",
+     "any": [
+      "gave"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "criminal.fir": [
+   {
+    "id": "fir_copy",
+    "label": {
+     "en": "Copy of the FIR",
+     "ur": "ایف آئی آر کی کاپی"
+    },
+    "why": {
+     "en": "Shows the exact allegation.",
+     "ur": "الزام کی تفصیل دکھاتی ہے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "role",
+     "any": [
+      "against_me",
+      "filed_by_me"
+     ]
+    },
+    "upload": true,
+    "how_to_get": {
+     "en": "Ask at the police station; your lawyer can also get it.",
+     "ur": "تھانے سے مانگیں؛ وکیل بھی حاصل کر سکتا ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "medical_report",
+    "label": {
+     "en": "Medical report (MLC)",
+     "ur": "میڈیکل رپورٹ (ایم ایل سی)"
+    },
+    "why": {
+     "en": "Records the injuries.",
+     "ur": "چوٹوں کا ریکارڈ۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "injuries",
+     "any": [
+      "yes"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "witnesses",
+    "label": {
+     "en": "Names of people who saw it",
+     "ur": "دیکھنے والوں کے نام"
+    },
+    "why": {
+     "en": "They can confirm what happened.",
+     "ur": "وہ تصدیق کر سکتے ہیں کہ کیا ہوا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "photos_videos",
+    "label": {
+     "en": "Photos, videos or messages",
+     "ur": "تصاویر، ویڈیو یا پیغامات"
+    },
+    "why": {
+     "en": "Can support your account.",
+     "ur": "آپ کے بیان کی تائید کر سکتے ہیں۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "criminal.bail": [
+   {
+    "id": "fir_copy",
+    "label": {
+     "en": "Copy of the FIR",
+     "ur": "ایف آئی آر کی کاپی"
+    },
+    "why": {
+     "en": "The bail application is based on it.",
+     "ur": "ضمانت کی درخواست اسی پر مبنی ہوتی ہے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": {
+     "en": "Ask at the police station; your lawyer can also get it.",
+     "ur": "تھانے سے مانگیں؛ وکیل بھی حاصل کر سکتا ہے۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "previous_order",
+    "label": {
+     "en": "The earlier bail order",
+     "ur": "پچھلا ضمانت کا حکم"
+    },
+    "why": {
+     "en": "Shows why it was refused.",
+     "ur": "دکھاتا ہے کہ کیوں مسترد ہوئی۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "applied_before",
+     "any": [
+      "rejected"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "surety_proof",
+    "label": {
+     "en": "Proof of address or job",
+     "ur": "پتے یا ملازمت کا ثبوت"
+    },
+    "why": {
+     "en": "Can help show the person will appear in court.",
+     "ur": "دکھانے میں مدد دیتا ہے کہ وہ عدالت میں پیش ہوگا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "constitutional.govt_decision": [
+   {
+    "id": "order_letter",
+    "label": {
+     "en": "The order or letter you received",
+     "ur": "موصول ہونے والا حکم یا خط"
+    },
+    "why": {
+     "en": "Shows exactly what was decided.",
+     "ur": "دکھاتا ہے کہ بالکل کیا فیصلہ ہوا۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "application_copy",
+    "label": {
+     "en": "Copy of your application",
+     "ur": "آپ کی درخواست کی کاپی"
+    },
+    "why": {
+     "en": "Shows what you asked for and when.",
+     "ur": "دکھاتی ہے کہ آپ نے کیا اور کب مانگا۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "applied_before",
+     "any": [
+      "yes"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "follow_ups",
+    "label": {
+     "en": "Reminders, diary numbers or receipts",
+     "ur": "یاد دہانیاں، ڈائری نمبر یا رسیدیں"
+    },
+    "why": {
+     "en": "Show you followed up.",
+     "ur": "دکھاتے ہیں کہ آپ نے پیروی کی۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ],
+  "constitutional.police_inaction": [
+   {
+    "id": "complaint_copy",
+    "label": {
+     "en": "Copy of your complaint",
+     "ur": "آپ کی شکایت کی کاپی"
+    },
+    "why": {
+     "en": "Shows you went to the police first.",
+     "ur": "دکھاتی ہے کہ آپ پہلے پولیس کے پاس گئے۔"
+    },
+    "tier": "usual",
+    "show_if": {
+     "field": "applied_to",
+     "any": [
+      "police_station",
+      "senior_officer"
+     ]
+    },
+    "upload": true,
+    "how_to_get": null,
+    "unsure_hint": null
+   },
+   {
+    "id": "cnic",
+    "label": {
+     "en": "A valid CNIC",
+     "ur": "درست شناختی کارڈ"
+    },
+    "why": {
+     "en": "The court needs it to identify you.",
+     "ur": "عدالت کو آپ کی شناخت کے لیے چاہیے۔"
+    },
+    "tier": "usual",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": {
+     "en": "Apply or renew at a NADRA office.",
+     "ur": "نادرا دفتر سے بنوائیں یا تجدید کروائیں۔"
+    },
+    "unsure_hint": null
+   },
+   {
+    "id": "witnesses",
+    "label": {
+     "en": "Names of people who saw it",
+     "ur": "دیکھنے والوں کے نام"
+    },
+    "why": {
+     "en": "They can confirm what happened.",
+     "ur": "وہ تصدیق کر سکتے ہیں کہ کیا ہوا۔"
+    },
+    "tier": "helpful",
+    "show_if": null,
+    "upload": false,
+    "how_to_get": null,
+    "unsure_hint": null
+   }
+  ]
+ },
+ "next_steps": {
+  "family.khula": [
+   {
+    "en": "A lawyer files your suit in the Family Court of your district.",
+    "ur": "وکیل آپ کے ضلع کی فیملی کورٹ میں دعویٰ دائر کرتا ہے۔"
+   },
+   {
+    "en": "The court sends notice and first tries reconciliation.",
+    "ur": "عدالت نوٹس بھیجتی ہے اور پہلے صلح کی کوشش کرتی ہے۔"
+   },
+   {
+    "en": "If that fails, the court hears both sides.",
+    "ur": "صلح نہ ہو تو عدالت دونوں فریقوں کو سنتی ہے۔"
+   },
+   {
+    "en": "The court decides on khula; maintenance with it or separately.",
+    "ur": "عدالت خلع کا فیصلہ کرتی ہے؛ خرچہ ساتھ یا الگ طے ہوتا ہے۔"
+   }
+  ],
+  "civil.property": [
+   {
+    "en": "A lawyer checks your papers and the land record.",
+    "ur": "وکیل آپ کے کاغذات اور زمین کا ریکارڈ دیکھتا ہے۔"
+   },
+   {
+    "en": "Often a legal notice is sent to the other side first.",
+    "ur": "اکثر پہلے دوسرے فریق کو قانونی نوٹس بھیجا جاتا ہے۔"
+   },
+   {
+    "en": "A suit is filed in the civil court; a stay can be asked for.",
+    "ur": "دیوانی عدالت میں دعویٰ دائر ہوتا ہے؛ حکم امتناعی مانگا جا سکتا ہے۔"
+   },
+   {
+    "en": "Both sides give evidence, then the court decides.",
+    "ur": "دونوں فریق ثبوت دیتے ہیں، پھر عدالت فیصلہ کرتی ہے۔"
+   }
+  ],
+  "civil.money_owed": [
+   {
+    "en": "A lawyer usually sends a legal notice first.",
+    "ur": "وکیل عموماً پہلے قانونی نوٹس بھیجتا ہے۔"
+   },
+   {
+    "en": "If unpaid, a recovery suit is filed in the civil court.",
+    "ur": "ادائیگی نہ ہو تو دیوانی عدالت میں ریکوری کا دعویٰ دائر ہوتا ہے۔"
+   },
+   {
+    "en": "The court hears both sides and decides.",
+    "ur": "عدالت دونوں فریقوں کو سن کر فیصلہ کرتی ہے۔"
+   }
+  ],
+  "criminal.cheque_bounce": [
+   {
+    "en": "A lawyer reviews the cheque and the return slip.",
+    "ur": "وکیل چیک اور واپسی کی پرچی دیکھتا ہے۔"
+   },
+   {
+    "en": "A criminal complaint, a money claim, or both may be filed.",
+    "ur": "فوجداری شکایت، رقم کا دعویٰ، یا دونوں دائر ہو سکتے ہیں۔"
+   },
+   {
+    "en": "The court hears the case; settlement is possible at any stage.",
+    "ur": "عدالت کیس سنتی ہے؛ کسی بھی مرحلے پر صلح ممکن ہے۔"
+   }
+  ]
+ }
+}

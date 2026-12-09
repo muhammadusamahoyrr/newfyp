@@ -8,7 +8,9 @@ import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { UserModules, SidebarCell } from "./AdminModules.jsx";
 import { Avatar, Badge, Btn, Modal, Input, Ic } from "./components.jsx";
 import { IC } from "./icons.js";
-import { PageHeader, StatCards, FilterBar, Toast, fmtDay } from "./adminKit.jsx";
+import { PageHeader, StatCards, FilterBar, Toast, fmtDay, Drawer } from "./adminKit.jsx";
+import LawyerActions from "./LawyerActions.jsx";
+import { adminListCases } from "@/lib/api.js";
 import { AddUserForm } from "./AdminAddUser.jsx";
 import { adminListUsers, adminUpdateUser, adminResetPassword, adminDeleteUser, adminListLawyers } from "@/lib/api.js";
 
@@ -33,8 +35,9 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const UserManagement = ({ T }) => {
-  const [tab, setTab]       = useState("lawyer");
+export const UserManagement = ({ T, go, args }) => {
+  // The dashboard search can open a tab directly (2026-12-09).
+  const [tab, setTab]       = useState(TABS.some(([k]) => k === args?.tab) ? args.tab : "lawyer");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [kyc, setKyc]       = useState("all");
@@ -143,6 +146,16 @@ export const UserManagement = ({ T }) => {
   const promoting = !!sel && formRole === "admin" && sel.role !== "admin";
   const promotionReady = !promoting || (formReason.trim().length >= 10 && formConfirm);
   const openPw = (u) => { setSel(u); setModal("pw"); };
+  // A person's details, with what the admin can do about them (2026-12-09).
+  const [viewing, setViewing] = useState(null);
+  const [viewCases, setViewCases] = useState(null);
+  const openView = (u) => {
+    setViewing(u); setViewCases(null);
+    if (u.role === "client" || u.role === "lawyer") {
+      Promise.resolve(adminListCases({ page: 1, pageSize: 1, ...(u.role === "client" ? { clientId: u._id } : { lawyerId: u._id }) }))
+        .then(r => setViewCases(r?.error ? "—" : (r?.data?.total ?? 0))).catch(() => setViewCases("—"));
+    }
+  };
   const onCreated = (data, name) => {
     showToast(data?.setup_link_sent
       ? `${name} created. A link to set their password was emailed.`
@@ -151,13 +164,17 @@ export const UserManagement = ({ T }) => {
   };
   const saveEdit = async () => {
     if (!sel) return;
-    setFormSaving(true);
+    // Checked BEFORE the saving flag (2026-12-08): returning after it left the
+    // dialog stuck on "Saving" with every button disabled.
     if (!promotionReady) return;
-    const { error } = await adminUpdateUser(sel._id, { full_name: formName, role: formRole,
+    const name = (formName || "").trim();
+    if (name.length < 2 || name.length > 100) { showToast("The name must be 2 to 100 characters.", false); return; }
+    setFormSaving(true);
+    const { error } = await adminUpdateUser(sel._id, { full_name: name, role: formRole,
       ...(promoting ? { reason: formReason.trim(), confirm_access: formConfirm } : {}) });
     setFormSaving(false);
     if (error) { showToast(`Failed: ${error?.message || "server error"}`, false); return; }
-    setUsers(p => p.map(u => u._id === sel._id ? { ...u, full_name: formName, role: formRole } : u));
+    setUsers(p => p.map(u => u._id === sel._id ? { ...u, full_name: name, role: formRole } : u));
     showToast("Changes saved"); setModal(null);
   };
   const savePw = async () => {
@@ -201,7 +218,7 @@ export const UserManagement = ({ T }) => {
   ];
 
   const cols = COLS[tab].filter(([k]) => !hidden.has(k));
-  const grid = ["24px", "26px", "minmax(120px,1.3fr)", ...cols.map(([k]) => WIDTH[k]), "112px"].join(" ");
+  const grid = ["24px", "26px", "minmax(120px,1.3fr)", ...cols.map(([k]) => WIDTH[k]), "148px"].join(" ");
   const allPicked = rows.length > 0 && rows.every(u => picked.has(u._id));
   const tick = <Ic d={IC.check} size={12} color="currentColor" sw={3} />;
   const Check = ({ on, onClick, label }) => (
@@ -218,6 +235,40 @@ export const UserManagement = ({ T }) => {
   return (
     <div data-admin-users>
       <Toast toast={toast} />
+
+      {/* A person's details and the admin's actions (2026-12-09). */}
+      <Drawer open={!!viewing} onClose={() => setViewing(null)} label="User details">
+        {viewing && (<>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <Avatar name={viewing.full_name} size={40} />
+            <div style={{ flex: 1, minWidth: 0 }}><h2 style={{ margin: 0 }}>{viewing.full_name}</h2><div className="ak-faint">{viewing.email}</div></div>
+            <button type="button" className="ak-ic" aria-label="Close" onClick={() => setViewing(null)}><Ic d={IC.x} size={15} /></button>
+          </div>
+          <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
+            <span className="ak-chip" style={{ "--c": "var(--ak-teal-ink)" }}>{viewing.role === "client" ? "Client" : viewing.role === "lawyer" ? "Lawyer" : "Admin"}</span>
+            <span className="ak-chip" style={{ "--c": viewing.is_closed ? "var(--ak-faint)" : viewing.is_active ? "var(--ak-blue)" : "var(--ak-red)" }}>
+              {viewing.is_closed ? "Deleted account" : viewing.is_active ? "Can sign in" : "Blocked"}</span>
+          </div>
+          <dl className="ak-kv" data-user-details>
+            <dt>Phone</dt><dd className="ak-mono">{viewing.phone || <span className="ak-faint">Not given</span>}</dd>
+            <dt>Province</dt><dd>{viewing.province ? viewing.province.charAt(0).toUpperCase() + viewing.province.slice(1) : <span className="ak-faint">Not given</span>}</dd>
+            <dt>Joined</dt><dd>{fmtDay(viewing.created_at)}</dd>
+            {(viewing.role === "client" || viewing.role === "lawyer") && (<><dt>Cases</dt><dd data-user-cases>{viewCases ?? "…"}</dd></>)}
+          </dl>
+          {(viewing.role === "client" || viewing.role === "lawyer") && (
+            <LawyerActions T={T} go={go} role={viewing.role}
+              lawyer={{ id: viewing._id, name: viewing.full_name, isActive: !!viewing.is_active, closed: !!viewing.is_closed,
+                        approved: viewing.role === "lawyer" && kycOf(viewing) === "verified" }}
+              onChanged={p => {
+                if (p.isActive !== undefined) {
+                  setViewing(v => ({ ...v, is_active: p.isActive }));
+                  setUsers(list => list.map(x => (x._id === viewing._id ? { ...x, is_active: p.isActive } : x)));
+                }
+                if (p.kyc) fetchUsers();
+              }} />
+          )}
+        </>)}
+      </Drawer>
       {confirmDel && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 998, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setConfirmDel(null)}>
           <div className="ak-card" style={{ padding: 28, maxWidth: 400, width: "90%" }} onClick={e => e.stopPropagation()}>
@@ -302,6 +353,7 @@ export const UserManagement = ({ T }) => {
                   : c === "sidebar" ? <SidebarCell key={c} user={u} onChange={offs => setUsers(p => p.map(x => x._id === u._id ? { ...x, modules_off: offs } : x))} />
                   : <span key={c} className="ak-faint">{fmtDay(u.created_at)}</span>)}
                 <span style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
+                  <button type="button" className="ak-ic" aria-label={`View ${u.full_name}`} title="View details and actions" data-user-view={u._id} onClick={() => openView(u)}><Ic d={IC.eye} size={15} /></button>
                   {!u.is_closed && (<>
                     <button type="button" className="ak-ic" aria-label={`Edit ${u.full_name}`} title="Edit user" onClick={() => openEdit(u)}><Ic d={IC.edit} size={15} /></button>
                     <button type="button" className="ak-ic" aria-label={`Send ${u.full_name} a password reset`} title="Send password reset" onClick={() => openPw(u)}><Ic d={IC.key} size={15} /></button>
@@ -325,7 +377,7 @@ export const UserManagement = ({ T }) => {
       <AddUserForm open={modal === "add"} initialRole={tab} adminCount={counts.admin} onClose={() => setModal(null)} onCreated={onCreated} />
 
       <Modal open={modal === "edit"} onClose={() => setModal(null)} title="Edit user" T={T}>
-        <Input label="Full Name" value={formName} onChange={e => setFormName(e.target.value)} T={T} placeholder="Full name" />
+        <Input label="Full Name" value={formName} maxLength={100} onChange={e => setFormName(e.target.value)} T={T} placeholder="Full name" />
         {(
           // Read-only: the email is the sign-in and reset address; only the user changes it.
           <div style={{ marginBottom: 14 }}>

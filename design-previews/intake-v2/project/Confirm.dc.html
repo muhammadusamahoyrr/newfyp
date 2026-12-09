@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intake step 5 — name, open, lawyers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E7A55}a:hover{color:#0B6447}
+</style>
+</helmet>
+<div style="width: 1280px; height: 820px; box-sizing: border-box; padding: 28px 40px; background: #EEF2F1; font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #1E2A2A">
+  <section style="box-sizing: border-box; padding: 24px 28px; border-radius: 24px; background: #FFFFFF; border: 1px solid #DCE3E1; box-shadow: 0 10px 30px -22px rgba(15,76,74,.35)">
+    <h2 style="margin: 0; font-size: 22px; font-weight: 700">Name your case and open it</h2>
+    <div style="margin-top: 4px; font-size: 14.5px; color: #4F5B59">You already chose <b style="color: #0E7A55">Family · Khula / divorce</b> in step 1 — nothing to pick again here.</div>
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; margin-top: 16px">
+      <div>
+        <label for="cname" style="font-size: 12.5px; font-weight: 800; letter-spacing: .08em; color: #4F5B59">CASE NAME <span style="color: #C2410C">*</span></label>
+        <input id="cname" value="Khula · Sindh" style="display: block; width: 100%; box-sizing: border-box; height: 48px; margin-top: 8px; padding: 0 14px; border-radius: 14px; border: 1px solid #C9D2CF; background: #FFFFFF; color: #1E2A2A; font: 500 16px 'Hanken Grotesk', sans-serif">
+      </div>
+      <button type="button" style="height: 48px; padding: 0 22px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 15px 'Hanken Grotesk', sans-serif; box-shadow: 0 10px 22px -12px rgba(28,156,102,.9)">Confirm &amp; open case →</button>
+    </div>
+    <div style="margin-top: 8px; font-size: 13px; color: #4F5B59">A short name you will recognise — your lawyer sees it too. Until you confirm, the case is a private draft; confirming does not send it to anyone.</div>
+  </section>
+
+  <div style="display: flex; align-items: center; gap: 12px; margin: 20px 4px 12px">
+    <span style="height: 1px; flex: 1; background: #CBD5D2"></span><span style="font-size: 12.5px; font-weight: 800; letter-spacing: .08em; color: #4F5B59">AFTER YOU CONFIRM</span><span style="height: 1px; flex: 1; background: #CBD5D2"></span>
+  </div>
+
+  <section style="box-sizing: border-box; padding: 22px 28px; border-radius: 24px; background: #FFFFFF; border: 1px solid #BFE6D4; box-shadow: 0 10px 30px -22px rgba(15,76,74,.35)">
+    <div style="display: flex; align-items: center; gap: 14px">
+      <span style="width: 46px; height: 46px; flex: none; border-radius: 50%; background: linear-gradient(135deg,#12897f,#1c9c66); display: grid; place-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span>
+      <div style="flex: 1">
+        <h2 style="margin: 0; font-size: 20px; font-weight: 700">Your case “Khula · Sindh” is open</h2>
+        <div style="margin-top: 2px; font-size: 14px; color: #4F5B59">It has not been sent to anyone. Choose a lawyer — your case goes with the booking.</div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: baseline; gap: 10px; margin-top: 18px">
+      <h3 style="margin: 0; flex: 1; font-size: 16px; font-weight: 700">Lawyers for this case</h3>
+      <a href="#lawyers" style="font-size: 14px; font-weight: 700">See all lawyers →</a>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px">
+      <div style="padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: center; gap: 10px"><span style="width: 42px; height: 42px; border-radius: 50%; background: #D7EEE5; color: #0E7A55; display: grid; place-items: center; font-weight: 800">SM</span><div><b style="font-size: 15.5px">Saadia Mirza</b><div style="font-size: 13px; color: #4F5B59">Family law · Karachi</div></div></div>
+        <div style="font-size: 13px; color: #0E7A55; font-weight: 700">Why: family cases · works in Sindh</div>
+        <div style="display: flex; gap: 8px; margin-top: 4px"><button type="button" style="flex: 1; height: 40px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13.5px 'Hanken Grotesk', sans-serif">Book consultation</button><button type="button" style="height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 700 13.5px 'Hanken Grotesk', sans-serif">Profile</button></div>
+      </div>
+      <div style="padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: center; gap: 10px"><span style="width: 42px; height: 42px; border-radius: 50%; background: #D7EEE5; color: #0E7A55; display: grid; place-items: center; font-weight: 800">FS</span><div><b style="font-size: 15.5px">Faiza Siddiqui</b><div style="font-size: 13px; color: #4F5B59">Family law · Hyderabad</div></div></div>
+        <div style="font-size: 13px; color: #0E7A55; font-weight: 700">Why: family cases · works in Sindh</div>
+        <div style="display: flex; gap: 8px; margin-top: 4px"><button type="button" style="flex: 1; height: 40px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13.5px 'Hanken Grotesk', sans-serif">Book consultation</button><button type="button" style="height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 700 13.5px 'Hanken Grotesk', sans-serif">Profile</button></div>
+      </div>
+      <div style="padding: 16px; border-radius: 18px; border: 1px solid #DCE3E1; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: center; gap: 10px"><span style="width: 42px; height: 42px; border-radius: 50%; background: #D7EEE5; color: #0E7A55; display: grid; place-items: center; font-weight: 800">HT</span><div><b style="font-size: 15.5px">Hina Tariq</b><div style="font-size: 13px; color: #4F5B59">Family law · Islamabad</div></div></div>
+        <div style="font-size: 13px; color: #4F5B59; font-weight: 700">Why: family cases (outside Sindh)</div>
+        <div style="display: flex; gap: 8px; margin-top: 4px"><button type="button" style="flex: 1; height: 40px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13.5px 'Hanken Grotesk', sans-serif">Book consultation</button><button type="button" style="height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 700 13.5px 'Hanken Grotesk', sans-serif">Profile</button></div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #E3E8E6">
+      <span style="flex: 1; font-size: 14px; color: #4F5B59">Not ready to book? You can also:</span>
+      <button type="button" style="height: 42px; padding: 0 16px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 700 14px 'Hanken Grotesk', sans-serif">Draft a document</button>
+      <button type="button" style="height: 42px; padding: 0 16px; border-radius: 999px; border: 0; background: #E6ECEA; color: #1E2A2A; font: 700 14px 'Hanken Grotesk', sans-serif">Track the case</button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

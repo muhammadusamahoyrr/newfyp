@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -122,7 +122,19 @@ ACCESS_REVIEWER = "reviewer"
 ACCESS_PAST_REVIEWER = "past_reviewer"
 
 
-def _lawyer_revisions(doc: dict, user_id: str) -> set[str]:
+# How long a lawyer may still open what they reviewed, from their decision
+# (2026-12-09) -- the same 30 days a review request keeps after it ends.
+PAST_REVIEW_ACCESS = timedelta(days=30)
+
+
+def _decided_recently(stamp) -> bool:
+    if not isinstance(stamp, datetime):
+        return False
+    stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - stamp <= PAST_REVIEW_ACCESS
+
+
+def _lawyer_revisions(doc: dict, user_id: str, *, recent_only: bool = False) -> set[str]:
     """Every revision of this document that was actually PUT IN FRONT of this
     lawyer — by a live submission, or by a decision they made.
 
@@ -142,13 +154,16 @@ def _lawyer_revisions(doc: dict, user_id: str) -> set[str]:
     # their own wording, when they returned it with edits.
     for cycle in doc.get("review_cycles") or []:
         if str(cycle.get("lawyer_id") or "") == user_id and cycle.get("revision_id"):
+            if recent_only and not _decided_recently(cycle.get("decided_at")):
+                continue
             seen.add(cycle["revision_id"])
             if cycle.get("edited_revision_id"):
                 seen.add(cycle["edited_revision_id"])
 
     # Decided before review_cycles existed: the single stamp is all there is.
     if not seen and str(doc.get("reviewer_id") or "") == user_id:
-        if doc.get("reviewed_revision_id"):
+        if doc.get("reviewed_revision_id") and (
+                not recent_only or _decided_recently(doc.get("reviewed_at") or doc.get("updated_at"))):
             seen.add(doc["reviewed_revision_id"])
 
     return seen
@@ -212,7 +227,8 @@ def _access(doc: dict, user: dict) -> tuple[str, set[str] | None] | None:
     # reviewer, so a first reviewer lost access the moment a second one decided,
     # and it survives a resubmission, so it granted the first reviewer standing
     # over a document that had moved to somebody else.
-    allowed = _lawyer_revisions(doc, user_id)
+    # For 30 days from their decision (2026-12-09); it used to be forever.
+    allowed = _lawyer_revisions(doc, user_id, recent_only=True)
     if allowed:
         return (ACCESS_PAST_REVIEWER, allowed)
 
@@ -296,6 +312,9 @@ def _public(doc: dict) -> dict:
         "title": doc.get("title"),
         "template_type": doc.get("template_type"),
         "case_id": doc.get("case_id"),
+        # The Vault folder it is filed in (2026-12-09): a ?doc= preview opened
+        # from a link never knew its folder. An opaque id, nothing more.
+        "folder_id": doc.get("folder_id"),
         "review_status": doc.get("review_status", "none"),
         # A STATUS STRING IS NOT AN EXPLANATION. A document the migration could
         # not fully carry over needs to say what happened and what to do about
@@ -395,12 +414,64 @@ async def create_document_v2(
     """
     _require_enabled()
     key = _require_key(idempotency_key)
-    from app.services.template_access import assert_usable
+    from app.services.template_access import assert_usable, builtin_visible
     await assert_usable(current_user, body.template_type)
+    # A built-in the admin hid from clients cannot be drafted (2026-12-08).
+    if not await builtin_visible(current_user, body.template_type):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Template not found."})
     doc = await _run(v2.create_document(
         client_id=str(current_user["_id"]), case_id=body.case_id,
         template_type=body.template_type, title=body.title,
         idempotency_key=key))
+    return _public(doc)
+
+
+# ── draft from an admin-uploaded template (2026-12-08) ──────────────────────
+
+class UploadedDraftBody(BaseModel):
+    fields: dict = Field(default_factory=dict)
+    # The editor's wording when the user changed it ("Edit wording first"),
+    # with each detail as [[FIELD]]; else the template's own text is used.
+    html: str | None = Field(default=None, max_length=400_000)
+    case_id: str | None = None
+
+
+@router.post("/uploaded-templates/{tid}/draft", status_code=201)
+async def draft_from_uploaded_template(
+    tid: str,
+    body: UploadedDraftBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: dict = Depends(get_current_user),
+):
+    """A new document from an uploaded template: its text with the details
+    filled in, as an `uploaded_document`. Idempotent on the key: the same key
+    returns the same document and revision."""
+    _require_enabled()
+    key = _require_key(idempotency_key)
+    from app.services import uploaded_templates as up
+    tpl = await up.get_visible(current_user, tid[:40])
+    await up.assert_plan(current_user, tpl)
+    fields_meta = tpl.get("fields") or []
+    known_keys = {f["key"] for f in fields_meta}
+    values = {k: v for k, v in (body.fields or {}).items()
+              if k in known_keys and isinstance(v, str) and v.strip()}
+    base = up.clean_html(body.html) if body.html else up.token_html(tpl.get("body_html") or "", fields_meta)
+    filled = up.clean_html(up.fill_tokens(base, values, fields_meta))
+    title = f"{tpl.get('label') or 'Document'} draft"[:200]
+    doc = await _run(v2.create_document(
+        client_id=str(current_user["_id"]), case_id=body.case_id,
+        template_type="uploaded_document", title=title, idempotency_key=key))
+    rev = await _run(v2.generate_revision(
+        document_id=doc["_id"],
+        template_type="uploaded_document",
+        fields={"title": title, "source_template": tpl["_id"], "body_html": filled},
+        # The revision's key follows the text: a retry of the same draft is
+        # the same revision; changed details after a failure are a new one.
+        idempotency_key=f"{key[:150]}-r{__import__('hashlib').sha256(filled.encode()).hexdigest()[:16]}"))
+    if rev.get("status") != "generated":
+        raise HTTPException(status_code=503, detail={
+            "code": "generation_failed",
+            "message": "The draft could not be made. Try again."})
     return _public(doc)
 
 
@@ -638,6 +709,9 @@ async def assist_document_workspace_v2(
             "message": "This editor is no longer based on the current revision.",
         })
     template_type = base.get("template_type") or doc.get("template_type")
+    # Re-rendering a paid template is using it (2026-12-09), as generate is.
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, template_type)
     common = {
         "document_id": doc_id,
         "owner_id": str(current_user["_id"]),
@@ -1182,6 +1256,8 @@ async def restore_revision_v2(
             "code": "already_current",
             "message": "That version is already the current one.",
         })
+    from app.services.template_access import assert_usable
+    await assert_usable(current_user, source.get("template_type") or doc.get("template_type"))
     rev = await _run(v2.generate_revision(
         document_id=doc_id,
         template_type=source.get("template_type") or doc.get("template_type"),
@@ -1520,6 +1596,16 @@ async def return_with_edits_v2(
             "message": "This document's wording can't be edited as text. Return it with a note instead.",
         })
 
+    # The review limit BEFORE anything is written (2026-12-09): at the limit the
+    # edit used to be saved and the return then refused, leaving the document
+    # "submitted" with a current version nobody had decided on.
+    if len(doc.get("review_cycles") or []) >= tx.MAX_REVIEW_CYCLES:
+        raise HTTPException(status_code=409, detail={
+            "code": "review_limit",
+            "message": (f"This document has been reviewed {tx.MAX_REVIEW_CYCLES} times. "
+                        "Return it with a note instead of editing."),
+        })
+
     # Based on the SUBMITTED revision, and only while it is still the current
     # one. If the client has generated a private draft since, editing here
     # would either overwrite it or be built on bytes the lawyer never saw.
@@ -1536,11 +1622,21 @@ async def return_with_edits_v2(
         expected_version=doc.get("current_version", 0),
         expected_content_epoch=doc.get("content_epoch", 0),
         refuse_when_submitted=False,     # the lawyer's edit IS part of the review
+        under_review_by=lawyer_id,       # ...and only while it is still theirs (2026-12-09)
     ))
     if rev.get("status") != "generated":
         raise HTTPException(status_code=503, detail={
             "code": "generation_failed",
             "message": "Your edits could not be saved. Try again.",
+        })
+    # Withdrawn while it rendered (2026-12-09): the edit was not made current
+    # (repoint is pinned to the review) and must not be returned.
+    now_doc = await get_documents_col().find_one({"_id": doc_id}, {"current_revision_id": 1})
+    if not now_doc or now_doc.get("current_revision_id") != rev["_id"]:
+        raise HTTPException(status_code=409, detail={
+            "code": "no_longer_under_review",
+            "message": ("This document is no longer with you for review (the client may "
+                        "have withdrawn it). Your edits were not applied."),
         })
     edited_by = {"role": "lawyer", "user_id": lawyer_id,
                  "name": str(current_user.get("full_name") or "").strip() or None}

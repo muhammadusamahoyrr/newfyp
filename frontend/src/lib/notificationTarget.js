@@ -15,7 +15,8 @@
 export function notificationCategory(type) {
     const t = String(type || "");
     if (t === "case_message") return "message";
-    if (t === "hearing_scheduled" || t === "hearing_reminder" || t === "causelist_listed") return "hearing";
+    if (t.startsWith("hearing_") || t === "causelist_listed") return "hearing";
+    if (t === "reminder_due") return "reminder";
     if (t.startsWith("appointment_")) return "appointment";
     if (t.startsWith("document_") || t.startsWith("review_request_") || t.startsWith("agreement_")
         || t.startsWith("quick_review_")) return "document";
@@ -41,7 +42,15 @@ export function lawyerNotificationTarget(type, payload = {}) {
         || t === "appointment_proposal_withdrawn") {
         return { page: "cases", caseId };
     }
-    if (t === "case_message" || t === "case_update" || t === "hearing_scheduled" || t === "hearing_reminder"
+    // A hire request the lawyer has not taken yet: its case is not in their
+    // list, so opening the case was "no longer in your list" (2026-12-09).
+    // It opens on New requests, on THAT request.
+    if (t === "engagement_requested" || t === "engagement_declined" || t === "engagement_cancelled") {
+        return { page: "cases", caseId: null, requestId: idOf(payload?.engagement_id) || "" };
+    }
+    // Ended: the case went back to the client; the lawyer's list, not the case.
+    if (t === "engagement_terminated") return { page: "cases", caseId: null };
+    if (t === "case_message" || t === "case_update" || t.startsWith("hearing_")
         || t === "lawyer_assigned" || t.startsWith("engagement_")) {
         return { page: "cases", caseId };
     }
@@ -54,7 +63,10 @@ export function lawyerNotificationTarget(type, payload = {}) {
     }
     // The document itself, not just the inbox: Document review opens it (2026-10-09).
     if (t.startsWith("document_")) return { page: "documents", caseId: null, docId: payload?.doc_id || null };
-    if (t.startsWith("review_request_")) return { page: "review-queue", caseId: null };
+    // THAT request, not just the queue (2026-12-09).
+    if (t.startsWith("review_request_")) {
+        return { page: "review-queue", caseId: null, reviewRequestId: idOf(payload?.review_request_id) };
+    }
     // Quick review requests are answered from the Document review inbox.
     if (t.startsWith("quick_review_")) return { page: "documents", caseId: null };
     // An agreement opens THAT agreement on Agreements (restored 2026-11-25):
@@ -70,6 +82,10 @@ export function lawyerNotificationTarget(type, payload = {}) {
     if (t.startsWith("dispute_")) return { page: "overseas-disputes", caseId: null };
     if (t === "causelist_listed") return { page: "causelist", caseId: null };
     if (t.startsWith("kyc_") || t === "review_received") return { page: "profile", caseId: null };
+    // A reminder opens its case, or Settings where reminders live; a plan
+    // change opens Settings (2026-12-09; both went nowhere).
+    if (t === "reminder_due") return caseId ? { page: "cases", caseId } : { page: "settings", caseId: null };
+    if (t.startsWith("subscription_")) return { page: "settings", caseId: null };
     return null;
 }
 
@@ -133,6 +149,18 @@ export function clientNotificationTarget(type, payload = {}) {
     if (t.startsWith("agreement_")) {
         const agreement = payload?.agreement_id || null;
         return agreement ? `/agreements?agreement=${encodeURIComponent(agreement)}` : "/agreements";
+    }
+    // 2026-12-09: these went nowhere. A dispute notice names its own page
+    // (only an app path is followed); a reminder opens its case, or Profile
+    // where reminders are set; a plan change opens Profile.
+    if (t.startsWith("dispute_")) {
+        const r = typeof payload?.route === "string" && /^\/[a-z]/i.test(payload.route) && !payload.route.startsWith("//") ? payload.route : null;
+        return r || "/dashboard";
+    }
+    if (t === "reminder_due") return caseId ? matterHref(caseId, { tab: "summary" }) : "/profile";
+    if (t.startsWith("subscription_")) return "/profile";
+    if (t.startsWith("document_") || t.startsWith("quick_review_")) {
+        return payload?.doc_id ? `/documents?doc=${encodeURIComponent(payload.doc_id)}` : "/documents";
     }
     return null;
 }

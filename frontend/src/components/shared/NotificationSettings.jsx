@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from "react";
 import { getNotificationPrefs, setNotificationPrefs, listReminders, createReminder, cancelReminder } from "@/lib/api.js";
-import { formatPkt, pktSlotToUtcISO, pktToday } from "@/lib/bookingTime.js";
+import { formatPkt, pktSlotToUtcISO, pktToday, pktMaxDate, REMINDER_HORIZON_DAYS } from "@/lib/bookingTime.js";
 
 export default function NotificationSettings({ classes = {}, cases = [] }) {
     const c = { card: "", head: "", input: "", btn: "", btnGo: "", btnQuiet: "", ...classes };
@@ -35,12 +35,19 @@ export default function NotificationSettings({ classes = {}, cases = [] }) {
     }).catch(() => setRem(p => ({ ...p, state: "error" })));
     useEffect(() => { loadPrefs(); loadRem(); }, []);
 
+    // One save at a time, and a failure is said (2026-12-09): a second switch
+    // flipped before the first saved sent a list without it, undoing it, and
+    // a failed save left the switch where it was with no word.
+    const [prefsError, setPrefsError] = useState(null);
     const toggle = async (id) => {
+        if (savingCat) return;
         const next = prefs.categories.map(x => (x.id === id ? { ...x, on: !x.on } : x));
         setSavingCat(id);
+        setPrefsError(null);
         const r = await setNotificationPrefs(next.filter(x => !x.on).map(x => x.id));
         setSavingCat(null);
         if (!r?.error && Array.isArray(r?.data?.categories)) setPrefs({ state: "ready", categories: r.data.categories });
+        else setPrefsError("That change could not be saved. Try again.");
     };
 
     const add = async () => {
@@ -72,13 +79,14 @@ export default function NotificationSettings({ classes = {}, cases = [] }) {
                 </div>
                 {prefs.state === "error" && <p role="alert" data-prefs-error style={{ marginTop: 12 }}>Could not load your preferences. <button type="button" className={c.btnQuiet} onClick={loadPrefs}>Retry</button></p>}
                 {prefs.state === "loading" && <p style={{ marginTop: 12, opacity: .7 }}>Loading…</p>}
+                {prefsError && <p role="alert" data-prefs-save-error style={{ marginTop: 10, color: "#E5484D", fontSize: 13 }}>{prefsError}</p>}
                 <div style={{ display: "grid", gap: 2, marginTop: 10 }}>
                     {prefs.categories.map(x => (
                         <label key={x.id} data-pref={x.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 2px", cursor: "pointer", borderBottom: "1px solid color-mix(in srgb, currentColor 10%, transparent)" }}>
                             <span style={{ fontWeight: 600, fontSize: 14 }}>{x.label}</span>
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, opacity: .85 }}>
                                 {x.on ? "On" : "Off"}
-                                <input type="checkbox" role="switch" aria-label={x.label} checked={x.on} disabled={savingCat === x.id}
+                                <input type="checkbox" role="switch" aria-label={x.label} checked={x.on} disabled={!!savingCat}
                                     onChange={() => toggle(x.id)} style={{ width: 18, height: 18, accentColor: "#22B3B9", cursor: "pointer" }} />
                             </span>
                         </label>
@@ -93,7 +101,7 @@ export default function NotificationSettings({ classes = {}, cases = [] }) {
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)", gap: 10, marginTop: 14 }}>
                     <label style={field}>Title<input className={c.input} data-rem-title maxLength={120} value={form.title} placeholder="e.g. Call my lawyer about the notice" onChange={e => setForm({ ...form, title: e.target.value })} /></label>
-                    <label style={field}>Date<input className={c.input} data-rem-date type="date" min={pktToday()} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
+                    <label style={field}>Date<input className={c.input} data-rem-date type="date" min={pktToday()} max={pktMaxDate(REMINDER_HORIZON_DAYS)} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
                     <label style={field}>Time<input className={c.input} data-rem-time type="time" value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} /></label>
                     <label style={{ ...field, gridColumn: cases.length ? "span 2" : "span 3" }}>Note (optional)<input className={c.input} data-rem-note maxLength={500} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
                     {cases.length > 0 && (

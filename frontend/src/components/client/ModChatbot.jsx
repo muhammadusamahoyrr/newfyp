@@ -36,12 +36,9 @@ import {
     citationSummary, copyText, auditNotice,
 } from "@/lib/trust.js";
 
-/* Calibrated-confidence bands come from the server (ai/answer_confidence.py).
-   The client shows the BAND only — the raw calibrated figure runs far lower than
-   the model's old self-report, and a bare "24%" reads as broken to a non-lawyer
-   when it is in fact a normal, honest score. The lawyer surface shows both. */
-const CONF_LABEL = { high: "High", moderate: "Moderate", low: "Low" };
-const CONF_COLOR = { high: "#22c55e", moderate: "#f59e0b", low: "#ef4444" };
+/* No confidence band under answers (2026-12-07): "Moderate confidence" read
+   as a verdict on the advice and worried clients more than it told them. The
+   band is still stored with each message. */
 
 /* Per-statement support verdicts from the grounding judge (answer_citations.py).
    Worded for a non-lawyer, and worded carefully: `unassessed` must read as "we
@@ -503,7 +500,7 @@ const ModChatbot = () => {
             } else if (msg.type === "final") {
                 // The daily limit refused this question: the box gives way to the
                 // limit card at once; any other answer re-reads what is left.
-                if (msg.arbitration_source === "limits:daily") setUsage(u => ({ ...(u || {}), limit: (u && u.limit) || 1, remaining: 0 }));
+                if (msg.arbitration_source === "limits:daily") setUsage(u => ({ ...(u || {}), limit: (u && u.limit) || null, remaining: 0 }));   // unknown, not "1" (2026-12-09)
                 else loadUsage();
                 clearTimeout(deadlineRef.current);
                 clearTimeout(resumePollRef.current);
@@ -1745,13 +1742,6 @@ const ModChatbot = () => {
                                         />
                                         <div style={{ fontSize: 10, color: t.textFaint, marginTop: 5, textAlign: m.role === "user" ? "right" : "left" }}>
                                             {m.time}
-                                            {/* A confidence band only when there is one; no
-                                                "not calibrated" jargon for clients (2026-10-19). */}
-                                            {m.role === "ai" && !m.isError && !m.isClarification && m.text && m.confidenceBand && (
-                                                <span style={{ marginLeft: 8, color: CONF_COLOR[m.confidenceBand] || t.textMuted }}>
-                                                    ⬤ {CONF_LABEL[m.confidenceBand]} confidence
-                                                </span>
-                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -1832,7 +1822,7 @@ export function ChatLimitCard({ usage, t }) {
             background: "color-mix(in srgb, #F2C35E 10%, transparent)" }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: t.text }}>You've reached today's free limit</div>
             <div style={{ fontSize: 13.5, color: t.textMuted, marginTop: 4, lineHeight: 1.5 }}>
-                You have asked {usage?.limit} AI question{usage?.limit === 1 ? "" : "s"} today. You can ask again after {resetText} (Pakistan time).
+                {usage?.limit ? <>You have asked {usage.limit} AI question{usage.limit === 1 ? "" : "s"} today. </> : <>You have used today's AI questions. </>}You can ask again after {resetText} (Pakistan time).
                 Meanwhile you can talk to a lawyer or keep working on your cases.</div>
             <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
                 <a href="/lawyers" data-limit-find style={{ display: "inline-flex", alignItems: "center", height: 38, padding: "0 16px", borderRadius: 999,

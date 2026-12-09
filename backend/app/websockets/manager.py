@@ -71,8 +71,13 @@ class ConnectionManager:
         if client is None:
             return False
         try:
-            await client.publish(_WS_CHANNEL, json.dumps(envelope))
-            return True
+            receivers = await client.publish(_WS_CHANNEL, json.dumps(envelope))
+            # Nobody subscribed (the subscriber is reconnecting, or never came
+            # up): deliver here rather than lose it (2026-12-09).
+            try:
+                return int(receivers) > 0
+            except (TypeError, ValueError):
+                return True
         except Exception:
             logger.exception("Redis publish failed — delivering locally")
             return False
@@ -127,7 +132,9 @@ class ConnectionManager:
 
     async def _deliver_local(self, user_id: str, message: dict) -> None:
         dead: list[WebSocket] = []
-        for ws in self._connections.get(user_id, []):
+        # A copy: another tab's disconnect during a send changed the list
+        # under the loop and skipped the next tab (2026-12-09).
+        for ws in list(self._connections.get(user_id, [])):
             try:
                 await ws.send_json(message)
             except Exception:
@@ -138,7 +145,7 @@ class ConnectionManager:
     async def _broadcast_local(self, message: dict) -> None:
         dead_pairs: list[tuple[str, WebSocket]] = []
         for user_id, conns in list(self._connections.items()):
-            for ws in conns:
+            for ws in list(conns):
                 try:
                     await ws.send_json(message)
                 except Exception:

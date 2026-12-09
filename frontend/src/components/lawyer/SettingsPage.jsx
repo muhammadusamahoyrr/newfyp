@@ -262,6 +262,15 @@ function SettingsPage() {
     const [sub, setSub] = useState(null);
     const [plans, setPlans] = useState([]);
     const [subBusy, setSubBusy] = useState(false);
+    // A checkout opened for a plan (2026-12-09): the plan switches only when it
+    // is paid, so the page says that, keeps the link, and re-reads on return.
+    const [subCheckout, setSubCheckout] = useState(null);   // { url, blocked }
+    useEffect(() => {
+        if (!subCheckout) return undefined;
+        const back = () => { mySubscription().then(({ data }) => { if (data) setSub(data); }); };
+        window.addEventListener("focus", back);
+        return () => window.removeEventListener("focus", back);
+    }, [subCheckout]);
     const [annual, setAnnual] = useState(false);
     const [kyc, setKyc] = useState({ status: "none", reason: null, docs: {}, busy: null, issues: {}, resubmitting: false, over: null });
     const fileRefs = useRef({});
@@ -335,13 +344,27 @@ function SettingsPage() {
         const { data, error } = await subscribePlan(tier, annual ? "annual" : "monthly");
         if (error) { setSubBusy(false); toast.show("❌ " + (error.message || "Subscription failed"), "error", 3000); return; }
         if (data?.dry_run) {
-            await mockPay(data.payment_id);       // dev/test: settle immediately
-        } else if (data?.checkout_url) {
-            window.open(data.checkout_url, "_blank", "noopener");
+            // dev/test: settle immediately -- and say so only if it did (2026-12-09).
+            const res = await mockPay(data.payment_id);
+            await refreshSub();
+            setSubBusy(false);
+            if (res?.error) toast.show("❌ " + (res.error.message || "The payment did not go through"), "error", 3500);
+            else toast.show("✅ Plan activated", "success", 2500);
+            return;
         }
-        await refreshSub();
+        if (data?.checkout_url) {
+            // Live: nothing is active until the payment is confirmed (2026-12-09).
+            // "Plan activated" used to show the moment the tab opened.
+            const w = window.open(data.checkout_url, "_blank");
+            if (w) { try { w.opener = null; } catch { /* cross-origin already */ } }
+            setSubCheckout({ url: data.checkout_url, blocked: !w });
+            setSubBusy(false);
+            toast.show(w ? "Finish the payment in the new tab — your plan switches once it is paid."
+                         : "Your browser blocked the payment tab — use the link under the plans.", w ? "info" : "error", 5000);
+            return;
+        }
         setSubBusy(false);
-        toast.show("✅ Plan activated", "success", 2500);
+        toast.show("❌ The payment page could not be opened. Try again.", "error", 3500);
     };
 
     const doCancel = async () => {
@@ -569,7 +592,7 @@ function SettingsPage() {
                     <div className="st-frow">
                         <span><b>Review fee (Rs)</b><small>Shown to the client before they ask. No payment is taken in the app.</small></span>
                         <input className="st-in" data-offer-fee inputMode="numeric" placeholder="e.g. 3000" value={offer.fee}
-                            onChange={e => setOffer(o => ({ ...o, fee: e.target.value.replace(/[^\d]/g, "").slice(0, 7) }))} />
+                            onChange={e => setOffer(o => ({ ...o, fee: String(Math.min(Number(e.target.value.replace(/[^\d]/g, "").slice(0, 7)) || 0, 1000000) || "") }))} />
                     </div>
                     <div className="st-frow">
                         <span><b>Return within</b><small>Counted from when you accept a request.</small></span>
@@ -592,6 +615,9 @@ function SettingsPage() {
             {head("Password", "Keep your account and your clients' files safe.")}
             <div className="st-card">
                 <div className="st-card-h"><div><h3>Change password</h3><p>You'll be signed out on every device after changing it, and sign in again with the new one.</p></div></div>
+                {/* For password managers: the account this password belongs to. Without it
+                    Chrome put the email into the settings search (2026-12-09). */}
+                <input type="text" name="username" autoComplete="username" value={me?.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                 <div className="st-frow" style={{ borderTop: 0 }}>
                     <span><b>Current password</b></span>
                     <PasswordInput id="st-cur" placeholder="Enter current password" autoComplete="current-password"
@@ -690,12 +716,22 @@ function SettingsPage() {
                             {p.features?.length > 0 && <ul>{p.features.map(f => <li key={f}><Svg d={P.check} size={15} />{f}</li>)}</ul>}
                             {current
                                 ? <button type="button" className="st-btn ghost" disabled>Current plan</button>
-                                : p.tier !== "free" && <button type="button" className="st-btn" onClick={() => doSubscribe(p.tier)} disabled={subBusy}>{subBusy ? "…" : `Choose ${p.name}`}</button>}
+                                : p.tier !== "free" && <button type="button" className="st-btn" onClick={() => doSubscribe(p.tier)}
+                                    // Not while a plan payment is waiting (2026-12-09): each click opened another
+                                    // checkout, and both could be paid.
+                                    disabled={subBusy || Boolean(subCheckout)} title={subCheckout ? "Finish the open payment first" : undefined}>{subBusy ? "…" : `Choose ${p.name}`}</button>}
                         </div>
                     );
                 })}
             </div>
             {plans.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)" }}>Plans could not be loaded right now.</div>}
+            {subCheckout && (
+                <div data-sub-checkout style={{ fontSize: 13, color: "var(--muted)", marginTop: 10 }}>
+                    {subCheckout.blocked ? "The payment tab was blocked. " : "Waiting for your payment. "}
+                    <a href={subCheckout.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--brand-text)", fontWeight: 700 }}>Open the payment page</a>
+                    {" "}· your plan switches once it is paid.
+                </div>
+            )}
         </section>
     );
 
@@ -717,6 +753,7 @@ function SettingsPage() {
                         <div style={{ fontSize: 13, color: "var(--muted)", lineHeight: 1.55 }}>
                             Your personal details are erased and you are signed out everywhere. Case, payment and audit records are kept where the law or a client's rights require it. Enter your password to confirm.
                         </div>
+                        <input type="text" name="username" autoComplete="username" value={me?.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                         <input className="st-in" type="password" placeholder="Current password" autoComplete="current-password"
                             value={closing.password} onChange={e => setClosing(c => ({ ...c, password: e.target.value }))} />
                         {closing.issue && <div role="alert" className="st-issue" style={{ margin: 0 }}>{closing.issue}</div>}
@@ -771,6 +808,8 @@ function SettingsPage() {
                         <label className="st-find">
                             <Svg d={P.search} size={16} />
                             <input ref={findRef} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search settings" aria-label="Search settings"
+                                type="search" name="settings-search" autoComplete="off" spellCheck={false} data-settings-search
+                                data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                                 onKeyDown={e => { if (e.key === "Enter" && navItems.find(n => n.id)) { go(navItems.find(n => n.id).id); setQuery(""); } if (e.key === "Escape") setQuery(""); }} />
                             <kbd>/</kbd>
                         </label>

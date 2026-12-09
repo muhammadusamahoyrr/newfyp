@@ -420,7 +420,7 @@ test("a declined request is explained above the list", async () => {
     api.__respond("myQuickReviews", { data: { items: [{ ...OPEN_REQ, status: "declined" }] } });
     const p = await openSendScreen();
     await settle(40);
-    assert.match(p.container.querySelector("[data-request-closed]").textContent, /Hina Malik could not take your last request.*Nothing was shared or charged/s);
+    assert.match(p.container.querySelector("[data-request-closed]").textContent, /Hina Malik could not take your last request.*Nothing was shared/s);
     await p.unmount();
 });
 

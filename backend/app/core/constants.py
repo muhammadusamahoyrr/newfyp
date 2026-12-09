@@ -264,6 +264,10 @@ class NotificationType(str, Enum):
     HEARING_SCHEDULED = "hearing_scheduled"
     # The day before a hearing (services/hearing_reminders.py).
     HEARING_REMINDER = "hearing_reminder"
+    # A hearing moved or cancelled (2026-12-09). They went out as CASE_UPDATE,
+    # so muting "Cases" silenced them while muting "Hearings" did not.
+    HEARING_RESCHEDULED = "hearing_rescheduled"
+    HEARING_CANCELLED = "hearing_cancelled"
     DOCUMENT_READY = "document_ready"
     DOCUMENT_SUBMITTED = "document_submitted"
     DOCUMENT_APPROVED = "document_approved"
@@ -286,6 +290,9 @@ class NotificationType(str, Enum):
     AGREEMENT_SIGNED = "agreement_signed"
     AGREEMENT_EXECUTED = "agreement_executed"
     AGREEMENT_DECLINED = "agreement_declined"
+    # 2026-12-08: a party asked to change an EXECUTED agreement. Nothing about
+    # the agreement moves; the author is asked to prepare an amendment.
+    AGREEMENT_AMENDMENT_REQUESTED = "agreement_amendment_requested"
     # To every admin: a lawyer finished onboarding and waits for approval
     # (services/kyc_announce.py, 2026-12-07).
     KYC_SUBMITTED = "kyc_submitted"
@@ -336,6 +343,9 @@ class NotificationType(str, Enum):
     PAYMENT_REQUESTED = "payment_requested"
     PAYMENT_RECEIVED = "payment_received"
     PAYMENT_FAILED = "payment_failed"
+    PAYMENT_CANCELLED = "payment_cancelled"        # the lawyer withdrew an unpaid fee (2026-12-09)
+    PAYMENT_REFUNDED = "payment_refunded"          # support recorded a refund (2026-12-09)
+    PAYMENT_NEEDS_REVIEW = "payment_needs_review"  # to admins: a payment needs a person's eye
     SUBSCRIPTION_ACTIVATED = "subscription_activated"
     SUBSCRIPTION_CANCELLED = "subscription_cancelled"
     POA_EXPIRING = "poa_expiring"

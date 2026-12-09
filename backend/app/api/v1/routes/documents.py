@@ -119,7 +119,8 @@ async def quick_notice(
     allowed = {"legal_notice", "fir_application", "complaint_154_3", "petition_22a", "fia_cybercrime"}
     if body.template_type not in allowed:
         raise AppValidationError(f"template_type must be one of {sorted(allowed)}")
-    from app.services.template_access import assert_usable
+    from app.services.template_access import assert_usable, assert_visible
+    await assert_visible(current_user, body.template_type)     # "Shown to" (2026-12-09)
     await assert_usable(current_user, body.template_type)
 
     from app.services import document_writer
@@ -169,7 +170,8 @@ async def generate_document(
     Step 2 — generate PDF from (user-reviewed) fields.
     Pass fields={} to auto-extract from case description.
     """
-    from app.services.template_access import assert_usable
+    from app.services.template_access import assert_usable, assert_visible
+    await assert_visible(current_user, body.template_type.value)   # "Shown to" (2026-12-09)
     await assert_usable(current_user, body.template_type.value)
     return await document_service.generate_document(
         case_id=body.case_id,
@@ -232,6 +234,9 @@ class TemplateSpec(BaseModel):
     # "ai" has a case extractor, "manual" uses the declared scalar fields, and
     # "dedicated" requires a calculator/form that can safely build nested data.
     drafting_mode: Literal["ai", "manual", "dedicated"]
+    # An admin-uploaded template (2026-12-08): drafted through
+    # POST /documents/v2/uploaded-templates/{id}/draft, not createDocumentV2.
+    uploaded: bool = False
 
 
 @router.get("/templates", response_model=list[TemplateSpec])
@@ -261,8 +266,57 @@ async def list_templates(
             item["drafting_mode"] = "ai"
         else:
             item["drafting_mode"] = "manual"
-    from app.services.template_access import annotate
-    return await annotate(items, current_user)
+    from app.services.template_access import _RANK, PLAN_NAMES, annotate, builtin_visible, user_plan
+    # A built-in the admin hid from clients is not listed (2026-12-08).
+    items = [i for i in items if await builtin_visible(current_user, i["template_type"])]
+    out = await annotate(items, current_user)
+    # The admin's uploaded templates this user's role is shown.
+    from app.services import uploaded_templates
+    ups = await uploaded_templates.visible_for(current_user)
+    mine = await user_plan(current_user) if ups else "free"
+    lawyer = current_user.get("role") == "lawyer"
+    for u in ups:
+        need = u["plan"] if lawyer else "free"     # a plan gates lawyers only
+        out.append({
+            "template_type": u["template_type"], "label": u["label"], "category": u["category"],
+            "description": ("From the lawyers' templates. Have a lawyer check it before you sign or file it."
+                            if u.get("source") == "library" else
+                            "Uploaded by the admin. Have a lawyer check it before you sign or file it."),
+            "fields": [f["key"] for f in u["fields"]], "structured_fields": [],
+            "system_issued": False, "lawyer_authored": False, "drafting_mode": "manual",
+            "uploaded": True, "plan": need, "plan_name": PLAN_NAMES[need], "paid": need != "free",
+            "locked": need != "free" and _RANK[mine] < _RANK[need],
+        })
+    return out
+
+
+@router.get("/lawyer-templates")
+async def list_lawyer_templates(current_user: dict = Depends(require_lawyer)):
+    """The lawyers' template library as the admin left it (2026-12-09):
+    hidden templates are not listed; one on a plan above this lawyer's is
+    listed locked, without its text. The drafting page falls back to its own
+    copy of the library only when this cannot be reached."""
+    from app.services import lawyer_library
+    return {"items": await lawyer_library.for_lawyer(current_user)}
+
+
+@router.get("/uploaded-templates")
+async def list_uploaded_templates(current_user: dict = Depends(get_current_user)):
+    """The admin's uploaded templates this user's role is shown, with their
+    text (`[Field]` placeholders) -- the lawyers' Legal Drafting lists these
+    beside its own library (2026-12-08)."""
+    from app.services import uploaded_templates
+    from app.services.template_access import _RANK, user_plan
+    ups = await uploaded_templates.visible_for(current_user)
+    mine = await user_plan(current_user) if ups else "free"
+    def locked(u):    # the same rule as uploaded_templates.assert_plan: lawyers only
+        return u["plan"] != "free" and current_user.get("role") == "lawyer" and _RANK[mine] < _RANK[u["plan"]]
+    return {"items": [{
+        "id": u["template_type"], "label": u["label"], "category": u["category"],
+        "plan": u["plan"], "locked": locked(u), "fields": u["fields"], "source": u.get("source", "uploaded"),
+        # Body only when it can be used: a locked template shows its name.
+        "body_html": None if locked(u) else u["body_html"],
+    } for u in ups]}
 
 
 @router.get("/requirements/{template_type}")
@@ -305,10 +359,24 @@ async def template_text(
     computed table, the Urdu pleading): the PDF is the only faithful view.
     """
     import asyncio
+    if template_type.startswith(("up_", "lib_", "reg_")):
+        # An uploaded template, or one switched over from the other side
+        # (2026-12-09): its text with each [Field] as [[FIELD]].
+        from app.services import uploaded_templates as up
+        doc = await up.get_visible(current_user, template_type[:40])
+        # Its text IS the template: a plan that locks it locks the text too.
+        await up.assert_plan(current_user, doc)
+        return {"template_type": doc["_id"],
+                "text_html": up.token_html(doc.get("body_html") or "", doc.get("fields") or [])}
     if (not template_registry.known(template_type)
             or template_type in template_registry.SYSTEM_ISSUED
             or template_type in template_registry.FREEFORM):
         raise NotFoundError("Template")
+    from app.services.template_access import assert_usable, builtin_visible
+    if not await builtin_visible(current_user, template_type):
+        raise NotFoundError("Template")
+    # Its text IS the template: a plan that locks it locks the text (2026-12-09).
+    await assert_usable(current_user, template_type)
     html = None
     if template_registry.text_editable(template_type):
         html = await asyncio.to_thread(_template_text, template_type)

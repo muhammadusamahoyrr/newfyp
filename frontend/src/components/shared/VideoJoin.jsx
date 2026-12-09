@@ -61,7 +61,7 @@ function askAttendance(apptId, retry = true) {
 
 export default function VideoJoin({ apptId, status, mode, accent = "#13806b", muted = "#6b7280", danger = "#b42318", dark = true,
                                     big = false, onBeforeJoin = null, otherName = "your client", onOpenChat = null,
-                                    onPreJoin = null }) {
+                                    onPreJoin = null, scheduledAt = null }) {
     const eligible = status === "confirmed" && mode === "video" && Boolean(apptId);
     const [info, setInfo] = useState(null);
     const [now, setNow] = useState(() => Date.now());
@@ -74,7 +74,8 @@ export default function VideoJoin({ apptId, status, mode, accent = "#13806b", mu
         let alive = true;
         getVideoStatus(apptId).then(({ data }) => { if (alive) setInfo(data || null); });
         return () => { alive = false; };
-    }, [apptId, eligible]);
+        // scheduledAt: a moved meeting opens and closes at its NEW time (2026-12-09).
+    }, [apptId, eligible, scheduledAt]);
     useEffect(() => {
         if (!info?.configured) return undefined;
         const id = setInterval(() => setNow(Date.now()), 30000);
@@ -119,7 +120,7 @@ export default function VideoJoin({ apptId, status, mode, accent = "#13806b", mu
                         {busy ? "Opening…" : "Join in-app video"}
                     </button>
                     <span style={{ fontSize: 12.5, color: muted, textAlign: "center" }}>
-                        {open ? `Private room · not recorded · only you and ${otherName}` : `Opens ${new Date(opens).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} — a day before the start`}
+                        {open ? `Private room · not recorded · only you and ${otherName}` : `Opens ${new Date(opens).toLocaleString("en-GB", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" })} — a day before the start`}
                     </span>
                 </>
             ) : (
@@ -134,7 +135,7 @@ export default function VideoJoin({ apptId, status, mode, accent = "#13806b", mu
                     {busy ? "Opening…" : "Join in-app video"}
                 </button>
                 <span style={{ fontSize: 12.5, color: muted }}>
-                    {open ? "Private room · not recorded" : `Opens ${new Date(opens).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} — a day before the start`}
+                    {open ? "Private room · not recorded" : `Opens ${new Date(opens).toLocaleString("en-GB", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" })} — a day before the start`}
                 </span>
             </div>
             )}

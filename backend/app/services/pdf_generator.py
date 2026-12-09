@@ -2280,6 +2280,14 @@ def general_document(doc_id: str, f: dict) -> Path:
     return edited_document(doc_id, {"body_html": f.get("body_html"), "title": f.get("title")})
 
 
+def uploaded_document(doc_id: str, f: dict) -> Path:
+    """A document drafted from an admin-uploaded template (2026-12-08):
+    rendered exactly as an edited document. `source_template` names the
+    uploaded template; it is a record, not printed."""
+    return edited_document(doc_id, {"body_html": f.get("body_html"), "title": f.get("title"),
+                                    "source_template": f.get("source_template")})
+
+
 _GENERATORS = {
     "payment_receipt":    payment_receipt,
     "urdu_pleading":      urdu_pleading,
@@ -2305,6 +2313,7 @@ _GENERATORS = {
     "lawyer_draft":           lawyer_draft,
     "edited_document":        edited_document,
     "general_document":       general_document,
+    "uploaded_document":      uploaded_document,
 }
 
 

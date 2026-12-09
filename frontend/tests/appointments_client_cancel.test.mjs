@@ -1557,7 +1557,8 @@ test("a lawyer with no hours, while hours are not enforced, can be ASKED for a n
     await ui.click("Change time");
     await ui.settle(30);
     const opts = optionValues(ui.container.querySelector("select"));
-    assert.ok(opts.includes("09:00") && opts.includes("20:30"), `offered: ${opts}`);
+    // Last start 20:00: a 60-minute request must end by 21:00 (2026-12-08).
+    assert.ok(opts.includes("09:00") && opts.includes("20:00") && !opts.includes("20:30"), `offered: ${opts}`);
     assert.match(ui.text(), /pick a time that suits you and they will confirm or decline/);
     assert.doesNotMatch(ui.text(), /contact them/);
     await ui.unmount();

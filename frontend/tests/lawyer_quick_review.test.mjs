@@ -106,8 +106,12 @@ test("declining answers the request and removes it", async () => {
     const view = await mount(h(AuthProvider, null, h(DocWorkflowApp)));
     await settle(150);
     api.__respond("quickReviewInbox", { data: { items: [] }, error: null });
+    // 2026-12-09: declining asks first.
+    const realConfirm = globalThis.window.confirm;
+    globalThis.window.confirm = () => true;
     await click(view.container.querySelector('[data-quick-request="q1"] [data-quick-decline]'));
     await settle(80);
+    globalThis.window.confirm = realConfirm;
     assert.equal(api.__calls("declineQuickReview")[0].args[0], "q1");
     assert.equal(view.container.querySelector('[data-quick-request="q1"]'), null);
     await view.unmount();

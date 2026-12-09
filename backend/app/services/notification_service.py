@@ -27,6 +27,7 @@ async def create_notification(
     body: str,
     payload: dict | None = None,
     logical_event_id: str | None = None,
+    always: bool = False,
 ) -> dict:
     """Create a notification, optionally idempotent on `logical_event_id`.
 
@@ -37,11 +38,14 @@ async def create_notification(
     the existing row is returned WITHOUT a second WS push. Legacy callers pass
     nothing and behave exactly as before.
     """
-    # A category the user turned off is neither stored nor pushed (Module 7).
-    # Account and safety notices cannot be muted; a failed read delivers.
-    from app.services.notification_prefs import is_muted
-    if await is_muted(user_id, type.value):
-        return {"user_id": user_id, "type": type.value, "title": title, "muted": True}
+    # A category the user turned off is STORED HIDDEN, never pushed
+    # (2026-12-09). It used to be dropped, so nothing could later say it had
+    # been sent: reminder sweeps re-picked it every run, and a notice that
+    # mattered was gone for good. Hidden rows are read, never listed, and
+    # expire like any read row. `always` is for notices that must reach them.
+    from app.services.notification_prefs import delivery_state
+    muted, active = await delivery_state(user_id, type.value)
+    muted = muted and not always
 
     doc = {
         "_id": secrets.token_urlsafe(16),
@@ -50,10 +54,12 @@ async def create_notification(
         "title": title,
         "body": body,
         "payload": payload or {},
-        "read": False,
-        "read_at": None,
+        "read": muted,
+        "read_at": datetime.now(timezone.utc) if muted else None,
         "created_at": datetime.now(timezone.utc),
     }
+    if muted:
+        doc["muted"] = True
     if logical_event_id is not None:
         doc["logical_event_id"] = logical_event_id
         try:
@@ -66,6 +72,12 @@ async def create_notification(
             return existing or doc
     else:
         await notification_repo.insert(doc)
+
+    # Nothing to push: hidden, or the account is no longer active (a
+    # deactivated user's open tab kept receiving pushes until its next
+    # session check).
+    if muted or not active:
+        return doc
 
     # Push to WebSocket if user is connected. The row above IS the
     # notification; the push is a courtesy. A socket or Redis failure must not
@@ -98,7 +110,7 @@ RECENT_LISTED = 30
 async def get_notifications(user_id: str) -> list[dict]:
     recent = await notification_repo.find_all_for_user(user_id, limit=RECENT_LISTED)
     unread = await notification_repo.find_many(
-        {"user_id": user_id, "read": False},
+        {"user_id": user_id, "read": False, "muted": {"$ne": True}},
         sort=[("created_at", -1)], limit=MAX_UNREAD_LISTED)
     merged = {n["_id"]: n for n in recent}
     for n in unread:
@@ -110,9 +122,27 @@ async def get_notifications(user_id: str) -> list[dict]:
                   reverse=True)
 
 
+async def _say_read(user_id: str, message: dict) -> None:
+    """Tell the user's other tabs and devices (2026-12-09): reading in one
+    left every other bell counting until a reload."""
+    if not _ws_manager:
+        return
+    try:
+        await _ws_manager.send_to_user(user_id, {"type": "notifications_read", **message})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("read state push failed (%s)", exc.__class__.__name__)
+
+
 async def mark_read(notification_id: str, user_id: str) -> bool:
-    return await notification_repo.mark_read(notification_id, user_id)
+    done = await notification_repo.mark_read(notification_id, user_id)
+    await _say_read(user_id, {"ids": [notification_id]})
+    return done
 
 
-async def mark_all_read(user_id: str) -> None:
-    await notification_repo.mark_all_read(user_id)
+async def mark_all_read(user_id: str, before: datetime | None = None) -> None:
+    """Everything up to `before` -- the newest notice the reader had in front
+    of them (2026-12-09). Without it, one that arrived while they looked was
+    marked read unseen."""
+    await notification_repo.mark_all_read(user_id, before=before)
+    await _say_read(user_id, {"all": True,
+                              "before": before.isoformat() if before else None})

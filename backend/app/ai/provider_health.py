@@ -70,6 +70,13 @@ MAX_COOLDOWN_S = 900.0
 DEFAULT_RATE_LIMIT_COOLDOWN_S = 60.0
 PAYMENT_COOLDOWN_S = 900.0
 CONFIG_COOLDOWN_S = 900.0
+# A failure that first made the caller WAIT this long (2026-12-08: OpenRouter
+# answered "200 OK" and then stalled for 88 s before failing; with no cooldown
+# for an unclassified failure, every next request waited the same 90 s before
+# the fallback answered in 1 s). A slow failure says nothing about the account,
+# so it parks only this model, briefly.
+SLOW_FAILURE_MS = 20_000.0
+SLOW_FAILURE_COOLDOWN_S = 300.0
 
 KIND_RATE_LIMIT = "rate_limit"
 KIND_PAYMENT = "payment_required"
@@ -465,6 +472,9 @@ def record_failure(provider: str, model: str, tier: str, exc: BaseException,
         cooldown = (_retry_after_from(exc) or DEFAULT_RATE_LIMIT_COOLDOWN_S) \
             if fixed is None else fixed
         cooldown = max(0.0, min(cooldown, MAX_COOLDOWN_S))
+    elif kind in (KIND_OTHER, KIND_TRANSIENT) and latency_ms >= SLOW_FAILURE_MS:
+        scope = SCOPE_MODEL
+        cooldown = SLOW_FAILURE_COOLDOWN_S
 
     # A fixed vocabulary, never str(exc): Groq's 429 body carries an
     # organization id and OpenRouter's 402 carries a user id.

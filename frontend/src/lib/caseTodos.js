@@ -26,7 +26,8 @@ export function appointmentTodos({ appointments = [], caseId = null, lawyerName 
         .forEach(a => {
             const who = a.lawyer_name || lawyerName;
             const suggestion = a.status === "pending" && Array.isArray(a.time_suggestion?.options)
-                && a.time_suggestion.options.length ? a.time_suggestion : null;
+                // Only while one of them can still be taken (2026-12-09).
+                && a.time_suggestion.options.some(o => new Date(o).getTime() > now) ? a.time_suggestion : null;
             if (suggestion) {
                 out.push({ key: `appt-suggestion-${a.id}`, warn: true, chip: "Waiting on you",
                     title: "Choose a consultation time",
@@ -75,7 +76,7 @@ export function caseTodos({ caseId, engagement = null, feeText = "", payments = 
     // An agreement on this case waiting for THIS client's signature (2026-11-23).
     // Only a pending agreement, and only when the unsigned party is the client.
     (Array.isArray(agreements) ? agreements : [])
-        .filter(a => a && same(a.case_id, caseId) && a.status === "pending" && userId
+        .filter(a => a && same(a.case_id, caseId) && a.status === "pending" && !a.expired && userId
             && (a.parties || []).some(p => p && same(p.user_id, userId) && !p.signed))
         .forEach(a => out.push({ key: `agr-${a.id || a._id}`, warn: true, chip: "Waiting on you",
             title: `Sign \u201c${a.title || "the agreement"}\u201d`,

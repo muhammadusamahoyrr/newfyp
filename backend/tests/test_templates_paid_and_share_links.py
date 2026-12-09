@@ -34,7 +34,9 @@ def lawyer_plan(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_template_opens_for_a_lawyer_on_that_plan_or_higher(paid, lawyer_plan):
     assert await ta.can_use(CLIENT, "legal_notice") is True                 # Free for everyone
-    assert await ta.can_use(CLIENT, "bail_application") is False            # clients cannot buy a plan
+    # A plan gates lawyers only (2026-12-09): a client cannot buy one, so it
+    # used to lock the template for every client for good.
+    assert await ta.can_use(CLIENT, "bail_application") is True
     assert await ta.can_use(LAWYER, "bail_application") is False            # Free-plan lawyer
     lawyer_plan["tier"] = "professional"
     assert await ta.can_use(LAWYER, "bail_application") is True
@@ -42,14 +44,15 @@ async def test_a_template_opens_for_a_lawyer_on_that_plan_or_higher(paid, lawyer
     lawyer_plan["tier"] = "firm"
     assert await ta.can_use(LAWYER, "will_deed") is True
     assert await ta.can_use(LAWYER, "bail_application") is True            # higher covers lower
-    assert await ta.can_use(CLIENT, "bail_application") is False            # a client never is
+    assert await ta.can_use(CLIENT, "will_deed") is True                     # whatever the plan
     assert await ta.can_use(CLIENT, None) is True                           # no template named
 
 
 @pytest.mark.asyncio
 async def test_a_locked_template_is_refused_naming_its_plan(paid, lawyer_plan):
+    await ta.assert_usable(CLIENT, "will_deed")                             # clients: no plan applies
     with pytest.raises(HTTPException) as e:
-        await ta.assert_usable(CLIENT, "will_deed")
+        await ta.assert_usable(LAWYER, "will_deed")
     assert e.value.status_code == 403 and e.value.detail["code"] == "paid_template"
     assert e.value.detail["plan"] == "firm" and "Firm plan" in e.value.detail["message"]
     await ta.assert_usable(CLIENT, "legal_notice")
@@ -59,8 +62,8 @@ async def test_a_locked_template_is_refused_naming_its_plan(paid, lawyer_plan):
 async def test_the_catalogue_names_each_plan_and_locks_per_user(paid, lawyer_plan):
     items = lambda: [{"template_type": "bail_application"}, {"template_type": "legal_notice"}, {"template_type": "will_deed"}]
     c = {i["template_type"]: i for i in await ta.annotate(items(), CLIENT)}
-    assert c["bail_application"] == {"template_type": "bail_application", "plan": "professional",
-                                     "plan_name": "Professional", "paid": True, "locked": True}
+    assert c["bail_application"] == {"template_type": "bail_application", "plan": "free",
+                                     "plan_name": "Free", "paid": False, "locked": False}, "no plan applies to a client"
     assert c["legal_notice"]["plan_name"] == "Free" and c["legal_notice"]["locked"] is False
     lawyer_plan["tier"] = "professional"
     lw = {i["template_type"]: i for i in await ta.annotate(items(), LAWYER)}

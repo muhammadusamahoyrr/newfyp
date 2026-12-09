@@ -285,6 +285,7 @@ class AppointmentRepository(BaseRepository):
         end_at: datetime,
         occupied_slots: list[datetime],
         expires_at: datetime | None = None,
+        allow_started: bool = False,
     ) -> dict | None:
         """Move a PENDING appointment to a new time, atomically.
 
@@ -332,21 +333,27 @@ class AppointmentRepository(BaseRepository):
             "schedule_version": expected_version + 1,
             "updated_at": datetime.now(timezone.utc),
         }}
+        # Times the lawyer suggested answered the request AS IT WAS; once it
+        # moves they no longer apply, so they go in the same update (2026-12-09).
+        update["$unset"] = {"time_suggestion": ""}
         if expires_at is None:
-            update["$unset"] = {"expires_at": ""}
+            update["$unset"]["expires_at"] = ""
         else:
             update["$set"]["expires_at"] = expires_at
 
+        filt = {
+            "_id": appt_id,
+            "client_id": client_id,
+            "status": AppointmentStatus.PENDING.value,
+            **self.version_filter(expected_version),
+        }
+        # `allow_started`: only for taking a time the LAWYER offered for this
+        # request — they already said the asked-for time doesn't work, so its
+        # start passing is no reason to refuse their own alternative.
+        if not allow_started:
+            filt["$expr"] = {"$gt": ["$scheduled_at", "$$NOW"]}
         return await self.col.find_one_and_update(
-            {
-                "_id": appt_id,
-                "client_id": client_id,
-                "status": AppointmentStatus.PENDING.value,
-                **self.version_filter(expected_version),
-                "$expr": {"$gt": ["$scheduled_at", "$$NOW"]},
-            },
-            update,
-            return_document=ReturnDocument.AFTER,
+            filt, update, return_document=ReturnDocument.AFTER,
         )
 
     async def find_lapsed_pending(

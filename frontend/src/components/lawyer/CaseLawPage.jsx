@@ -168,7 +168,7 @@ function CaseLawPage() {
                         {emptyLibrary ? (<>
                             <b>No judgments in the library yet</b>
                             <span className="t">A search returns nothing until judgments are added. For a point of law now, ask the AI Assistant.</span>
-                            {setPage && <button type="button" className="lx-btn teal" style={{ marginTop: 6 }} onClick={() => setPage("ai-legal")}>Open AI Assistant</button>}
+                            {setPage && <button type="button" className="lx-btn teal" data-module-link="ai-legal" style={{ marginTop: 6 }} onClick={() => setPage("ai-legal")}>Open AI Assistant</button>}
                         </>) : (<>
                             <b>Search the judgments</b>
                             <span className="t">Describe the point of law, or switch to "Who cites this?" and enter a citation.</span>

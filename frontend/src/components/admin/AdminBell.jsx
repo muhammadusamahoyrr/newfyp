@@ -28,6 +28,8 @@ export function ago(iso, now = Date.now()) {
 /** Where a notification takes the admin: [page, args] or null. */
 export function adminNotificationTarget(n) {
   if (n?.type === 'kyc_submitted') return ['kyc', n.payload?.lawyer_id ? { lawyerId: n.payload.lawyer_id } : null];
+  // A payment that needs a person's eye (2026-12-09).
+  if (n?.type === 'payment_needs_review') return ['payments', { review: true }];
   return null;
 }
 
@@ -42,7 +44,12 @@ export function useAdminNotifications(onArrive) {
   const load = useCallback(() => getNotifications().then(({ data, error: e }) => {
     if (e || !Array.isArray(data)) { setError(e?.message || 'Could not load notifications.'); return; }
     setError(null);
-    setRows(data.map(n => toRow(n, !n.read)));
+    // A row pushed while this read was in flight is kept (2026-12-09).
+    const server = data.map(n => toRow(n, !n.read));
+    setRows(p => {
+      const ids = new Set(server.map(r => r.id));
+      return [...p.filter(r => !ids.has(r.id) && r.unread), ...server];
+    });
   }).catch(() => setError('Could not load notifications.')), []);
 
   useEffect(() => {
@@ -52,6 +59,14 @@ export function useAdminNotifications(onArrive) {
     function connect() {
       if (cancelled) return;
       openNotificationSocket(msg => {
+        // Read in another tab or device (2026-12-09).
+        if (msg?.type === 'notifications_read') {
+          const ids = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+          const before = msg.before ? Date.parse(msg.before) : null;
+          setRows(p => p.map(r => (ids.has(r.id) || (msg.all && (before === null || (r.at && Date.parse(r.at) <= before))))
+            ? { ...r, unread: false } : r));
+          return;
+        }
         if (msg?.type !== 'notification' || !msg.notification) return;
         const row = toRow(msg.notification, true);
         setRows(p => [row, ...p.filter(x => x.id !== row.id)]);
@@ -60,7 +75,8 @@ export function useAdminNotifications(onArrive) {
         if (cancelled) { try { sock?.close(); } catch { /* closed */ } return; }
         if (!sock) { retry(); return; }
         ws = sock;
-        sock.addEventListener?.('open', () => { if (attempt > 0) load(); attempt = 0; });
+        // Catch up on every open, the first too (2026-12-09).
+        sock.addEventListener?.('open', () => { load(); attempt = 0; });
         sock.addEventListener?.('close', () => { if (ws === sock) { ws = null; retry(); } });
       }).catch(retry);
     }
@@ -68,13 +84,28 @@ export function useAdminNotifications(onArrive) {
     return () => { cancelled = true; clearTimeout(timer); try { ws?.close(); } catch { /* closed */ } };
   }, [load]);
 
-  const markRead = useCallback(id => {
+  // A failed write puts the row back and says so (2026-12-09): apiFetch
+  // returns {error} rather than throwing, so the old .catch never ran.
+  const markRead = useCallback(async id => {
     setRows(p => p.map(r => r.id === id ? { ...r, unread: false } : r));
-    markNotificationRead(id).catch(() => {});
+    const res = await markNotificationRead(id);
+    if (res?.error) {
+      setRows(p => p.map(r => r.id === id ? { ...r, unread: true } : r));
+      setError('That notification could not be marked as read. Try again.');
+    }
   }, []);
-  const markAll = useCallback(() => {
-    setRows(p => p.map(r => ({ ...r, unread: false })));
-    markAllNotificationsRead().catch(() => {});
+  const markAll = useCallback(async () => {
+    let flipped = new Set(), newest = null;
+    setRows(p => {
+      flipped = new Set(p.filter(r => r.unread).map(r => r.id));
+      newest = p.map(r => r.at).filter(Boolean).sort().pop() || null;
+      return p.map(r => ({ ...r, unread: false }));
+    });
+    const res = await markAllNotificationsRead(newest);
+    if (res?.error) {
+      setRows(p => p.map(r => flipped.has(r.id) ? { ...r, unread: true } : r));
+      setError('Your notifications could not be marked as read. Try again.');
+    }
   }, []);
   return { rows, error, load, markRead, markAll, unread: rows.filter(r => r.unread).length };
 }
@@ -96,7 +127,8 @@ export const BELL_CSS = `
   .admin-bell-empty{padding:22px 14px;text-align:center;color:var(--ak-muted);font-size:13px}
 `;
 
-/** The panel, opened from the sidebar's Notifications row. */
+/** The panel, opened from the bell beside the profile at the sidebar's foot
+ * (2026-12-09), so it rises from the bottom. */
 export function AdminBellPanel({ bell, left, onClose, onOpen }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -106,7 +138,7 @@ export function AdminBellPanel({ bell, left, onClose, onOpen }) {
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
   }, [onClose]);
   return (
-    <div ref={ref} className="admin-bell-pop" role="dialog" aria-label="Notifications" data-admin-bell-panel style={{ left, top: 70 }}>
+    <div ref={ref} className="admin-bell-pop" role="dialog" aria-label="Notifications" data-admin-bell-panel style={{ left, bottom: 16 }}>
       <div className="admin-bell-head">
         <b>Notifications</b>
         {bell.unread > 0 && <button type="button" onClick={bell.markAll} data-bell-read-all>Mark all read</button>}

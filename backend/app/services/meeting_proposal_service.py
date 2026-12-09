@@ -223,25 +223,13 @@ async def _diary_clash(lawyer_id: str, at: datetime, minutes: int) -> bool:
         starts = _as_utc(e["starts_at"])
         if starts < end and starts + timedelta(minutes=int(e.get("duration_minutes") or 60)) > at:
             return True
-    day0 = (at + timedelta(hours=5)).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(hours=5)
-    query = {"lawyer_id": lawyer_id, "status": {"$nin": list(_ENDED_CASE)},
-             "hearing_dates": {"$elemMatch": {"date": {"$gte": day0 - timedelta(days=1), "$lt": day0 + timedelta(days=2)}}}}
-    async for c in get_cases_col().find(query, {"hearing_dates": 1}):
-        for h in c.get("hearing_dates") or []:
-            if h.get("outcome") or not h.get("date"):
-                continue
-            d = _as_utc(h["date"]) if isinstance(h["date"], datetime) else None
-            if d is None:
-                continue
-            hh, mm = (str(h.get("time") or "10:00").split(":") + ["0"])[:2]
-            try:
-                local_midnight = datetime(d.year, d.month, d.day, tzinfo=timezone.utc) - timedelta(hours=5)
-                starts = local_midnight + timedelta(hours=int(hh), minutes=int(mm))
-            except ValueError:
-                continue
-            if starts < end and starts + timedelta(minutes=HEARING_MINUTES) > at:
-                return True
-    return False
+    # Hearings: the SAME hold client booking uses (2026-12-08) -- three hours
+    # from the listed time, the whole day when none is listed. This counted a
+    # hearing as one hour (from 10:00 when untimed), so a lawyer could propose
+    # 11:00 next to a 10:00 hearing while a client asking for 11:00 was refused.
+    from app.services import lawyer_availability_service as avail
+    held = await avail._hearing_slots(lawyer_id, at - timedelta(days=1), end + timedelta(days=1))
+    return bool(held & avail._half_hours(at, minutes))
 
 
 def _out(doc: dict, *, now: datetime | None = None) -> dict:
@@ -287,6 +275,10 @@ async def propose(lawyer_id: str, data: dict) -> dict:
             "Add the meeting to your own diary instead.")
     if case.get("status") in _ENDED_CASE:
         raise AppValidationError("This case is closed.")
+    # The client answers proposals on My Cases; turned off by the admin, they
+    # could never see this one (2026-12-08).
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(case["client_id"], "tracking")
 
     duration = int(data.get("duration_minutes") or 60)
     bad_duration = duration_error(duration)
@@ -443,6 +435,11 @@ async def accept(proposal_id: str, client_id: str, option_index: int) -> dict:
         raise ConflictError(
             "That time is no longer free in the lawyer's diary. Please choose "
             "another of the proposed times.")
+    # As booking does (2026-12-09): with the lawyer's Appointments turned off
+    # by the admin since the proposal, the meeting would land where they
+    # cannot open it.
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(doc["lawyer_id"], "appointments")
 
     col = get_meeting_proposals_col()
     # THE CLAIM: only one choice may proceed to write an appointment.

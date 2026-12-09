@@ -51,7 +51,14 @@ export const CLIENT_TOKENS_CSS = `@import url('https://fonts.googleapis.com/css2
 [data-client-theme] .ch-stat:hover .l{color:var(--ink)}
 [data-client-theme] .ch-stat .v{grid-area:v;font:600 34px/1 "Literata",Georgia,serif;color:var(--ink);margin:16px 0 6px;letter-spacing:-.01em}
 [data-client-theme] .ch-stat .s{grid-area:s;font-size:12.5px;color:var(--muted)}
-[data-client-theme][data-mode="light"] .ch-stat,[data-client-theme] [data-mode="light"] .ch-stat{box-shadow:0 1px 2px rgba(10,30,40,.06)}`;
+[data-client-theme][data-mode="light"] .ch-stat,[data-client-theme] [data-mode="light"] .ch-stat{box-shadow:0 1px 2px rgba(10,30,40,.06)}
+/* Date, time and drop-down boxes follow the app's theme (2026-12-09): nothing
+   set it before, so the calendar icon stayed black on the dark theme. */
+[data-client-theme] input[type="date"],[data-client-theme] input[type="time"],[data-client-theme] input[type="datetime-local"],[data-client-theme] select{color-scheme:dark}
+[data-client-theme][data-mode="light"] input[type="date"],[data-client-theme][data-mode="light"] input[type="time"],[data-client-theme][data-mode="light"] input[type="datetime-local"],[data-client-theme][data-mode="light"] select{color-scheme:light}
+[data-client-theme] input[type="date"],[data-client-theme] input[type="time"],[data-client-theme] input[type="datetime-local"]{cursor:pointer}
+[data-client-theme] input::-webkit-calendar-picker-indicator{opacity:.9;cursor:pointer;padding:3px;border-radius:6px}
+[data-client-theme] input::-webkit-calendar-picker-indicator:hover{opacity:1;background-color:var(--chip-n)}`;
 /* `.ch-tcard`: a template card — on hover its border turns mint and it lifts to
  * the hover surface. `.ch-card-use`: its action, a mint outline until the card
  * is hovered or focused, then the brand gradient. `.ch-ib`: its round icon

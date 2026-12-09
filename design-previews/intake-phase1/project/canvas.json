@@ -1,0 +1,10 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-08T10:00:00Z"},"title":"Legal intake — Phase 1 preview","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1200,"h":900,"title":"1 · Step 1 — case type first (or \"not sure\")"},
+"Form.dc.html":{"x":1280,"y":0,"w":1200,"h":900,"title":"2 · Short form for the chosen type"},
+"Checklist.dc.html":{"x":2560,"y":0,"w":1200,"h":900,"title":"3 · Review — documents checklist (completeness only)"},
+"Booking.dc.html":{"x":0,"y":1020,"w":1200,"h":820,"title":"4 · Book consultation — case attached"},
+"AdminBookings.dc.html":{"x":1280,"y":1020,"w":1440,"h":820,"title":"5 · Admin — View bookings per lawyer"}},
+"order":["Main.dc.html","Form.dc.html","Checklist.dc.html","Booking.dc.html","AdminBookings.dc.html"],
+"notes":{"flow":{"x":0,"y":-300,"text":"Legal intake — Phase 1 (case type first, short form, checklist, case on booking, admin bookings)","kind":"title1","maxW":3760}},
+"designSystems":[]}

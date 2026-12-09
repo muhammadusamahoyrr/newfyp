@@ -186,6 +186,16 @@ async def create_case(client_id: str, data: dict,
         "evidence_count",
         "intake_conversion_owner",
         "intake_conversion_epoch",
+        # Sub-type forms (2026-12-08): who chose the category, the AI's view
+        # kept as a note, and the client's own form answers.
+        "category_source",
+        "user_selected_category",
+        "ai_suggested_category",
+        "subtype",
+        "intake_form",
+        "document_answers",
+        "papers_readiness",
+        "client_city",
     ):
         if field in data:
             doc[field] = data[field]
@@ -300,6 +310,11 @@ async def confirm_case(
             f"Only a draft case can be confirmed — this one is "
             f"'{case.get('status')}'."
         )
+    # Not while its analysis is still running (2026-12-09): the analysis then
+    # wrote its own category over the one the client had just confirmed.
+    if case.get("intake_conversion_owner"):
+        raise ConflictError(
+            "Your case is still being analysed. Confirm it once the analysis finishes.")
 
     now = datetime.now(timezone.utc)
     updates = {
@@ -317,10 +332,24 @@ async def confirm_case(
             "case_type_changed_by": client_id,
             "case_type_changed_at": now,
         })
+        if case_type != case.get("case_type") and case.get("subtype"):
+            # The sub-type and its form answers belong to the old category.
+            updates.update({"subtype": None, "intake_form": None,
+                            "document_answers": None, "papers_readiness": None})
+        if case_type != case.get("case_type") and case.get("ai_summary"):
+            # So does the analysis (2026-12-09): a family case kept a civil
+            # summary. Marked, not deleted: the lawyer sees it was written
+            # for another category.
+            updates.update({"ai_summary_category": case.get("case_type"),
+                            "ai_summary_stale": True})
+    # The category the client confirmed. Matching, the documents list and the
+    # case itself use this; the AI's view stays only as `ai_suggested_category`.
+    updates["confirmed_category"] = case_type if case_type is not None else case.get("case_type")
 
     promoted = await case_repo.update_one(
         {"_id": case_id, "client_id": client_id,
-         "status": CaseStatus.DRAFT.value},
+         "status": CaseStatus.DRAFT.value,
+         "intake_conversion_owner": {"$exists": False}},
         {"$set": updates},
     )
     if not promoted:
@@ -388,7 +417,9 @@ async def list_cases(user_id: str, role: str, page: int, page_size: int,
     elif role == "lawyer":
         result = await case_repo.find_by_lawyer(user_id, page, page_size, status=status)
     else:
-        result = await case_repo.paginate({"status": status} if status else {}, page, page_size)
+        # No "everyone's cases" branch (2026-12-09). It served an admin every
+        # case's content; the admin panel reads /admin/cases, an allowlist.
+        raise ForbiddenError("Only clients and lawyers have a case list")
 
     # Batch-fetch all client users in one query (fixes N+1)
     client_ids = list({c.get("client_id") for c in result.items if c.get("client_id")})
@@ -429,6 +460,16 @@ async def update_case(
     if not updates:
         return _public_case(case)
 
+    # Not while a lawyer is pricing it (2026-12-09): a request or proposed
+    # terms describe the case as it was sent, and accepting would bind the
+    # lawyer to a fee quoted for a different matter.
+    # A pending request or proposed terms keep the case `pending_lawyer`.
+    if (requester_role == "client" and not case.get("lawyer_id")
+            and case.get("status") == CaseStatus.PENDING_LAWYER.value):
+        raise ConflictError(
+            "A lawyer is looking at this case as you sent it. Withdraw the request "
+            "first if you need to change it.")
+
     # A category change overrides the pipeline's verified classification, so
     # it is recorded rather than silently applied. Without this the AI's
     # answer would be overwritten in place and the case would claim a
@@ -452,6 +493,12 @@ async def update_case(
         # update, which never contains the key.
         if "ai_case_type" not in case:
             updates["ai_case_type"] = case.get("case_type")
+        # The old category's sub-type and form answers no longer describe the
+        # case (2026-12-09); matching kept boosting lawyers for the old sub-type.
+        updates["subtype"] = None
+        updates["intake_form"] = None
+        updates["document_answers"] = None
+        updates["papers_readiness"] = None
 
     updates["updated_at"] = datetime.now(timezone.utc)
 
@@ -488,6 +535,15 @@ async def add_hearing(case_id: str, hearing: dict, lawyer_id: str) -> dict:
         raise ForbiddenError("Only the assigned lawyer can schedule hearings")
     _assert_open(case)
 
+    # From today on, on the Pakistan calendar, stored as PKT midnight -- the
+    # same rule reschedule uses (2026-12-09). A past date made a hearing that
+    # could never be reminded and was shown to the client as upcoming.
+    if hearing.get("date") is not None:
+        day = pkt_date(hearing["date"])
+        if day < pkt_today(datetime.now(timezone.utc)):
+            raise AppValidationError("Pick a hearing date from today onwards")
+        hearing["date"] = pkt_day_start_utc(day)
+
     hearing["_id"] = secrets.token_urlsafe(8)
     hearing["created_at"] = datetime.now(timezone.utc)
     rid = hearing.get("request_id") or None
@@ -495,7 +551,7 @@ async def add_hearing(case_id: str, hearing: dict, lawyer_id: str) -> dict:
         hearing["request_fingerprint"] = _hearing_fingerprint(hearing)
     else:
         hearing.pop("request_id", None)       # never store a null id
-    if not await case_repo.add_hearing_once(case_id, hearing):
+    if not await case_repo.add_hearing_once(case_id, hearing, holder=lawyer_id):
         # Not added. With a known request id this is a repeat (double click,
         # retry after a lost reply): return the hearing created the first time.
         # The same id for DIFFERENT details is a client bug, not a retry.
@@ -598,6 +654,18 @@ async def record_hearing_outcome(
     if not info:
         raise AppValidationError(f"outcome must be one of {sorted(HEARING_OUTCOMES)}")
 
+    # Only once the hearing's day has come (2026-12-09): an outcome on a
+    # hearing three weeks away marked it held and told the client so.
+    today = pkt_today(datetime.now(timezone.utc))
+    this = next((h for h in case.get("hearing_dates", []) if h.get("_id") == hearing_id), None)
+    if this is not None and this.get("date") is not None and pkt_date(this["date"]) > today:
+        raise AppValidationError("This hearing hasn't happened yet. Record its outcome on or after its date.")
+    if data.get("next_date"):
+        next_day = pkt_date(data["next_date"])
+        if next_day < today:
+            raise AppValidationError("Pick a next hearing date from today onwards")
+        data = {**data, "next_date": pkt_day_start_utc(next_day)}
+
     fields = {
         "outcome":             outcome_key,
         "outcome_label":       info["label"],
@@ -624,7 +692,7 @@ async def record_hearing_outcome(
             "created_at": datetime.now(timezone.utc),
         }
 
-    if not await case_repo.record_outcome_once(case_id, hearing_id, fields, next_hearing):
+    if not await case_repo.record_outcome_once(case_id, hearing_id, fields, next_hearing, holder=lawyer_id):
         # Nothing written. Either the hearing does not exist, or it already has
         # an outcome (another tab, a retry after a lost reply, or a concurrent
         # request that won). The recorded one is never overwritten, and no
@@ -721,7 +789,7 @@ async def reschedule_hearing(
     # and a concurrent outcome could be moved; and it notified regardless.
     moved = await case_repo.move_hearing(
         case_id, hearing_id, expect_date=old_date, expect_time=old_time,
-        new_date=new_date, new_time=new_time, history_entry=entry)
+        new_date=new_date, new_time=new_time, history_entry=entry, holder=lawyer_id)
     if not moved:
         current = await case_repo.find_by_id(case_id)
         if current:
@@ -750,7 +818,7 @@ async def reschedule_hearing(
             body += f" Reason: {history[-1]['reason']}"
         await notification_service.create_notification(
             case["client_id"],
-            NotificationType.CASE_UPDATE,
+            NotificationType.HEARING_RESCHEDULED,
             "Hearing rescheduled",
             body,
             payload={"case_id": case_id, "hearing_id": hearing_id},
@@ -795,7 +863,7 @@ async def cancel_hearing(
               "cancelled_by": lawyer_id, "cancel_reason": reason}
     removed = await case_repo.cancel_hearing(
         case_id, hearing_id, expect_date=hearing.get("date"), expect_time=hearing.get("time"),
-        record=record)
+        record=record, holder=lawyer_id)
     if not removed:
         current = await case_repo.find_by_id(case_id)
         if current:
@@ -820,7 +888,7 @@ async def cancel_hearing(
             body += f" Reason: {reason}"
         await notification_service.create_notification(
             case["client_id"],
-            NotificationType.CASE_UPDATE,
+            NotificationType.HEARING_CANCELLED,
             "Hearing cancelled",
             body,
             payload={"case_id": case_id, "hearing_id": hearing_id},
@@ -835,17 +903,73 @@ async def cancel_hearing(
     return _public_case(await case_repo.find_by_id(case_id))
 
 
+MAX_CASE_MESSAGES = 2000
+
+
+async def _assert_can_receive(recipient_id: str | None, recipient_role: str) -> None:
+    """The other side can read a message here (2026-12-09): an account that is
+    off, or whose admin turned this screen off, got messages it never saw."""
+    if not recipient_id:
+        return
+    from app.db.collections import get_users_col
+    from app.services import modules
+    try:
+        user = await get_users_col().find_one(
+            {"_id": recipient_id}, {"role": 1, "is_active": 1, "is_closed": 1, "module_overrides": 1})
+    except Exception:  # noqa: BLE001 -- unreadable: never blocks a message
+        return
+    if not user:
+        return
+    who = "lawyer" if recipient_role == "lawyer" else "client"
+    if user.get("is_active", True) is False or user.get("is_closed"):
+        raise ConflictError(f"This {who}'s account is no longer active, so they can't read messages here.")
+    key = "cases" if recipient_role == "lawyer" else "tracking"
+    if not await modules.is_on(user, key):
+        raise ConflictError(f"This {who} can't receive messages in the app right now.")
+
+
+async def _assert_can_receive_appt(recipient_id: str | None, recipient_role: str) -> None:
+    """As `_assert_can_receive`, for an appointment thread: the module that
+    shows it is Appointments, for either side."""
+    if not recipient_id:
+        return
+    from app.db.collections import get_users_col
+    from app.services import modules
+    try:
+        user = await get_users_col().find_one(
+            {"_id": recipient_id}, {"role": 1, "is_active": 1, "is_closed": 1, "module_overrides": 1})
+    except Exception:  # noqa: BLE001 -- unreadable: never blocks a message
+        return
+    if not user:
+        return
+    who = "lawyer" if recipient_role == "lawyer" else "client"
+    if user.get("is_active", True) is False or user.get("is_closed"):
+        raise ConflictError(f"This {who}'s account is no longer active, so they can't read messages here.")
+    if not await modules.is_on(user, "appointments"):
+        raise ConflictError(f"This {who} can't receive messages in the app right now.")
+
+
 async def send_message(
-    case_id: str, sender_id: str, sender_role: str, sender_name: str, text: str
+    case_id: str, sender_id: str, sender_role: str, sender_name: str, text: str,
+    client_key: str | None = None,
 ) -> dict:
     case = await case_repo.find_by_id(case_id)
     if not case:
         raise NotFoundError("Case")
     _assert_access(case, sender_id, sender_role)
+    # A retry of a message already stored returns it (2026-12-09).
+    if client_key:
+        for m in case.get("messages") or []:
+            if m.get("sender_id") == sender_id and m.get("client_key") == client_key:
+                return m
     _assert_open(case)
     if not case.get("client_id"):
         # A walk-in client has no account: a message here would reach nobody.
         raise ConflictError("This client is not on Attorney.AI, so messages cannot be sent on this case.")
+    if len(case.get("messages") or []) >= MAX_CASE_MESSAGES:
+        raise ConflictError("This conversation has reached its size limit. Please continue in a meeting or a new case.")
+    other = case.get("lawyer_id") if sender_id == case.get("client_id") else case.get("client_id")
+    await _assert_can_receive(other, "lawyer" if other == case.get("lawyer_id") else "client")
     msg = {
         "_id": secrets.token_urlsafe(8),
         # The engagement this message belongs to (None while unassigned).
@@ -856,8 +980,10 @@ async def send_message(
         "text": text,
         "created_at": datetime.now(timezone.utc),
     }
-    if not await case_repo.add_message(case_id, msg):
-        await _refuse_unwritten(case_id)
+    if client_key:
+        msg["client_key"] = client_key
+    if not await case_repo.add_message(case_id, msg, holder=msg["lawyer_id"]):
+        await _refuse_unwritten(case_id, lawyer_id=msg["lawyer_id"])
 
     # Tell the other side. Without this the message is stored and surfaced only
     # if they happen to reopen the case — so a lawyer asking for a document, or
@@ -877,32 +1003,106 @@ async def send_message(
         )
         # No lawyer engaged yet (or a malformed case) — nobody to tell.
         if recipient and recipient != sender_id:
-            preview = text.strip().replace("\n", " ")
-            if len(preview) > 140:
-                preview = preview[:139] + "…"
             await notification_service.create_notification(
                 recipient,
                 NotificationType.CASE_MESSAGE,
                 f"New message from {sender_name}",
-                # The preview carries the message itself, so an urgent request
-                # ("send me the fard before Thursday") is legible without
-                # opening the app.
-                f"{case.get('title', 'Your case')}: {preview}",
+                # No message text (2026-12-09), as on appointment threads: a
+                # notice is stored apart and can show on a lock screen, and a
+                # message often carries a CNIC or a fard. The words stay in
+                # the app.
+                f"About {case.get('title', 'your case')}. Open the case to read it.",
                 payload={"case_id": case_id, "message_id": msg["_id"],
                          "sender_role": sender_role},
+                logical_event_id=f"case-message:{msg['_id']}:{recipient}",
             )
     except Exception:
-        logger.exception("case message notification failed for case %s", case_id)
+        # Not lost (2026-12-09): handed to the outbox, which retries it; the
+        # event id keeps it to one notice.
+        logger.exception("case message notification failed for case %s; queued", case_id)
+        try:
+            from app.services import event_outbox
+            eid = f"case-message:{msg['_id']}:{recipient}"
+            await event_outbox.park(eid, "notifications", {
+                "logical_event_id": eid, "recipient_id": recipient,
+                "ntype": "case_message", "title": f"New message from {sender_name}",
+                "body": f"About {case.get('title', 'your case')}. Open the case to read it.",
+                "data": {"case_id": case_id, "message_id": msg["_id"], "sender_role": sender_role}})
+        except Exception:  # noqa: BLE001
+            logger.exception("case message notification could not be queued either")
 
     return msg
+
+
+async def _former_lawyer(case_id: str, user_id: str) -> bool:
+    """A lawyer whose engagement on this case has ENDED (terminated or
+    completed). They may read their own thread, never write (2026-12-09)."""
+    from app.db.collections import get_engagements_col
+    return bool(await get_engagements_col().find_one(
+        {"case_id": case_id, "lawyer_id": user_id,
+         "status": {"$in": ["terminated", "completed"]}}, {"_id": 1}))
+
+
+async def _ended_windows(case_id: str, exclude_lawyer: str | None) -> list[tuple]:
+    """(lawyer_id, start, end) of OTHER lawyers' ended engagements on this
+    case -- to place legacy rows that carry no `lawyer_id` (2026-12-09)."""
+    from app.db.collections import get_engagements_col
+    rows = await get_engagements_col().find(
+        {"case_id": case_id, "status": {"$in": ["terminated", "completed"]},
+         "lawyer_id": {"$ne": exclude_lawyer}},
+        {"lawyer_id": 1, "accepted_at": 1, "terminated_at": 1, "completed_at": 1,
+         "updated_at": 1}).to_list(length=50)
+    out = []
+    for e in rows:
+        start = e.get("accepted_at")
+        end = e.get("terminated_at") or e.get("completed_at") or e.get("updated_at")
+        if start and end:
+            out.append((e.get("lawyer_id"), _aware(start), _aware(end)))
+    return out
+
+
+def _aware(d):
+    return d.replace(tzinfo=timezone.utc) if getattr(d, "tzinfo", 1) is None else d
+
+
+async def _visible_items(case: dict, items: list, user_id: str, role: str) -> list:
+    """The rows of one thread this reader may see.
+
+    Legacy rows with no `lawyer_id` (written before threads were stamped, on
+    cases released before sealing existed) used to show to whoever held the
+    case. A row written during another lawyer's ENDED engagement is now theirs
+    and hidden from the current lawyer (2026-12-09)."""
+    shown = [m for m in items if _thread_visible(m, user_id, role)]
+    if role != "lawyer" or not any("lawyer_id" not in m for m in shown):
+        return shown
+    windows = await _ended_windows(case["_id"], user_id)
+    if not windows:
+        return shown
+
+    def foreign(m):
+        if "lawyer_id" in m:
+            return False
+        at = m.get("created_at")
+        if not at:
+            return False
+        at = _aware(at)
+        return any(start <= at <= end for _l, start, end in windows)
+    return [m for m in shown if not foreign(m)]
 
 
 async def list_messages(case_id: str, requester_id: str, requester_role: str) -> list:
     case = await case_repo.find_by_id(case_id)
     if not case:
         raise NotFoundError("Case")
-    _assert_access(case, requester_id, requester_role)
-    return [m for m in case.get("messages", []) if _thread_visible(m, requester_id, requester_role)]
+    try:
+        _assert_access(case, requester_id, requester_role)
+    except ForbiddenError:
+        # A lawyer who has left keeps reading THEIR OWN thread (2026-12-09):
+        # the comment on sealing said so, and the 403 made it untrue.
+        if requester_role == "lawyer" and await _former_lawyer(case_id, requester_id):
+            return [m for m in case.get("messages", []) if m.get("lawyer_id") == requester_id]
+        raise
+    return await _visible_items(case, case.get("messages", []), requester_id, requester_role)
 
 
 async def add_task(case_id: str, task_data: dict, lawyer_id: str) -> dict:
@@ -923,8 +1123,8 @@ async def add_task(case_id: str, task_data: dict, lawyer_id: str) -> dict:
         "completed_at": None,
         "created_at": datetime.now(timezone.utc),
     }
-    if not await case_repo.add_task(case_id, task):
-        await _refuse_unwritten(case_id)
+    if not await case_repo.add_task(case_id, task, holder=lawyer_id):
+        await _refuse_unwritten(case_id, lawyer_id=lawyer_id)
     return task
 
 
@@ -935,8 +1135,13 @@ async def list_tasks(case_id: str, requester_id: str, requester_role: str) -> li
     # Tasks are the lawyer's working notes, never shown to the client.
     if requester_role == "client":
         raise ForbiddenError("Tasks are private to the lawyer")
-    _assert_access(case, requester_id, requester_role)
-    return [t for t in case.get("tasks", []) if _thread_visible(t, requester_id, requester_role)]
+    try:
+        _assert_access(case, requester_id, requester_role)
+    except ForbiddenError:
+        if requester_role == "lawyer" and await _former_lawyer(case_id, requester_id):
+            return [t for t in case.get("tasks", []) if t.get("lawyer_id") == requester_id]
+        raise
+    return await _visible_items(case, case.get("tasks", []), requester_id, requester_role)
 
 
 async def toggle_task(case_id: str, task_id: str, done: bool, lawyer_id: str) -> dict:
@@ -960,11 +1165,14 @@ async def toggle_task(case_id: str, task_id: str, done: bool, lawyer_id: str) ->
 CLOSED_STATUSES = (CaseStatus.CLOSED.value, CaseStatus.DISMISSED.value)
 
 
-async def _refuse_unwritten(case_id: str) -> None:
-    """A guarded write matched nothing: say why (closed meanwhile, or gone)."""
+async def _refuse_unwritten(case_id: str, lawyer_id=None) -> None:
+    """A guarded write matched nothing: say why (closed meanwhile, the lawyer
+    on it changed meanwhile, or gone)."""
     current = await case_repo.find_by_id(case_id)
     if current:
         _assert_open(current)
+        if current.get("lawyer_id") != lawyer_id:
+            raise ConflictError("The lawyer on this case changed a moment ago. Reload the case.")
     raise NotFoundError("Case")
 
 
@@ -990,6 +1198,46 @@ def _thread_visible(item: dict, requester_id: str, requester_role: str) -> bool:
     if "lawyer_id" not in item:
         return True
     return item.get("lawyer_id") == requester_id
+
+
+async def close_walk_in_case(case_id: str, lawyer_id: str, note: str | None = None) -> dict:
+    """The lawyer closes their own walk-in case (2026-12-09).
+
+    A walk-in has no client account and no engagement, so neither completing
+    an engagement nor the client could ever end it; only support could, and
+    an open one blocked the lawyer from closing their own account."""
+    case = await case_repo.find_by_id(case_id)
+    if not case:
+        raise NotFoundError("Case")
+    if case.get("lawyer_id") != lawyer_id:
+        raise ForbiddenError("Only the lawyer on this case can close it")
+    if not case.get("walk_in") or case.get("client_id"):
+        raise ConflictError("Only a walk-in case is closed this way. A client's case ends with its engagement.")
+    _assert_open(case)
+    now = datetime.now(timezone.utc)
+    milestone = {"title": "Case closed by the lawyer", "description": (note or "").strip()[:500],
+                 "date": now, "completed": True}
+    done = await case_repo.update_one(
+        {"_id": case_id, "lawyer_id": lawyer_id, "status": {"$nin": sorted(CLOSED_STATUSES)}},
+        {"$set": {"status": CaseStatus.CLOSED.value, "closed_at": now, "updated_at": now},
+         "$push": {"milestones": milestone}},
+    )
+    if not done:
+        await _refuse_unwritten(case_id, lawyer_id=lawyer_id)
+    return _public_case(await case_repo.find_by_id(case_id))
+
+
+async def adopt_unassigned_messages(case_id: str, lawyer_id: str, session=None) -> None:
+    """Give the lawyer who takes a case the messages the client wrote while no
+    lawyer was engaged (`lawyer_id` None). They were addressed to whoever took
+    the case, and hidden from every lawyer before (2026-12-09)."""
+    from app.db.collections import get_cases_col
+    await get_cases_col().update_one(
+        {"_id": case_id, "messages": {"$type": "array"}},
+        {"$set": {"messages.$[x].lawyer_id": lawyer_id}},
+        array_filters=[{"x.lawyer_id": {"$type": "null"}}],
+        session=session,
+    )
 
 
 async def seal_threads_for(case_id: str, lawyer_id: str, session=None) -> None:
@@ -1066,4 +1314,17 @@ async def delete_case_for_client(case_id: str, client_id: str) -> dict:
     if not deleted:
         raise ConflictError("This case changed while deleting it. Refresh and try again.")
     logger.info("case %s deleted by its client", case_id)
+    # Its intake, evidence files and OCR text go with it (2026-12-09): they
+    # stayed for ever -- the client could not delete them and no sweep found
+    # them. Best effort; an orphan left by a failure here is swept later.
+    try:
+        from app.repositories.intake_repo import IntakeRepository
+        from app.services import intake_deletion
+        repo = IntakeRepository()
+        rows = await repo.find_many({"client_id": client_id, "$or": [
+            {"case_id": case_id}, *([{"_id": case["intake_id"]}] if case.get("intake_id") else [])]})
+        for row in rows:
+            await intake_deletion.delete_intake(row, reason="client:case_deleted")
+    except Exception:  # noqa: BLE001
+        logger.exception("case %s: deleting its intake failed; the orphan sweep will retry", case_id)
     return {"deleted": True, "id": case_id}

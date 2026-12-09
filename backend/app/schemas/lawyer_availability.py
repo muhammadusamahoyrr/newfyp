@@ -74,6 +74,10 @@ class BookableDay(BaseModel):
     date: str
     weekday: int
     slots: list[BookableSlot] = Field(default_factory=list)
+    # Lawyer without published hours only (2026-12-08): the HH:MM starts a
+    # request may be sent for -- the 09:00-21:00 day minus their appointments,
+    # hearings and diary. None = not computed; the client keeps its own grid.
+    request_times: list[str] | None = None
 
 
 class BookableSlotsResponse(BaseModel):

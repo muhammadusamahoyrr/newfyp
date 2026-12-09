@@ -140,6 +140,10 @@ async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
         raise ForbiddenError("Only lawyers can update a lawyer profile")
     profile_before = user.get("lawyer_profile") or {}
 
+    # A cleared address takes its map pin with it (2026-12-08).
+    if "address" in updates and not updates["address"]:
+        updates["lat"] = None
+        updates["lng"] = None
     # If a precise address was provided, geocode it and store lat/lng
     if updates.get("address"):
         from app.utils.geocoding import geocode_address
@@ -286,7 +290,10 @@ async def _open_obligations(user_id: str, role: str) -> list[str]:
     money_field = "payee_id" if role == "lawyer" else "payer_id"
     live_payments = await get_payments_col().count_documents({
         money_field: user_id,
-        "status": {"$in": [PaymentStatus.CREATED.value, PaymentStatus.PENDING.value]},
+        # Failed is still owed and retryable; a lapsed request is not (2026-12-09).
+        "status": {"$in": [PaymentStatus.CREATED.value, PaymentStatus.PENDING.value, PaymentStatus.FAILED.value]},
+        "$or": [{"status": PaymentStatus.PENDING.value}, {"expires_at": {"$gt": datetime.now(timezone.utc)}},
+                {"expires_at": None}],
     })
     if live_payments:
         reasons.append(f"you have {live_payments} unsettled payment(s)")
@@ -438,6 +445,16 @@ async def _close_account_record(user: dict, *, reason: str) -> dict:
         except Exception:  # noqa: BLE001 -- erase() should not raise; belt and braces
             logger.exception("kyc erasure raised during closure: %s", user_id)
             kyc_erasure_pending = True
+
+    # A client's intakes that never became a confirmed case go too, with
+    # their evidence and OCR text (2026-12-09): "your personal details have
+    # been erased" was said while their story and uploads stayed.
+    if user.get("role") == "client":
+        try:
+            from app.services import intake_deletion
+            await intake_deletion.delete_for_closed_account(user_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("intake erasure failed during closure: %s", user_id)
 
     logger.info("account closed: %s (role=%s, reason=%s)", user_id, user.get("role"), reason)
     retained = ("Case, payment and audit records are retained where the law or "

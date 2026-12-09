@@ -232,6 +232,13 @@ async def _review_request_sweep():
             from app.services.review_request_lifecycle import enabled, sweep
             if enabled():
                 await sweep()
+            # Quick reviews expire on time too (2026-12-09): only a read did it,
+            # so a client heard "expired" whenever someone next opened a list.
+            try:
+                from app.services import quick_review
+                await quick_review.expire_all_due()
+            except Exception:
+                logging.getLogger(__name__).exception("Quick review expiry sweep failed")
         except asyncio.CancelledError:
             raise
         except Exception:

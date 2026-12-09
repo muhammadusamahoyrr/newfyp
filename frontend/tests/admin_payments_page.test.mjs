@@ -67,7 +67,8 @@ test("totals count what was paid; Not paid adds up the rest", async () => {
     const ui = await mount();
     assert.match(ui.q("[data-pay-total]").textContent, /PKR 32,500/);     // 10,000 + 20,000 + 2,500 plan
     assert.equal(ui.q("[data-pay-earn]").textContent, "4,000");          // 500 + 1,000 + 2,500
-    assert.match(ui.q("[data-pay-out]").textContent, /PKR 8,000/);       // 5,000 waiting + 3,000 expired
+    // Still payable only (2026-12-09): an expired request is not money owed.
+    assert.match(ui.q("[data-pay-out]").textContent, /PKR 5,000/);       // 5,000 waiting (the 3,000 expired is not owed)
     assert.match(ui.q("[data-pay-waiting]").textContent, /Waiting \(1\)/);
     assert.equal(api.__calls("adminListPayments")[0].args[0].days, 365);
     await ui.unmount();

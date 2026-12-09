@@ -290,10 +290,17 @@ export function DraftComposer({ draft, onClose, onSaved }) {
     }, [server, dirty, consent, signName, sendKey, onSaved, onClose]);
 
     const composing = !draft && !server && !picked;
+    // Closing with unsaved wording asks first (2026-12-09): one stray click
+    // on the backdrop threw it away. A new, never-saved draft counts too.
+    const unsaved = dirty || (!server && !!(body || "").trim());
+    const closeAsk = () => {
+        if (unsaved && !window.confirm("Close without saving? Your unsaved changes to this draft will be lost.")) return;
+        onClose();
+    };
     const counterparty = server?.parties?.find(p => p.user_id !== server.created_by);
 
     return (
-        <div onClick={() => onClose()} style={{
+        <div onClick={closeAsk} style={{
             position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)",
             display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
         }}>
@@ -315,7 +322,7 @@ export function DraftComposer({ draft, onClose, onSaved }) {
                         </div>
                     </div>
                     {server && <Badge type="gray">Draft</Badge>}
-                    <button onClick={() => onClose()} style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, width: 28, height: 28, cursor: "pointer", color: T.textMuted, fontSize: 14 }}>✕</button>
+                    <button onClick={closeAsk} style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, width: 28, height: 28, cursor: "pointer", color: T.textMuted, fontSize: 14 }}>✕</button>
                 </div>
 
                 {loading ? (

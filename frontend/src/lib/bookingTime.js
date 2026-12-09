@@ -27,6 +27,20 @@ export const BOOKING_TZ = "Asia/Karachi";
  */
 export const PKT_OFFSET = "+05:00";
 
+/** How far ahead the server accepts (2026-12-08). A date picker's `max` is
+ *  one day short of each, so every time on the last day offered is still
+ *  inside the limit the server measures from "now". */
+export const BOOKING_HORIZON_DAYS = 180;          // schemas/appointment.py
+export const MEETING_PROPOSAL_HORIZON_DAYS = 90;  // meeting_proposal_service.MAX_DAYS_AHEAD
+export const REMINDER_HORIZON_DAYS = 365;         // reminders.MAX_AHEAD (a year)
+
+/** The last PKT date a picker should offer for a `days` horizon. */
+export function pktMaxDate(days, now = new Date()) {
+    const d = new Date(`${pktToday(now)}T12:00:00+05:00`);
+    d.setUTCDate(d.getUTCDate() + days - 1);
+    return d.toISOString().slice(0, 10);
+}
+
 /** Today's date in Pakistan, as YYYY-MM-DD. */
 export function pktToday(now = new Date()) {
     // en-CA formats as YYYY-MM-DD, which is the value a <input type="date">

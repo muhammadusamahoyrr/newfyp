@@ -7,10 +7,14 @@ import { Card, Btn, Badge } from "./components.jsx";
 import { Icon, I } from "./icons.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { useAuth } from "@/context/AuthContext.jsx";
-import { listAgreements, getAgreement, signAgreement, declineAgreement, downloadExecutedAgreement } from "@/lib/api.js";
+import { listAgreements, getAgreement, signAgreement, declineAgreement, downloadExecutedAgreement, requestAgreementAmendment } from "@/lib/api.js";
 import SignaturePad from "./SignaturePad.jsx";
 import { DraftComposer } from "./DraftComposer.jsx";
 import AgreementBody from "@/components/shared/AgreementBody.jsx";
+import { onNotification } from "@/lib/notificationTarget.js";
+
+// Pakistan's calendar day (2026-12-09), as the rest of the lawyer app.
+const PKT_DAY = { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" };
 
 const PAGE_SIZE = 25;
 // For the folder counts: one unfiltered read of this many rows.
@@ -38,7 +42,7 @@ const TAB_LABEL = { all: "All", action: "Needs my signature", waiting: "Pending"
 const ALL_FOLDER = { key: "all", label: "All agreements", status: null, icon: "list", tone: "grey",
     note: "Everything you are a party to", empty: "No agreements yet. When a client sends you an agreement to sign, it appears here." };
 const inFolder = (a, key) => key === "action" ? a.needsMySig
-    : key === "waiting" ? a.status === "Pending" && !a.needsMySig
+    : key === "waiting" ? a.status === "Pending" && !a.needsMySig && !a.expired
     : key === "completed" ? a.status === "Executed"
     : key === "declined" ? a.status === "Cancelled"
     : key === "drafts" ? a.isDraft : true;
@@ -49,13 +53,20 @@ export function agreementStatusLine(a, myId) {
     const names = list => list.map(p => p.full_name || p.email || "Invited signer").join(", ");
     if (a.isDraft) return "Draft — not sent yet";
     if (a.status === "Executed") return "Signed by everyone";
-    if (a.status === "Cancelled") return "Declined or cancelled";
+    if (a.status === "Cancelled") {
+        // Who and why, not only "declined" (2026-12-09).
+        const d = a.declined || a.raw?.declined;
+        if (d?.kind === "declined") return `Declined by ${d.by_name || "a party"}${d.reason ? ` — “${d.reason}”` : ""}`;
+        if (d?.kind === "changes_requested") return `${d.by_name || "A party"} asked for changes`;
+        return "Declined or cancelled";
+    }
+    if (a.expired) return "Expired — it can no longer be signed";
     if (a.needsMySig) return `From ${names(others) || "the other party"} — waiting for your signature`;
     const waiting = others.filter(p => !p.signed);
     return waiting.length ? `You signed — waiting for ${names(waiting)}` : "Waiting for the other signatures";
 }
-const rowTone = a => a.needsMySig ? "gold" : a.status === "Pending" ? "teal" : a.status === "Executed" ? "mint" : a.status === "Cancelled" ? "red" : "grey";
-const rowLabel = a => a.needsMySig ? "Your signature needed" : a.status === "Pending" ? "Waiting for client" : a.status;
+const rowTone = a => a.expired ? "grey" : a.needsMySig ? "gold" : a.status === "Pending" ? "teal" : a.status === "Executed" ? "mint" : a.status === "Cancelled" ? "red" : "grey";
+const rowLabel = a => a.expired ? "Expired" : a.needsMySig ? "Your signature needed" : a.status === "Pending" ? "Waiting for client" : a.status;
 
 export const LAWYER_AGREEMENTS_CSS = `[data-lawyer-agreements].la-page{flex:1;min-height:0;overflow-y:auto;background:radial-gradient(900px 360px at 25% -80px,var(--glow),transparent 70%) no-repeat,var(--bg);padding:26px clamp(16px,3.2vw,40px) 64px;box-sizing:border-box}
 [data-lawyer-agreements].la-page>*{flex-shrink:0}
@@ -193,8 +204,11 @@ function mapAgreement(a, myId) {
         // row carries no user_id. Counting here is only the fallback.
         signedCount: a.signed_count ?? parties.filter(p => p.signed).length,
         totalParties: a.total_parties ?? parties.length,
-        needsMySig: a.status === "pending" && !!me && !me.signed,
-        date: a.created_at ? new Date(a.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "",
+        // An expired one cannot be signed: not "Needs my signature" (2026-12-09).
+        expired: !!a.expired,
+        needsMySig: a.status === "pending" && !!me && !me.signed && !a.expired,
+        declined: a.declined || null,
+        date: a.created_at ? new Date(a.created_at).toLocaleDateString("en-GB", PKT_DAY) : "",
         // An invited signer has NO user_id, so the filter keeps them -- which
         // is right -- but `full_name` may be absent, and a blank in a
         // dot-separated list reads as a missing party rather than an invited
@@ -219,6 +233,49 @@ function mapAgreement(a, myId) {
     };
 }
 
+/* Where this agreement came from, what was asked, and what followed it
+ * (2026-12-08). Read-only: the signed text below is never edited. */
+export function FollowupStrip({ doc, T, onOpen }) {
+    if (!doc) return null;
+    const box = { maxWidth: 1120, margin: "0 auto 14px", padding: "12px 16px", borderRadius: 12,
+        border: `1px solid ${T.border}`, background: T.surface, fontSize: 13.5, color: T.text, lineHeight: 1.55 };
+    const link = { background: "none", border: 0, padding: 0, color: "#5EE6B0", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5 };
+    const changes = (list) => (
+        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {list.map((c, i) => <li key={i}>{c.clause ? <b>{c.clause}: </b> : null}{c.request}</li>)}
+        </ul>
+    );
+    const parts = [];
+    if (doc.derivedFrom) parts.push(
+        <div key="from" data-derived-from>
+            {doc.derivedFrom.kind === "amend" ? "Amends " : "Revised version of "}
+            <button type="button" style={link} onClick={() => onOpen(doc.derivedFrom.agreement_id)}>{doc.derivedFrom.title || "the earlier agreement"}</button>
+        </div>);
+    if (doc.declined?.kind === "declined") parts.push(
+        <div key="dec" data-declined-reason>
+            <b>Declined by {doc.declined.by_name || "a party"}</b>
+            {doc.declined.at ? ` on ${new Date(doc.declined.at).toLocaleDateString("en-GB", PKT_DAY)}` : ""}
+            {doc.declined.reason ? ` — “${doc.declined.reason}”` : ""}
+        </div>);
+    if (doc.declined?.kind === "changes_requested") parts.push(
+        <div key="chg" data-changes-requested>
+            <b>{doc.declined.by_name || "A party"} asked for changes</b>{doc.declined.reason ? ` — ${doc.declined.reason}` : ""}
+            {changes(doc.declined.changes || [])}
+        </div>);
+    for (const r of doc.amendments || []) parts.push(
+        <div key={r.id} data-amendment-request={r.status}>
+            <b>Amendment requested by {r.by_name || "a party"}</b> · {r.status === "answered" ? "answered" : "open — the amendment comes as a new agreement to sign"}{r.note ? ` — ${r.note}` : ""}
+            {changes(r.changes || [])}
+        </div>);
+    for (const f of doc.followups || []) parts.push(
+        <div key={f.agreement_id} data-followup={f.kind}>
+            {f.kind === "amend" ? "Amended by " : "Replaced by a revised version: "}
+            <button type="button" style={link} onClick={() => onOpen(f.agreement_id)}>{f.title || "the new agreement"}</button>
+        </div>);
+    if (!parts.length) return null;
+    return <div data-followup-strip style={box}>{parts.reduce((acc, p, i) => i ? [...acc, <div key={`sep${i}`} style={{ height: 8 }} />, p] : [p], [])}</div>;
+}
+
 export function AgreementsPage() {
     const { t: T } = useTheme();
     const { user } = useAuth();
@@ -236,6 +293,11 @@ export function AgreementsPage() {
     // destructive path needs the same protection here.
     const [declineOpen, setDeclineOpen] = useState(false);
     const [declineReason, setDeclineReason] = useState("");
+    // Request changes (pending) / Request amendment (executed), 2026-12-08.
+    // Signed text is never edited: the author sends a new, linked agreement.
+    const [changeDlg, setChangeDlg] = useState(null);   // null | "changes" | "amend"
+    const [changeRows, setChangeRows] = useState([{ clause: "", request: "" }]);
+    const [changeNote, setChangeNote] = useState("");
     const [toast, setToast] = useState(null);
     const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
     // `composing` is either "new" or the draft being edited. A draft never
@@ -302,6 +364,11 @@ export function AgreementsPage() {
             }).catch(() => setLoading(false));
     }, [user?._id, page, statusFilter]);
     useEffect(() => { reload(); }, [reload]);
+    // The other side signing, declining or sending moves this page too
+    // (2026-12-09): rows and counts stayed as they were until reopened.
+    useEffect(() => onNotification(n => {
+        if (String(n?.type || "").startsWith("agreement_")) { reload(); setSummarySeq(s => s + 1); }
+    }), [reload]);
     useEffect(() => { setReadToEnd(false); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); }, [active?.id]);
     useEffect(() => { if (!doc || doc.loading) return undefined; const id = setTimeout(checkRead, 0); return () => clearTimeout(id); }, [doc, checkRead]);
     useEffect(() => {
@@ -339,7 +406,10 @@ export function AgreementsPage() {
             return;
         }
         setDoc({ loading: false, body: data.body_html ?? "", format: data.body_format,
-                 eto: data.eto_classification, error: null });
+                 eto: data.eto_classification, error: null,
+                 createdBy: data.created_by, declined: data.declined || null,
+                 derivedFrom: data.derived_from || null, followups: data.followups || [],
+                 amendments: data.amendment_requests || [] });
     }, [user?.full_name]);
 
     /* OPEN ONE AGREEMENT BY ID (2026-11-25): from a notification, or a link
@@ -371,7 +441,7 @@ export function AgreementsPage() {
     }, [user?._id, openAgreement]);
 
     // Closing without touching the address (Back already changed it).
-    const dropOpen = () => { focusSeq.current += 1; openSeq.current += 1; setActive(null); setDoc(null); setSignConsent(false); setDeclineOpen(false); setDeclineReason(""); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); };
+    const dropOpen = () => { focusSeq.current += 1; openSeq.current += 1; setActive(null); setDoc(null); setSignConsent(false); setDeclineOpen(false); setDeclineReason(""); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); setChangeDlg(null); };
     const activeRef = useRef(null);
     activeRef.current = active;
 
@@ -407,7 +477,10 @@ export function AgreementsPage() {
     }, [myId]);
 
     const doSign = async () => {
-        if (!signSig.data) {
+        // What goes is what the paper shows (2026-12-09): the ADOPTED
+        // signature, never the pad's live state -- reopening the pad to
+        // change it and cancelling used to send the half-drawn one.
+        if (!adopted?.data) {
             showToast("⚠️ Add your signature first — draw, type or upload");
             return;
         }
@@ -417,9 +490,15 @@ export function AgreementsPage() {
         }
         setBusy(true);
         const { data, error } = await signAgreement(
-            active.id, signSig.method, signSig.data, true);
+            active.id, adopted.method, adopted.data, true);
         setBusy(false);
-        if (error) { showToast("❌ " + (error.message || "Failed to sign")); return; }
+        if (error) {
+            showToast("❌ " + (error.message || "Failed to sign"));
+            // Where it stands now (2026-12-09): a declined or expired one kept
+            // saying "Review & sign".
+            reload(); setSummarySeq(n => n + 1);
+            return;
+        }
         // Step 4: the window stays open on "You're all set" (or, when someone
         // else still has to sign, on who that is). The list re-reads behind it.
         setDoneInfo({ executed: data?.status === "executed" });
@@ -446,6 +525,32 @@ export function AgreementsPage() {
         reload(); setSummarySeq(n => n + 1);
     };
 
+    const openChangeDlg = (mode) => { setChangeRows([{ clause: "", request: "" }]); setChangeNote(""); setChangeDlg(mode); setMenuOpen(false); };
+    const submitChanges = async () => {
+        // A half-filled row is reported, not silently dropped (2026-12-08).
+        const rows = changeRows.map(r => ({ clause: r.clause.trim() || null, request: r.request.trim() }))
+            .filter(r => r.clause || r.request);
+        if (rows.some(r => r.request.length < 3)) { showToast("⚠️ Each change needs a request of 3 characters or more. Finish or remove the empty one."); return; }
+        if (!rows.length) { showToast("⚠️ Write at least one change (3 characters or more)"); return; }
+        setBusy(true);
+        const res = changeDlg === "amend"
+            ? await requestAgreementAmendment(active.id, rows, changeNote)
+            : await declineAgreement(active.id, changeNote, rows);
+        setBusy(false);
+        if (res.error) { showToast("❌ " + (res.error.message || "Could not send your request")); return; }
+        if (changeDlg === "amend") {
+            showToast("Amendment requested — the author has been notified");
+            const d = res.data || {};
+            setDoc(prev => (prev ? { ...prev, amendments: d.amendment_requests || prev.amendments } : prev));
+        } else {
+            showToast("Changes requested — the agreement is closed and the author can send a revised one");
+            writeAgreementParam(null, { replace: true });
+            setActive(null);
+        }
+        setChangeDlg(null);
+        reload(); setSummarySeq(n => n + 1);
+    };
+
     const doDownload = async () => {
         setBusy(true);
         const { error } = await downloadExecutedAgreement(active.id, `${active.title || "agreement"}.pdf`);
@@ -454,7 +559,7 @@ export function AgreementsPage() {
         showToast("⬇ Downloaded");
     };
 
-    const closeModal = () => { writeAgreementParam(null); focusSeq.current += 1; openSeq.current += 1; setActive(null); setDoc(null); setSignConsent(false); setDeclineOpen(false); setDeclineReason(""); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); };
+    const closeModal = () => { writeAgreementParam(null); focusSeq.current += 1; openSeq.current += 1; setActive(null); setDoc(null); setSignConsent(false); setDeclineOpen(false); setDeclineReason(""); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); setChangeDlg(null); };
 
     const changeFilter = (next) => {
         // ONE place, because resetting the page is not optional: keeping page
@@ -467,7 +572,7 @@ export function AgreementsPage() {
     // Signing is offered only once the document is on screen.
     const signing = !!(active?.needsMySig && doc && !doc.loading && !doc.error);
     const leftToSign = active ? Math.max(0, (active.totalParties || 0) - (active.signedCount || 0)) : 0;
-    const signedOn = iso => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+    const signedOn = iso => iso ? new Date(iso).toLocaleDateString("en-GB", PKT_DAY) : "";
     const stepHead = (n, title, sub, state) => (
         <div data-sign-step={n} data-step-state={state} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
             <span aria-hidden="true" style={{ width: 28, height: 28, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 13,
@@ -500,7 +605,8 @@ export function AgreementsPage() {
 
     const needCount = summary.rows.filter(a => a.needsMySig).length;
     const tabs = folders.filter(Boolean).map(f => f.key).sort((x, y) => ["all", "action", "waiting", "completed", "declined", "drafts"].indexOf(x) - ["all", "action", "waiting", "completed", "declined", "drafts"].indexOf(y));
-    const look = a => a.needsMySig ? { c: "var(--gold)", icon: I.edit, chip: "Needs you" }
+    const look = a => a.expired ? { c: "var(--muted)", icon: I.x, chip: "Expired" }
+        : a.needsMySig ? { c: "var(--gold)", icon: I.edit, chip: "Needs you" }
         : a.status === "Executed" ? { c: "var(--brand-text)", icon: I.check, chip: "Signed" }
         : a.status === "Cancelled" ? { c: "var(--danger)", icon: I.x, chip: "Declined" }
         : a.isDraft ? { c: "var(--muted)", icon: I.fileText, chip: "Draft" }
@@ -734,6 +840,10 @@ export function AgreementsPage() {
                                     {menuOpen && (
                                         <div role="menu" onClick={e => e.stopPropagation()} style={{ position: "absolute", right: 0, top: 38, zIndex: 4, width: 230, padding: 6, borderRadius: 12,
                                             background: T.surface, border: `1px solid ${T.border}`, boxShadow: "0 20px 40px -16px rgba(0,0,0,.8)" }}>
+                                            <button type="button" role="menuitem" data-request-changes onClick={() => openChangeDlg("changes")}
+                                                style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: 8, border: 0, background: "none", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: T.text }}>
+                                                Request changes…
+                                            </button>
                                             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setDeclineOpen(true); }}
                                                 style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: 8, border: 0, background: "none", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: T.danger }}>
                                                 Decline to sign…
@@ -745,9 +855,25 @@ export function AgreementsPage() {
                                         </div>
                                     )}
                                 </div>
-                            </>) : (
+                            </>) : (<>
+                                {/* Beside the status it depends on (2026-12-08): only
+                                    once EXECUTED -- the server refuses a PDF before. */}
+                                {active.status === "Executed" && doc && !doc.loading && !doc.error && (
+                                    <button type="button" data-download-signed disabled={busy} onClick={doDownload}
+                                        title="Includes the signature record: who signed, how, when the server recorded it, and the digest of the signed text."
+                                        style={{ ...mint, height: 32, padding: "0 14px", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, opacity: busy ? 0.6 : 1, cursor: busy ? "not-allowed" : "pointer" }}>
+                                        <Icon d={I.download} size={14} /> {busy ? "Preparing…" : "Download signed copy"}
+                                    </button>
+                                )}
+                                {active.status === "Executed" && doc && !doc.loading && !doc.error && doc.createdBy && doc.createdBy !== myId && (
+                                    <button type="button" data-request-amendment disabled={busy} onClick={() => openChangeDlg("amend")}
+                                        title="Ask the author to send an amendment. This agreement stays as signed."
+                                        style={{ ...neutral, height: 32, padding: "0 12px", fontSize: 13 }}>
+                                        Request amendment
+                                    </button>
+                                )}
                                 <Badge type={STATUS_BADGE[active.status] || "gray"}>{active.status}</Badge>
-                            )}
+                            </>)}
                             <span aria-hidden="true" style={{ width: 1, height: 20, background: T.border, margin: "0 2px" }} />
                             <button onClick={closeModal} aria-label="Close" style={{ background: `${T.text}12`, border: `1px solid ${T.border}`, borderRadius: 7, width: 26, height: 26, padding: 0, cursor: "pointer", color: T.textMuted, fontSize: 11, lineHeight: 1 }}>✕</button>
                             </div>
@@ -768,20 +894,10 @@ export function AgreementsPage() {
                                             Nothing can be signed until the wording is on screen.
                                         </div>
                                     </div>
-                                ) : paper(true)}
-
-                                {/* Only once EXECUTED: the server refuses a PDF before. */}
-                                {active.status === "Executed" && doc && !doc.loading && !doc.error && (
-                                    <div style={{ maxWidth: 1120, margin: "16px auto 0" }}>
-                                        <Btn variant="secondary" disabled={busy} onClick={doDownload}>
-                                            <Icon d={I.download} size={15} /> Download signed copy
-                                        </Btn>
-                                        <div style={{ fontSize: 10.5, color: T.textFaint, marginTop: 6, lineHeight: 1.5 }}>
-                                            Includes the signature record: who signed, how, when the
-                                            server recorded it, and the digest of the signed text.
-                                        </div>
-                                    </div>
-                                )}
+                                ) : (<>
+                                    <FollowupStrip doc={doc} T={T} onOpen={(id) => openById(id)} />
+                                    {paper(true)}
+                                </>)}
                             </div>
 
                         {/* STEP 3 — the signature popup, from "Sign here". GATED ON
@@ -821,6 +937,49 @@ export function AgreementsPage() {
                                             onClick={() => { setAdopted({ ...signSig }); setSignOpen(false); }}
                                             style={{ ...mint, opacity: !signSig.data || !signConsent ? 0.45 : 1, cursor: !signSig.data || !signConsent ? "not-allowed" : "pointer" }}>
                                             Use this signature
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {changeDlg && (
+                            <div style={overlay} onClick={() => setChangeDlg(null)}>
+                                <div data-change-dialog={changeDlg} onClick={e => e.stopPropagation()} style={dialog}>
+                                    <div style={{ fontSize: 20, fontWeight: 800, color: T.text }}>
+                                        {changeDlg === "amend" ? "Request an amendment" : "Request changes"}
+                                    </div>
+                                    <div style={{ fontSize: 13.5, color: T.textMuted, marginTop: 4, lineHeight: 1.5 }}>
+                                        {changeDlg === "amend"
+                                            ? "This agreement stays exactly as signed. The author is asked to send an “Amendment to …” agreement, which everyone signs again."
+                                            : "Signed text is never edited. This closes the agreement and sends your list to the author, who can send a revised one for you to sign."}
+                                    </div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 16 }}>
+                                        {changeRows.map((r, i) => (
+                                            <div key={i} style={{ display: "grid", gridTemplateColumns: "150px 1fr auto", gap: 8, alignItems: "start" }}>
+                                                <input value={r.clause} maxLength={120} placeholder="Clause (optional)" aria-label={`Clause ${i + 1}`}
+                                                    onChange={e => setChangeRows(rs => rs.map((x, j) => j === i ? { ...x, clause: e.target.value } : x))}
+                                                    style={{ height: 40, boxSizing: "border-box", border: `1px solid ${T.border}`, borderRadius: 10, background: T.inputBg, color: T.text, fontSize: 13.5, padding: "0 10px", outline: "none", fontFamily: "inherit" }} />
+                                                <textarea value={r.request} maxLength={600} rows={2} placeholder="What should change? e.g. Fee should be PKR 35,000." aria-label={`Change ${i + 1}`}
+                                                    onChange={e => setChangeRows(rs => rs.map((x, j) => j === i ? { ...x, request: e.target.value } : x))}
+                                                    style={{ boxSizing: "border-box", border: `1px solid ${T.border}`, borderRadius: 10, background: T.inputBg, color: T.text, fontSize: 13.5, padding: "9px 10px", outline: "none", fontFamily: "inherit", resize: "vertical" }} />
+                                                <button type="button" aria-label="Remove this change" disabled={changeRows.length === 1}
+                                                    onClick={() => setChangeRows(rs => rs.filter((_, j) => j !== i))}
+                                                    style={{ ...neutral, height: 40, width: 40, padding: 0, opacity: changeRows.length === 1 ? 0.4 : 1 }}>✕</button>
+                                            </div>
+                                        ))}
+                                        {changeRows.length < 10 && (
+                                            <button type="button" onClick={() => setChangeRows(rs => [...rs, { clause: "", request: "" }])}
+                                                style={{ ...neutral, alignSelf: "flex-start", height: 34, fontSize: 13 }}>+ Add another change</button>
+                                        )}
+                                        <input value={changeNote} maxLength={changeDlg === "amend" ? 1000 : 2000} onChange={e => setChangeNote(e.target.value)}
+                                            placeholder="Note for the author (optional)"
+                                            style={{ height: 40, boxSizing: "border-box", border: `1px solid ${T.border}`, borderRadius: 10, background: T.inputBg, color: T.text, fontSize: 13.5, padding: "0 10px", outline: "none", fontFamily: "inherit" }} />
+                                    </div>
+                                    <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16 }}>
+                                        <button type="button" disabled={busy} onClick={() => setChangeDlg(null)} style={neutral}>Cancel</button>
+                                        <button type="button" data-submit-changes disabled={busy} onClick={submitChanges} style={mint}>
+                                            {busy ? "Sending…" : changeDlg === "amend" ? "Send amendment request" : "Send changes & close"}
                                         </button>
                                     </div>
                                 </div>

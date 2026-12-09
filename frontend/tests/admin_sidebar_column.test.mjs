@@ -149,8 +149,8 @@ test("Users: the Sidebar panel closes when the page scrolls; closing Edit re-rea
 test("admin dashboard: KYC and 'active' lines take the theme's colours in dark themes", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("../src/components/admin/AdminDashboard.jsx", import.meta.url), "utf8");
-    const dark = src.split("\n").find(l => l.includes("--db-ink:var(--ak-ink)"));
-    assert.match(dark, /--db-ok:var\(--ak-brand\)/);
-    assert.match(dark, /--db-warn:var\(--ak-gold\)/);
+    // 2026-12-09: the dashboard is styled from the shared --ak-* theme vars only.
+    assert.match(src, /color: pendingKYC \? "var\(--ak-gold\)" : "var\(--ak-brand\)"/);
+    assert.match(src, /\.db-kpi \.s b\{color:var\(--ak-brand\)/);
     assert.doesNotMatch(src, /color: pendingKYC \? "#/, "the KYC line is hard-coded again");
 });

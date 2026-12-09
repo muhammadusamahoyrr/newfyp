@@ -14,6 +14,7 @@ import {
     listResearchConversations, createResearchConversation,
     getResearchConversation, renameResearchConversation,
     archiveResearchConversation, deleteResearchConversation,
+    attachResearchDocument,
 } from "@/lib/api.js";
 import {
     toResearchMessages, groupConversations, readActiveSession,
@@ -61,11 +62,9 @@ export function lawyerCitationCaption(c) {
 /* About eight lines of 15px text; longer questions scroll inside the box. */
 const MAX_QUERY_HEIGHT = 200;
 
-/* Calibrated-confidence bands from the server (ai/answer_confidence.py).
-   The lawyer surface shows the band AND the raw figure AND which evidence source
-   produced it — a research user needs the number; a client does not. */
-const CONF_LABEL = { high: "High", moderate: "Moderate", low: "Low" };
-const CONF_COLOR = { high: "#22c55e", moderate: "#f59e0b", low: "#ef4444" };
+/* The confidence band ("Low confidence · 20% (evidence: llm)") is no longer
+   shown under answers (2026-12-07): the figure read as a verdict on the answer
+   and confused more than it told. It is still stored with each message. */
 
 /* Per-claim support verdicts (answer_citations.py). The lawyer wording states
    the legal question precisely rather than reassuringly: "supported" means the
@@ -546,6 +545,19 @@ function AILegalScreen() {
     const apiCasesRef = useRef(apiCases);
     apiCasesRef.current = apiCases;
     const [query, setQuery] = useState("");
+    // A document attached in the box (2026-12-07), as in any chat assistant:
+    // {id, filename} once read, {uploading, filename} while it is, or
+    // {error} when it could not be read. It stays attached for follow-up
+    // questions until removed or the conversation changes.
+    const [attachment, setAttachment] = useState(null);
+    const fileInputRef = useRef(null);
+    const pickFile = async (file) => {
+        if (!file) return;
+        setAttachment({ uploading: true, filename: file.name });
+        const { data, error } = await attachResearchDocument(file);
+        if (data?.id) setAttachment({ id: data.id, filename: data.filename || file.name, truncated: !!data.truncated });
+        else setAttachment({ filename: file.name, error: error?.message || error?.detail || "This file could not be read." });
+    };
     const queryRef = useRef(null);
     // The box fits its text on every change (typing, a prefill, the clear
     // after sending) up to MAX_QUERY_HEIGHT, then scrolls (2026-11-23).
@@ -911,6 +923,7 @@ function AILegalScreen() {
         setOlderCursor(thread.olderCursor);
         setHasOlder(thread.hasOlder);
         sessionIdRef.current = id;
+        setAttachment(null);
         boundCaseRef.current = header?.case_id || null;
         setCaseNotice(null);
         if (adopt && boundCaseRef.current !== wantedCaseRef.current) {
@@ -951,6 +964,7 @@ function AILegalScreen() {
         setSessionId(data.session_id);
         writeActiveSession("research", user?._id, data.session_id);
         setMsgs([]);
+        setAttachment(null);
         setPendingQuestion(null);
         return data.session_id;
         // Depends on the user because it WRITES the remembered-session key,
@@ -1037,6 +1051,9 @@ function AILegalScreen() {
         const fromBox = typeof override !== "string";
         const q = (fromBox ? query : override).trim();
         if (!q || loading || startingRef.current) return;
+        if (attachment?.uploading) return;
+        // Only a document that was read goes with the question.
+        const att = attachment?.id ? attachment : null;
         // The conversation is the unit of storage AND the LangGraph thread key,
         // so a turn cannot run before one exists.
         let sid = sessionIdRef.current;
@@ -1049,11 +1066,15 @@ function AILegalScreen() {
             startingRef.current = true;
             try { sid = await startConversation(wantedCaseId); }
             finally { startingRef.current = false; }
+            // Starting a conversation clears the box's attachment; this
+            // question was asked with it, so it stays.
+            if (att) setAttachment(att);
             if (!sid) { setMsgs(p => [...p, { role: "assistant", content: "Could not start a conversation. Your question is still in the box — please try again." }]); return; }
         }
         if (fromBox) setQuery("");
         const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        setMsgs(p => [...p, { role: "user", content: q, time: now }]);
+        setMsgs(p => [...p, { role: "user", content: q, time: now,
+            ...(att ? { attachment: { id: att.id, filename: att.filename } } : {}) }]);
         // The list comes from the server — the first question becomes the
         // conversation's title, which is why a send changes what it shows.
         setTimeout(refreshHistory, 400);
@@ -1115,6 +1136,7 @@ function AILegalScreen() {
                         // up, which now surfaces as a generic "case not
                         // available" rather than working by accident.
                         case_id: activeCaseObj?._id || null,
+                        attachment_id: att?.id || null,
                         signal: a.controller?.signal || null,
                     });
                 } finally {
@@ -1213,6 +1235,8 @@ function AILegalScreen() {
                     // looking at an answer could neither open its provenance
                     // nor quote it when reporting a bad one.
                     requestId: data.request_id || "",
+                    // Set when the answer was read from an attached document.
+                    document: data.document || null,
                 });
             }
         } catch (e) {
@@ -1308,6 +1332,33 @@ function AILegalScreen() {
     const composer = (
         <>
                 <div className="ai-box">
+                    <input ref={fileInputRef} type="file" hidden data-attach-input
+                        accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                        onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; pickFile(f); }} />
+                    {attachment && (
+                        <div data-attach-chip={attachment.error ? "error" : attachment.uploading ? "reading" : "ready"}
+                            style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 8px", padding: "7px 10px",
+                                borderRadius: 10, border: `1px solid ${attachment.error ? "#ef444455" : t.border}`,
+                                background: attachment.error ? "#ef444412" : t.cardHi, maxWidth: "100%" }}>
+                            <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={attachment.error ? "#ef4444" : t.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+                            <span style={{ minWidth: 0, flex: 1, fontSize: 13, color: t.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                <b>{attachment.filename}</b>
+                                <span style={{ color: attachment.error ? "#ef4444" : t.textMuted, marginLeft: 8 }}>
+                                    {attachment.uploading ? "Reading the file…"
+                                        : attachment.error ? attachment.error
+                                        : attachment.truncated ? "Attached · long file, the first part is read"
+                                        : "Attached · ask anything about it"}
+                                </span>
+                            </span>
+                            {!attachment.uploading && (
+                                <button type="button" data-attach-remove aria-label="Remove the attached document" title="Remove"
+                                    onClick={() => setAttachment(null)}
+                                    style={{ width: 24, height: 24, display: "grid", placeItems: "center", border: 0, borderRadius: 6, background: "transparent", color: t.textMuted, cursor: "pointer" }}>
+                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     {/* Grows with the question, like the client chat (2026-11-23):
                         Enter sends, Shift+Enter makes a new line; past
@@ -1334,9 +1385,9 @@ function AILegalScreen() {
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                         {/* What answers: the research assistant, on the corpus. */}
                         <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        {setPage && (
-                            <button type="button" className="ai-attach" onClick={() => setPage("doc-analyzer")}
-                                aria-label="Attach a document" title="Attach a document (opens Document review)">
+                        {(
+                            <button type="button" className="ai-attach" data-attach-open onClick={() => fileInputRef.current?.click()}
+                                aria-label="Attach a document" title="Attach a document (PDF, Word or text)">
                                 <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>
                             </button>
                         )}
@@ -1755,6 +1806,17 @@ function AILegalScreen() {
                                                     Clarification needed
                                                 </div>
                                             )}
+                                            {m.role === "user" && m.attachment?.filename && (
+                                                <div data-msg-attachment style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, marginBottom: 4, opacity: 0.9 }}>
+                                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+                                                    {m.attachment.filename}
+                                                </div>
+                                            )}
+                                            {m.role === "assistant" && m.document?.filename && !m.streaming && (
+                                                <div data-from-document style={{ fontSize: 11, color: t.primary, fontWeight: 800, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                                                    From your document · {m.document.filename}
+                                                </div>
+                                            )}
                                             {/* Labelled: not from the verified library (ai/general_guidance.py). */}
                                             {m.role === "assistant" && m.convergenceStatus === "general_guidance" && !m.streaming && (
                                                 <div data-general-guidance style={{ fontSize: 11, color: "#e8b84b", fontWeight: 800, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" }}>
@@ -1986,7 +2048,7 @@ function AILegalScreen() {
                                                             ? (error ? { ...x, rateError: true } : { ...x, rated: r, rateError: false })
                                                             : x)))}
                                                         onRegenerate={question ? () => send(question) : null} />
-                                                    {m.requestId && (
+                                                    {m.requestId && !m.document && (
                                                         <span data-msg-actions style={{ "--ma-ink": t.textMuted, "--ma-strong": t.text, "--ma-hover": t.border }}>
                                                             <AuditButton open={!!m.auditOpen}
                                                                 onToggle={() => setMsgs(prev => prev.map(
@@ -2000,14 +2062,6 @@ function AILegalScreen() {
                                         {m.time && (
                                             <div style={{ fontSize: 10, color: t.textFaint, marginTop: 4, textAlign: m.role === "user" ? "right" : "left", display: "flex", alignItems: "center", gap: 8, justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
                                                 {m.time}
-                                                {/* A band only when there is one (2026-10-19). */}
-                                                {m.role === "assistant" && !m.streaming && !m.clarification && !m.notice && m.content && m.confidenceBand && (
-                                                    <span style={{ color: CONF_COLOR[m.confidenceBand] || t.textFaint }}
-                                                          title={m.modelConfidence != null ? `model self-report: ${Math.round(m.modelConfidence * 100)}% (diagnostic, not calibrated)` : undefined}>
-                                                        ⬤ {CONF_LABEL[m.confidenceBand]} confidence · {Math.round(m.confidence * 100)}%
-                                                        {m.arbitrationSource ? ` (evidence: ${m.arbitrationSource})` : ""}
-                                                    </span>
-                                                )}
                                                 {/* Names this turn's audit record. Shown on
                                                     clarifications too — a clarifying question is
                                                     an emitted output with a record of its own. */}
@@ -2019,7 +2073,7 @@ function AILegalScreen() {
                                                     // failure that has not
                                                     // happened.
                                                     if (m.role !== "assistant"
-                                                        || m.streaming) return null;
+                                                        || m.streaming || m.document) return null;
                                             // Nothing at all when the record is
                                             // safely written — which is almost
                                             // always. A badge on every answer

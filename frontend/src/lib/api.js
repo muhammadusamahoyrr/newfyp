@@ -407,10 +407,23 @@ export async function intakeGet(sessionToken) {
   return apiFetch(`/intake/${sessionToken}`);
 }
 
-export async function uploadIntakeEvidence(sessionToken, file) {
+/* The intake behind one of the client's own cases (2026-12-09). */
+export async function intakeForCase(caseId) {
+  return apiFetch(`/intake/for-case/${encodeURIComponent(caseId)}`);
+}
+
+// `docId`: the suggested document this file is for (2026-12-08). Stored on the
+// server so the checklist still shows the file beside it after a refresh.
+export async function uploadIntakeEvidence(sessionToken, file, docId = null) {
   const formData = new FormData();
   formData.append('file', file);
+  if (docId) formData.append('doc_id', docId);
   return apiFetchMultipart(`/intake/${sessionToken}/evidence`, formData);
+}
+
+// Keep a file as general evidence: it is no longer tied to a checklist item.
+export async function unlinkIntakeEvidence(sessionToken, fileId) {
+  return apiFetch(`/intake/${sessionToken}/evidence/${fileId}/unlink`, { method: 'POST' });
 }
 
 export async function getIntakeOcrReview(sessionToken, fileId) {
@@ -437,6 +450,25 @@ export async function intakeClarify(sessionToken, answer = null, language = null
   return apiFetch(`/intake/${sessionToken}/clarify`, {
     method: 'POST',
     body: JSON.stringify(language ? { answer, language } : { answer }),
+  });
+}
+
+// Sub-type short forms, suggested documents and next steps (2026-12-08).
+// Static per server version: fetched once per page load and cached.
+let _intakeFormsCache = null;
+export async function intakeForms() {
+  if (_intakeFormsCache) return { data: _intakeFormsCache, error: null };
+  const res = await apiFetch('/intake/forms');
+  if (res?.data && !res.error) _intakeFormsCache = res.data;
+  return res;
+}
+
+// "Your story may be a different kind of case" -- a soft suggestion only.
+// The client's choice is never changed by the server.
+export async function intakeCategoryCheck(sessionToken, story, language = null) {
+  return apiFetch(`/intake/${sessionToken}/category-check`, {
+    method: 'POST',
+    body: JSON.stringify(language ? { story, language } : { story }),
   });
 }
 
@@ -482,6 +514,11 @@ async function apiFetchMultipart(path, formData, extraHeaders = {}) {
 // ─── Voice / STT ─────────────────────────────────────────────────────────────
 // language: "ur" | "en" | "auto" (the server's default). The text comes back
 // in that language: Urdu script or English, never Hindi/Devanagari.
+/** Urdu-script transcript -> Roman Urdu (letters only). {text, changed}; an error keeps the Urdu. */
+export async function romanizeText(text) {
+  return apiFetch('/voice/romanize', { method: 'POST', body: JSON.stringify({ text }) });
+}
+
 export async function transcribeAudio(audioBlob, { language } = {}) {
   const formData = new FormData();
   const filename = audioBlob.type === 'audio/wav' ? 'recording.wav' : 'recording.webm';
@@ -552,8 +589,12 @@ export async function acceptAppointmentSuggestion(appointmentId, { scheduledAt, 
 export async function getThreadSummary(ids = []) {
   return apiFetch(`/appointment-threads/summary?ids=${encodeURIComponent(ids.join(','))}`);
 }
-export async function markThreadRead(id) {
-  return apiFetch(`/appointment-threads/${encodeURIComponent(id)}/read`, { method: 'POST' });
+/* `upTo`: the newest message the reader had loaded (2026-12-09). */
+export async function markThreadRead(id, upTo = null) {
+  return apiFetch(`/appointment-threads/${encodeURIComponent(id)}/read`, {
+    method: 'POST',
+    ...(upTo ? { body: JSON.stringify({ up_to: upTo }) } : {}),
+  });
 }
 
 /* The lawyer's Clients index (2026-10-19): stages and counts computed on the
@@ -753,10 +794,12 @@ export async function listMessages(caseId) {
   return apiFetch(`/cases/${caseId}/messages`);
 }
 
-export async function sendMessage(caseId, text) {
+/* `clientKey`: one per message typed (2026-12-09). A retry after a lost
+ * reply sends the SAME key, and the server returns the stored message. */
+export async function sendMessage(caseId, text, clientKey = null) {
   return apiFetch(`/cases/${caseId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(clientKey ? { text, client_key: clientKey } : { text }),
   });
 }
 
@@ -842,6 +885,27 @@ export async function submitReview(lawyer_id, stars, comment) {
 // { can_review, already_reviewed, reason }.
 export async function getReviewEligibility(lawyer_id) {
   return apiFetch(`/lawyers/${encodeURIComponent(lawyer_id)}/review-eligibility`);
+}
+
+/* Review moderation (2026-12-09). */
+export async function deleteMyReview(lawyer_id) {
+  return apiFetch(`/lawyers/${encodeURIComponent(lawyer_id)}/review`, { method: 'DELETE' });
+}
+export async function getMyLawyerReviews(page = 1) {
+  return apiFetch(`/lawyers/reviews/mine?page=${page}`);
+}
+export async function reportLawyerReview(review_id, reason) {
+  return apiFetch(`/lawyers/reviews/${encodeURIComponent(review_id)}/report`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  });
+}
+export async function adminReportedReviews() {
+  return apiFetch('/admin/reviews/reported');
+}
+export async function adminModerateReview(review_id, hide) {
+  return apiFetch(`/admin/reviews/${encodeURIComponent(review_id)}/moderate`, {
+    method: 'POST', body: JSON.stringify({ hide }),
+  });
 }
 
 export async function getLawyerReviews(lawyer_id, { page = 1, page_size = 10 } = {}) {
@@ -965,7 +1029,7 @@ export async function setMeetingLink(id, meeting_link) {
   });
 }
 
-export async function confirmAppointment(id, { schedule_version, meeting_link } = {}) {
+export async function confirmAppointment(id, { schedule_version, meeting_link, allow_clash } = {}) {
   return apiFetch(`/appointments/${id}/confirm`, {
     method: 'PATCH',
     // The schedule the lawyer was SHOWN. Required by the server: a client can
@@ -974,8 +1038,11 @@ export async function confirmAppointment(id, { schedule_version, meeting_link } 
     // the lawyer never saw.
     // The joining link belongs here, not at completion — a link that
     // arrives once the consultation is over is not a joining link.
+    // allow_clash (2026-12-09): the lawyer ticked "accept anyway" over a
+    // hearing or diary clash; without it the server refuses a clash.
     body: JSON.stringify({ schedule_version,
-      ...(meeting_link ? { meeting_link } : {}) }),
+      ...(meeting_link ? { meeting_link } : {}),
+      ...(allow_clash ? { allow_clash: true } : {}) }),
   });
 }
 
@@ -1028,6 +1095,20 @@ export async function fetchDocumentPreviewUrl(doc_id) {
 }
 
 // Streams a Response body to a browser download. Shared by the PDF endpoints.
+/* The client's intake behind a case, for the hired lawyer (2026-12-09). */
+export async function getCaseIntake(caseId) {
+  return apiFetch(`/cases/${encodeURIComponent(caseId)}/intake`);
+}
+
+export async function downloadCaseIntakeEvidence(caseId, fileId, filename) {
+  const { data: res, error } = await apiFetch(
+    `/cases/${encodeURIComponent(caseId)}/intake/evidence/${encodeURIComponent(fileId)}`,
+    { returnResponse: true },
+  );
+  if (error) return { error: error.message || 'Download failed' };
+  return _saveBlob(res, filename || 'evidence');
+}
+
 async function _saveBlob(res, filename) {
   let blob;
   try {
@@ -1140,10 +1221,11 @@ export async function citatorJudgment(id) {
 
 // `engagement_id` is REQUIRED: the Hire this fee is billed under. The server
 // validates it against the case, the lawyer and the client (§17 R5-5).
-export async function createFeeRequest({ case_id, amount, purpose, note, hearing_id, engagement_id }) {
+export async function createFeeRequest({ case_id, amount, purpose, note, hearing_id, engagement_id, request_id }) {
   return apiFetch('/payments/fee-request', {
     method: 'POST',
-    body: JSON.stringify({ case_id, amount, purpose, note, hearing_id, engagement_id }),
+    // request_id (2026-12-09): a retry after a lost reply returns the first fee.
+    body: JSON.stringify({ case_id, amount, purpose, note, hearing_id, engagement_id, request_id }),
   });
 }
 
@@ -1159,6 +1241,19 @@ export async function paymentSummary() {
 
 export async function getPayment(id) {
   return apiFetch(`/payments/${id}`);
+}
+
+// The lawyer withdraws an unpaid fee (2026-12-09).
+export async function cancelFeeRequest(id, reason = null) {
+  return apiFetch(`/payments/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+
+// Support records a refund made in the gateway, or clears a review flag (2026-12-09).
+export async function adminRecordRefund(id, note, scope = 'full') {
+  return apiFetch(`/admin/payments/${id}/refund`, { method: 'POST', body: JSON.stringify({ note, scope }) });
+}
+export async function adminClearPaymentReview(id) {
+  return apiFetch(`/admin/payments/${id}/review-done`, { method: 'POST' });
 }
 
 export async function startCheckout(id) {
@@ -1230,6 +1325,63 @@ export async function adminSetTemplatePlan(templateType, plan) {
 
 export async function adminSetTemplatePaid(templateType, paid) {
   return apiFetch(`/admin/templates/${encodeURIComponent(templateType)}`, { method: 'PUT', body: JSON.stringify({ paid }) });
+}
+
+// Who sees a template (2026-12-08): built-in "clients" | "hidden"; an uploaded
+// one also "lawyers" | "both".
+export async function adminSetTemplateAudience(templateType, audience) {
+  return apiFetch(`/admin/templates/${encodeURIComponent(templateType)}`, { method: 'PUT', body: JSON.stringify({ audience }) });
+}
+
+// Admin-uploaded templates (2026-12-08). parse reads a .docx and saves nothing.
+export async function adminParseTemplate(file) {
+  const fd = new FormData();
+  fd.append('file', file);
+  return apiFetchMultipart('/admin/templates/parse', fd);
+}
+
+export async function adminCreateUploadedTemplate({ label, category, audience, plan, body_html, filename }) {
+  return apiFetch('/admin/templates/uploaded', {
+    method: 'POST', body: JSON.stringify({ label, category, audience, plan, body_html, filename: filename || null }),
+  });
+}
+
+export async function adminGetUploadedTemplate(id) {
+  return apiFetch(`/admin/templates/uploaded/${encodeURIComponent(id)}`);
+}
+
+export async function adminUpdateUploadedTemplate(id, patch) {
+  return apiFetch(`/admin/templates/uploaded/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(patch) });
+}
+
+// An uploaded copy (Hidden) of any template (2026-12-09).
+export async function adminCopyTemplate(templateType) {
+  return apiFetch(`/admin/templates/${encodeURIComponent(templateType)}/copy`, { method: 'POST' });
+}
+
+export async function adminDeleteUploadedTemplate(id) {
+  return apiFetch(`/admin/templates/uploaded/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// The lawyers' template library as the admin left it (2026-12-09): hidden
+// ones are not listed; one on a plan above the lawyer's comes without text.
+export async function listLawyerTemplates() {
+  return apiFetch('/documents/lawyer-templates');
+}
+
+// The admin's uploaded templates this user's role is shown (lawyers' Legal
+// Drafting), each with its text unless its plan locks it.
+export async function listUploadedTemplates() {
+  return apiFetch('/documents/uploaded-templates');
+}
+
+// A new document from an uploaded template, with the details filled in.
+export async function draftFromUploadedTemplate(id, { fields = {}, html = null, caseId = null } = {}, key) {
+  return apiFetch(`/documents/v2/uploaded-templates/${encodeURIComponent(id)}/draft`, {
+    method: 'POST',
+    headers: v2Headers(key),
+    body: JSON.stringify({ fields, html, case_id: caseId }),
+  });
 }
 
 export async function createShareLink(docId, revisionId = null) {
@@ -1643,6 +1795,14 @@ export async function declineEngagementTerms(engagement_id, reason) {
 
 // Either party. Without `one_sided` the first call proposes and the second
 // (from the other party) confirms.
+// A lawyer closes their own walk-in case (2026-12-09).
+export async function closeWalkInCase(case_id, { note } = {}) {
+  return apiFetch(`/cases/${case_id}/close-walk-in`, {
+    method: 'POST',
+    body: JSON.stringify({ note: note || null }),
+  });
+}
+
 export async function completeEngagement(engagement_id, { note, one_sided } = {}) {
   return _changesEngagement(apiFetch(`/engagements/${engagement_id}/complete`, {
     method: 'PATCH',
@@ -1694,8 +1854,13 @@ export async function markNotificationRead(notification_id) {
   return apiFetch(`/notifications/${notification_id}/read`, { method: 'PATCH' });
 }
 
-export async function markAllNotificationsRead() {
-  return apiFetch('/notifications/read-all', { method: 'POST' });
+/* `before`: the newest notice the reader had loaded (2026-12-09), so one that
+ * arrived while they looked is not marked read unseen. Optional. */
+export async function markAllNotificationsRead(before = null) {
+  return apiFetch('/notifications/read-all', {
+    method: 'POST',
+    ...(before ? { body: JSON.stringify({ before }) } : {}),
+  });
 }
 
 // ─── Agreements ───────────────────────────────────────────────────────────────
@@ -1717,14 +1882,31 @@ export async function markAllNotificationsRead() {
  */
 export async function createAgreement({ title, body_html, body_format, party_ids, case_id,
                                         method, signature_data, consent,
-                                        idempotency_key }) {
+                                        idempotency_key, derived_from }) {
   return apiFetch('/agreements', {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotency_key || idempotencyKey() },
     // `body_format` only when given: absent means plain text, as before.
+    // `derived_from` (2026-12-08): { agreement_id, kind: "revise" | "amend" }.
     body: JSON.stringify({ title, body_html, ...(body_format ? { body_format } : {}),
-                           party_ids, case_id, method, signature_data, consent }),
+                           party_ids, case_id, method, signature_data, consent,
+                           ...(derived_from ? { derived_from } : {}) }),
   });
+}
+
+/* Request changes / amendments (2026-12-08). Signed text is never edited:
+ * changes on a PENDING agreement end it with a list for the author; an
+ * amendment request on an EXECUTED one changes nothing and asks the author to
+ * send an "Amendment to ..." agreement. `changes`: [{ clause?, request }]. */
+export async function requestAgreementAmendment(agreement_id, changes, note = null) {
+  return apiFetch(`/agreements/${encodeURIComponent(agreement_id)}/amendment-request`, {
+    method: 'POST',
+    body: JSON.stringify({ changes, note: (note || '').trim() || null }),
+  });
+}
+
+export async function getAgreementPrefill(agreement_id, mode) {
+  return apiFetch(`/agreements/${encodeURIComponent(agreement_id)}/prefill?mode=${encodeURIComponent(mode)}`);
 }
 
 /* The canonical form of a rich agreement body. The builder shows THIS at Review
@@ -1762,6 +1944,18 @@ export async function declineAgreementByInvitation({ token, reason }) {
     method: 'POST',
     body: JSON.stringify({ token, reason }),
   });
+}
+
+/* The executed copy, for an invited signer who signed (2026-12-09). They have
+ * no account, so the account route could never serve them. Token in the BODY. */
+export async function downloadExecutedByInvitation(token) {
+  const { data: res, error } = await apiFetch('/agreements/invitation/executed-pdf', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+    returnResponse: true,
+  });
+  if (error) return { error: error.message || error.detail || 'Download failed' };
+  return _saveBlob(res, 'signed-agreement.pdf');
 }
 
 /* A FRESH LINK for an invited signer whose old one never arrived — filtered by
@@ -1807,11 +2001,12 @@ export async function signAgreement(agreement_id, method, signature_data, consen
 // reach. A legal product that lets someone commit but not refuse is one-sided.
 //
 // `reason` is optional and bounded at 2000 chars server-side (AgreementDecline).
-export async function declineAgreement(agreement_id, reason = null) {
+export async function declineAgreement(agreement_id, reason = null, changes = null) {
   const trimmed = typeof reason === 'string' ? reason.trim() : '';
   return apiFetch(`/agreements/${agreement_id}/decline`, {
     method: 'POST',
-    body: JSON.stringify({ reason: trimmed || null }),
+    body: JSON.stringify({ reason: trimmed || null,
+                           ...(changes && changes.length ? { changes } : {}) }),
   });
 }
 
@@ -2128,7 +2323,14 @@ export async function quickNotice(text, template_type = 'legal_notice', fields =
 }
 
 // RAG-grounded research (LangGraph pipeline) — returns { answer, citations, confidence } or a clarification question.
-export async function aiResearch(message, session_id, { language = 'en', province = null, history = [], case_id = null, client_message_id = null, signal = null } = {}) {
+/** Attach a document to the lawyer's research chat; returns {id, filename, chars, truncated}. */
+export async function attachResearchDocument(file) {
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  return apiFetchMultipart('/ai/research/attachments', fd);
+}
+
+export async function aiResearch(message, session_id, { language = 'en', province = null, history = [], case_id = null, client_message_id = null, attachment_id = null, signal = null } = {}) {
   // `case_id` only — never case facts. The server fetches the case, checks the
   // caller is assigned to it, and whitelists the fields that reach the model.
   // Sending facts from here meant the browser decided what the model believed
@@ -2144,7 +2346,7 @@ export async function aiResearch(message, session_id, { language = 'en', provinc
     // browser used to decide what the model believed had already been said —
     // a tab could drop an assistant message or invent one — and a reopened
     // conversation carried no history at all.
-    body: JSON.stringify({ message, session_id, language, province, history, case_id, client_message_id }),
+    body: JSON.stringify({ message, session_id, language, province, history, case_id, client_message_id, ...(attachment_id ? { attachment_id } : {}) }),
     // Lets the caller impose a deadline and offer a Stop. Aborting only ends
     // the WAIT — the turn keeps running on the server until it is cancelled
     // there, which is what `cancelResearchTurn` is for.
@@ -2473,11 +2675,12 @@ export async function publishDraftAsDocumentV2(
  * here", not a failure worth showing a lawyer mid-draft.
  */
 export async function pleadingUrduDocumentV2(
-  { urdu_text, title_ur = '', court_ur = '', english_label = '' }, key,
+  { urdu_text, title_ur = '', court_ur = '', english_label = '', case_id = null }, key,
 ) {
   const created = await createDocumentV2({
     templateType: 'urdu_pleading',
     title: title_ur || english_label || 'Court Urdu pleading',
+    caseId: case_id || null,          // on the case it was written under (2026-12-09)
   }, key);
   if (created.error) {
     return { error: created.error, status: created.status,
@@ -2575,8 +2778,10 @@ export async function adminDeleteUser(userId) {
   return apiFetch(`/admin/users/${userId}`, { method: 'DELETE' });
 }
 
-export async function adminListCases({ page = 1, pageSize = 20, status, search, stale = false } = {}) {
+export async function adminListCases({ page = 1, pageSize = 20, status, search, stale = false, lawyerId, clientId } = {}) {
   const q = new URLSearchParams({ page, page_size: pageSize });
+  if (lawyerId) q.set('lawyer_id', lawyerId);     // one lawyer's cases (2026-12-09)
+  if (clientId) q.set('client_id', clientId);     // one client's cases
   if (status && status !== 'all') q.set('status', status);
   if (search) q.set('search', search);
   // Live cases with no update for 30+ days, counted by the server (2026-12-05).

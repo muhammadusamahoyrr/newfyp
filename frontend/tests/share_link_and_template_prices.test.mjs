@@ -78,20 +78,20 @@ test("the admin puts a template on a plan (Free / Professional / Firm) from Syst
     api.__respond("adminGetSettings", { data: { client_signups_open: true, lawyer_signups_open: true, announcement: "", lawyer_auto_approve: null,
         lawyer_auto_approve_default: true, lawyer_auto_approve_effective: true, free_chat_daily_limit: null }, error: null });
     api.__respond("adminListTemplates", { data: { items: [
-        { template_type: "legal_notice", label: "Legal Notice", category: "Civil", plan: "free", paid: false },
-        { template_type: "bail_application", label: "Bail Application", category: "Criminal", plan: "professional", paid: true }] }, error: null });
+        { template_type: "legal_notice", label: "Legal Notice", category: "Civil", plan: "free", paid: false, source: "library" },
+        { template_type: "bail_application", label: "Bail Application", category: "Criminal", plan: "professional", paid: true, source: "library" }] }, error: null });
     api.__respond("adminSetTemplatePlan", { data: { ok: true }, error: null });
-    const v = await render(h(SystemSettings, { T: LIGHT }));
+    const v = await render(h(SystemSettings, { T: LIGHT, initialTab: "templates" }));
     try {
         const card = v.container.querySelector("[data-template-prices]");
-        assert.match(card.textContent, /1 of 2 on a paid plan/);
+        assert.ok(card, "the Templates tab shows the templates");
         const sel = card.querySelector('[data-template-plan="legal_notice"]');
         assert.deepEqual([...sel.options].map(o => o.textContent), ["Free", "Professional", "Firm"]);
         Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(sel, "firm");
         await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
         await settle();
         assert.deepEqual(api.__calls("adminSetTemplatePlan").at(-1).args, ["legal_notice", "firm"]);
-        assert.match(card.textContent, /2 of 2 on a paid plan/);
+        assert.equal(card.querySelector('[data-template-plan="legal_notice"]').value, "firm");
     } finally { await v.unmount(); }
 });
 

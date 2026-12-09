@@ -1,5 +1,5 @@
 """
-Demo data for the Documents flow (2026-10-09): Test Client <-> Test Lawyer.
+Demo data for the Documents flow (2026-10-09): the testclient@ <-> testlawyer@ demo accounts.
 
 WHY THIS EXISTS
 ---------------
@@ -82,8 +82,8 @@ async def _users():
     lawyer = await users.find_one({"email": LAWYER_EMAIL})
     if not client or not lawyer:
         raise SystemExit(f"REFUSED: {CLIENT_EMAIL} and {LAWYER_EMAIL} must both exist.")
-    return ({"_id": client["_id"], "role": "client", "full_name": client.get("full_name", "Test Client")},
-            {"_id": lawyer["_id"], "role": "lawyer", "full_name": lawyer.get("full_name", "Test Lawyer")})
+    return ({"_id": client["_id"], "role": "client", "full_name": client.get("full_name") or "Client"},
+            {"_id": lawyer["_id"], "role": "lawyer", "full_name": lawyer.get("full_name") or "Lawyer"})
 
 
 async def remove() -> dict:
@@ -119,6 +119,8 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
 
     now = datetime.now(timezone.utc)
     cid, lid = client["_id"], lawyer["_id"]
+    # The client's CURRENT name goes into the documents (2026-12-07).
+    cname = client["full_name"]
 
     # ── two cases, each with an ACCEPTED engagement (what sharing requires) ──
     cases = [
@@ -163,7 +165,7 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
 
     # 1. Case document, waiting for the lawyer: urgent, with the client's note.
     d1, r1 = await doc(client, "legal_notice", "Legal notice — unpaid rent (Gulberg flat)", {
-        "sender_name": "Test Client", "sender_address": "House 12, Street 4, Model Town, Lahore",
+        "sender_name": cname, "sender_address": "House 12, Street 4, Model Town, Lahore",
         "recipient_name": "Mr. Kamran Aslam", "recipient_address": "Flat 3-B, Gulberg III, Lahore",
         "notice_body": "You have occupied the flat as a tenant since March 2025 and have not paid the "
                        "agreed monthly rent of Rs. 65,000 for the last eight months.",
@@ -175,7 +177,7 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
     # 2. Case document, returned with the lawyer's note.
     d2, r2 = await doc(client, "plaint_civil", "Plaint — recovery of Rs. 850,000", {
         "court_name": "Court of the Senior Civil Judge, Lahore",
-        "plaintiff_name": "Test Client", "plaintiff_address": "House 12, Street 4, Model Town, Lahore",
+        "plaintiff_name": cname, "plaintiff_address": "House 12, Street 4, Model Town, Lahore",
         "defendant_name": "Mr. Faisal Mehmood", "defendant_address": "Shop 7, Liberty Market, Lahore",
         "facts": "The plaintiff lent the defendant Rs. 850,000 by cheque on 10 January 2025, to be "
                  "returned within six months. Despite repeated requests the amount was not returned.",
@@ -188,7 +190,7 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
 
     # 3. No case: approved.
     d3, r3 = await doc(client, "nda", "NDA — software vendor (Lahore)", {
-        "party_a": "Test Client", "party_b": "Bytewave Solutions (Pvt) Ltd",
+        "party_a": cname, "party_b": "Bytewave Solutions (Pvt) Ltd",
         "purpose": "Discussing a custom inventory system for the client's shop.",
         "duration": "2 years", "jurisdiction": "Lahore, Punjab", "date": now.strftime("%d %B %Y")})
     await submit(d3, r3, note="Standard NDA before sharing our sales data.")
@@ -196,7 +198,7 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
 
     # 4. No case: rejected with a reason.
     d4, r4 = await doc(client, "power_of_attorney", "Power of Attorney — property sale (Bahria Town)", {
-        "principal_name": "Test Client", "principal_cnic": "35202-0000000-1",
+        "principal_name": cname, "principal_cnic": "35202-0000000-1",
         "principal_address": "House 12, Street 4, Model Town, Lahore",
         "attorney_name": "Mr. Usman Tariq", "attorney_cnic": "35202-0000000-2",
         "attorney_address": "Bahria Town, Lahore", "attorney_relation": "Brother",
@@ -209,12 +211,12 @@ async def seed(client: dict, lawyer: dict) -> list[str]:
 
     # 5. No case: a private draft, never sent.
     await doc(client, "legal_notice", "Legal notice — defective washing machine (draft)", {
-        "sender_name": "Test Client", "recipient_name": "Star Electronics, Hall Road, Lahore",
+        "sender_name": cname, "recipient_name": "Star Electronics, Hall Road, Lahore",
         "demand": "Replace the machine or refund Rs. 145,000.", "response_days": "10"})
 
     # 6. The lawyer's own Vault: a standalone plaint, filed in a folder.
     d6, _ = await doc(lawyer, "plaint_civil", "Plaint — eviction of tenant (draft for filing)", {
-        "court_name": "Court of the Rent Controller, Lahore", "plaintiff_name": "Test Client",
+        "court_name": "Court of the Rent Controller, Lahore", "plaintiff_name": cname,
         "defendant_name": "Mr. Kamran Aslam", "relief_sought": "Eviction and arrears of rent.",
         "applicable_laws": "Punjab Rented Premises Act, 2009"})
     folder = await document_folders.create_folder(owner_id=lid, name=FOLDER_NAME)

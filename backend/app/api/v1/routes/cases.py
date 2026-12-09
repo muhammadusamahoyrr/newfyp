@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+
+from app.core.rate_limit import limiter
+from pydantic import BaseModel, Field
 
 from app.core.constants import CaseStatus
-from app.dependencies import get_current_user, require_client, require_lawyer
+from app.dependencies import get_current_user, require_client, require_client_or_lawyer, require_lawyer
 from app.schemas.case import (
     CaseConfirm,
     CaseCreate,
@@ -53,7 +56,9 @@ async def list_cases(
     # Optional, and validated against CaseStatus: an unknown value is a 422,
     # not an empty list. Omitted, the listing is exactly what it was before.
     status: CaseStatus | None = Query(None),
-    current_user: dict = Depends(get_current_user),
+    # Clients and lawyers only (2026-12-09): an admin token listed every case's
+    # content here. The admin panel has its own allowlisted /admin/cases.
+    current_user: dict = Depends(require_client_or_lawyer),
 ):
     return await case_service.list_cases(
         current_user["_id"], current_user["role"], page, page_size,
@@ -71,6 +76,23 @@ async def get_case(
     )
 
 
+@router.get("/{case_id}/intake")
+async def case_intake(case_id: str, current_user: dict = Depends(require_lawyer)):
+    """The client's intake behind this case, for the hired lawyer (2026-12-09)."""
+    from app.services import intake_service
+    return await intake_service.case_intake_for_lawyer(case_id, current_user["_id"])
+
+
+@router.get("/{case_id}/intake/evidence/{file_id}")
+async def case_intake_evidence(case_id: str, file_id: str, current_user: dict = Depends(require_lawyer)):
+    """One file the client uploaded at intake, for the hired lawyer."""
+    from fastapi.responses import FileResponse
+    from app.services import intake_service
+    path, filename, mime = await intake_service.case_evidence_file_for_lawyer(
+        case_id, current_user["_id"], file_id)
+    return FileResponse(path, media_type=mime, filename=filename)
+
+
 @router.get("/{case_id}/summary.pdf")
 async def case_summary_pdf(
     case_id: str,
@@ -85,6 +107,20 @@ async def case_summary_pdf(
         "Content-Disposition": f'attachment; filename="{filename}"',
         "Cache-Control": "no-store",
     })
+
+
+class CloseWalkInBody(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{case_id}/close-walk-in", response_model=CaseOut)
+async def close_walk_in_case(
+    case_id: str,
+    body: CloseWalkInBody | None = None,
+    current_user: dict = Depends(require_lawyer),
+):
+    """The lawyer closes their own walk-in case (2026-12-09)."""
+    return await case_service.close_walk_in_case(case_id, current_user["_id"], (body.note if body else None))
 
 
 @router.patch("/{case_id}", response_model=CaseOut)
@@ -228,7 +264,9 @@ async def list_messages(
 
 
 @router.post("/{case_id}/messages", response_model=MessageOut)
+@limiter.limit("30/minute")   # 2026-12-09: no limit let one side flood the other
 async def send_message(
+    request: Request,
     case_id: str,
     body: MessageAdd,
     current_user: dict = Depends(get_current_user),
@@ -239,6 +277,7 @@ async def send_message(
         current_user["role"],
         current_user.get("full_name", "Unknown"),
         body.text,
+        client_key=body.client_key,
     )
 
 

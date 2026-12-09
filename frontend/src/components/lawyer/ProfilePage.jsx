@@ -8,7 +8,52 @@ import { useToast } from "@/components/lawyer/Toast.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { ModalPortal } from "./ui.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
-import { getMe, updateMe, updateLawyerProfile, changePassword, closeAccount } from "@/lib/api.js";
+import { getMe, updateMe, updateLawyerProfile, changePassword, closeAccount, getMyLawyerReviews, reportLawyerReview } from "@/lib/api.js";
+
+/* The lawyer's own reviews, to read and report (2026-12-09): they were told
+ * of a new review and could read it nowhere. */
+function MyReviews() {
+    const [st, setSt] = useState({ state: "loading", items: [], pages: 1, page: 1 });
+    const [msg, setMsg] = useState(null);
+    const load = (page = 1) => Promise.resolve(getMyLawyerReviews(page)).then(({ data, error }) => {
+        if (error || !data) { setSt(s => ({ ...s, state: "error" })); return; }
+        setSt(s => ({ state: "ready", page, pages: data.pages || 1,
+                      items: page === 1 ? (data.items || []) : [...s.items, ...(data.items || [])] }));
+    });
+    useEffect(() => { load(1); }, []);
+    const report = async (r) => {
+        const reason = window.prompt("Why should support look at this review? (for example: it names the client, or is not about your service)");
+        if (!reason || reason.trim().length < 3) return;
+        const { error } = await reportLawyerReview(r.id, reason.trim());
+        setMsg(error ? (error.message || "Could not report it.") : "Reported to support. They will decide whether it stays.");
+        if (!error) setSt(s => ({ ...s, items: s.items.map(x => x.id === r.id ? { ...x, reported: true } : x) }));
+    };
+    const day = iso => iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" }) : "";
+    return (
+        <div className="pf-card pf-sec" data-my-reviews>
+            <h3>Client reviews</h3>
+            {st.state === "loading" && <p>Loading…</p>}
+            {st.state === "error" && <p role="alert">Your reviews could not be loaded.</p>}
+            {st.state === "ready" && st.items.length === 0 && <p>No reviews yet.</p>}
+            {st.items.map(r => (
+                <div key={r.id} data-my-review={r.id} style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                        <b style={{ flex: 1 }}>{"★".repeat(r.stars)}{"☆".repeat(Math.max(0, 5 - r.stars))} · {r.reviewer}</b>
+                        <small>{day(r.created_at)}</small>
+                    </div>
+                    {r.comment && <p style={{ margin: "4px 0 6px", whiteSpace: "pre-wrap" }}>{r.comment}</p>}
+                    {r.reported
+                        ? <small>Reported to support</small>
+                        : <button type="button" className="pf-btn" style={{ height: 30 }} onClick={() => report(r)}>Report to support</button>}
+                </div>
+            ))}
+            {st.state === "ready" && st.page < st.pages && (
+                <button type="button" className="pf-btn" onClick={() => load(st.page + 1)}>Show more</button>
+            )}
+            {msg && <p role="status" style={{ marginTop: 8 }}>{msg}</p>}
+        </div>
+    );
+}
 
 const PROVINCES = [["punjab", "Punjab"], ["sindh", "Sindh"], ["kpk", "Khyber Pakhtunkhwa"], ["balochistan", "Balochistan"], ["federal", "Federal (Islamabad)"]];
 const PRACTICE_AREAS = ["civil", "criminal", "family", "constitutional", "property", "corporate", "banking", "tax", "labour", "cyber"];
@@ -283,6 +328,10 @@ function ProfilePage() {
     const errors = useMemo(() => {
         const e = {};
         if (!form.first_name.trim()) e["pf-first"] = "Your first name is required.";
+        else {
+            const full = [form.first_name.trim(), form.last_name.trim()].filter(Boolean).join(" ");
+            if (full.length < 2 || full.length > 100) e["pf-first"] = "Your name must be 2 to 100 characters.";
+        }
         const digits = form.phone.replace(/\D/g, "");
         if (form.phone && (digits.length < 10 || digits.length > 13)) e["pf-phone"] = "Enter a full phone number, e.g. +92 300 1234567.";
         if (form.bar_number && (form.bar_number.length < 4 || !/^[A-Za-z0-9][A-Za-z0-9\-/ .]*[A-Za-z0-9]$/.test(form.bar_number)))
@@ -291,8 +340,13 @@ function ProfilePage() {
         if (form.experience && (!Number.isInteger(exp) || exp < 0 || exp > 70)) e["pf-exp"] = "Whole years, 0 to 70.";
         const fee = Number(String(form.hourly_rate).replace(/[^0-9]/g, ""));
         if (form.hourly_rate && (!fee || fee > 1000000)) e["pf-fee"] = "Enter an amount up to Rs 1,000,000.";
+        // The server refuses to clear these once set (matching and verification
+        // depend on them) -- say so next to the field (2026-12-08).
+        if (saved.province && !form.province) e["pf-prov"] = "Choose your province. Clients are matched to lawyers by province.";
+        if (saved.areas.length && !form.areas.length) e["pf-areas"] = "Keep at least one practice area.";
+        if (saved.bar_number && !form.bar_number.trim()) e["pf-bar"] = "Your Bar enrolment number can't be removed. Edit it instead.";
         return e;
-    }, [form]);
+    }, [form, saved]);
     const err = (id) => errors[id] ? <div className="pf-err" role="alert">{errors[id]}</div> : null;
     const bad = (id) => (errors[id] ? " invalid" : "");
 
@@ -394,6 +448,7 @@ function ProfilePage() {
                 <div className="pf-grid">
                     {/* What clients see */}
                     <aside className="pf-side">
+                        <MyReviews />
                         <div className="pf-card pf-sec">
                             <h3>Client preview</h3>
                             <p>Your card in a client's lawyer search. It updates as you type.</p>
@@ -478,9 +533,10 @@ function ProfilePage() {
                                         <button key={a} type="button" className="pf-area" aria-pressed={form.areas.includes(a)} onClick={() => toggleArea(a)}>{a}</button>
                                     ))}
                                 </div>
+                                {err("pf-areas")}
                             </div>
                             <div className="pf-row" style={{ marginTop: 14 }}>
-                                <div className="pf-field"><label htmlFor="pf-bar">Bar licence / enrolment no.</label><input id="pf-bar" className={`pf-in${bad("pf-bar")}`} value={form.bar_number} onChange={f("bar_number")} placeholder="e.g. PBA-2015-4582" />{err("pf-bar")}</div>
+                                <div className="pf-field"><label htmlFor="pf-bar">Bar licence / enrolment no.</label><input id="pf-bar" className={`pf-in${bad("pf-bar")}`} maxLength={64} value={form.bar_number} onChange={f("bar_number")} placeholder="e.g. PBA-2015-4582" />{err("pf-bar")}</div>
                                 <div className="pf-field"><label htmlFor="pf-exp">Experience (years)</label><input id="pf-exp" className={`pf-in${bad("pf-exp")}`} type="number" min="0" max="70" value={form.experience} onChange={f("experience")} placeholder="e.g. 8" />{err("pf-exp")}</div>
                             </div>
                             <div className="pf-row" style={{ marginTop: 12 }}>
@@ -491,10 +547,11 @@ function ProfilePage() {
                                 </div>
                                 <div className="pf-field">
                                     <label htmlFor="pf-prov">Province</label>
-                                    <select id="pf-prov" className="pf-in" value={form.province} onChange={f("province")}>
+                                    <select id="pf-prov" className={`pf-in${bad("pf-prov")}`} value={form.province} onChange={f("province")}>
                                         <option value="">Select province</option>
                                         {PROVINCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                                     </select>
+                                    {err("pf-prov")}
                                 </div>
                             </div>
                             <div className="pf-field" style={{ marginTop: 12 }}>
@@ -544,6 +601,8 @@ function ProfilePage() {
                             <>
                                 <h3 id="pf-dlg-title">Change password</h3>
                                 <p>At least 8 characters. Every device signed in to this account is signed out after the change.</p>
+                                {/* For password managers: whose password this is (2026-12-09). */}
+                                <input type="text" name="username" autoComplete="username" value={form.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                                 <div className="pf-field"><label htmlFor="pf-cur">Current password</label><input id="pf-cur" className="pf-in" type="password" autoComplete="current-password" value={pwd.current} onChange={e => setPwd(p => ({ ...p, current: e.target.value }))} /></div>
                                 <div className="pf-field"><label htmlFor="pf-new">New password</label><input id="pf-new" className="pf-in" type="password" autoComplete="new-password" value={pwd.next} onChange={e => setPwd(p => ({ ...p, next: e.target.value }))} /></div>
                                 <div className="pf-field"><label htmlFor="pf-conf">Confirm new password</label><input id="pf-conf" className="pf-in" type="password" autoComplete="new-password" value={pwd.confirm} onChange={e => setPwd(p => ({ ...p, confirm: e.target.value }))} onKeyDown={e => e.key === "Enter" && submitPassword()} /></div>
@@ -557,6 +616,7 @@ function ProfilePage() {
                             <>
                                 <h3 id="pf-dlg-title" style={{ color: "#F28B80" }}>Delete your account</h3>
                                 <p>Your profile is removed from client search and you can no longer sign in. This can't be undone. Live engagements or payments must be settled first; we'll tell you if any are.</p>
+                                <input type="text" name="username" autoComplete="username" value={form.email || ""} readOnly hidden aria-hidden="true" tabIndex={-1} data-pw-username />
                                 <div className="pf-field"><label htmlFor="pf-del-pw">Your password</label><input id="pf-del-pw" className="pf-in" type="password" autoComplete="current-password" value={del.password} onChange={e => setDel(d => ({ ...d, password: e.target.value }))} /></div>
                                 <div className="pf-field"><label htmlFor="pf-del-type">Type DELETE to confirm</label><input id="pf-del-type" className="pf-in" value={del.typed} onChange={e => setDel(d => ({ ...d, typed: e.target.value }))} placeholder="DELETE" /></div>
                                 {del.issue && <div className="pf-issue" role="alert">{del.issue}</div>}

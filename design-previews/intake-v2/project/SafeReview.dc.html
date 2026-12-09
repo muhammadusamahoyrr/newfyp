@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Safety 3 · Review — your answers verbatim, your case type</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E7A55}a:hover{color:#0B6447}
+.pg{width:1280px;box-sizing:border-box;padding:28px 40px;background:#EEF2F1;font-family:'Hanken Grotesk',system-ui,sans-serif;color:#1E2A2A}
+.card{box-sizing:border-box;padding:24px 30px;border-radius:24px;background:#FFFFFF;border:1px solid #DCE3E1;box-shadow:0 10px 30px -22px rgba(15,76,74,.35)}
+.lbl{font-size:12px;font-weight:800;letter-spacing:.08em;color:#4F5B59}
+.req{color:#C2410C}
+.opt{font-weight:500;color:#7A8583}
+.muted{color:#4F5B59}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{height:38px;padding:0 15px;border-radius:999px;border:0;background:#E6ECEA;color:#1E2A2A;font:600 13.5px 'Hanken Grotesk',sans-serif}
+.chip.on{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;font-weight:700}
+.inp{display:block;width:100%;box-sizing:border-box;height:44px;margin-top:8px;padding:0 12px;border-radius:12px;border:1px solid #C9D2CF;background:#FFFFFF;color:#1E2A2A;font:400 15px 'Hanken Grotesk',sans-serif}
+.q{font-size:14px;font-weight:700}
+.hint{font-size:12.5px;color:#4F5B59;margin-top:6px}
+.form{margin-top:14px;padding:18px;border-radius:18px;background:#FFFFFF;border:1.5px solid #CDEBDD;box-shadow:0 8px 22px -18px rgba(15,76,74,.4)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;margin-top:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 18px;margin-top:12px}
+.full{grid-column:1/-1}
+.cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:10px}
+.cat{position:relative;text-align:left;padding:12px 14px;border-radius:16px;border:1px solid #DCE3E1;background:#FFFFFF;font:inherit;color:#1E2A2A}
+.cat b{display:block;font-size:15px}
+.cat span{display:block;margin-top:2px;font-size:12.5px;color:#4F5B59}
+.cat.on{border:1.5px solid #3EC79A;background:linear-gradient(160deg,#DDF7EC,#F3FCF8)}
+.cat.on:after{content:'✓';position:absolute;top:10px;right:12px;width:20px;height:20px;border-radius:50%;background:#1c9c66;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center}
+.subs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border-radius:16px;background:#F3FAF7;border:1px solid #D5EDE3}
+.subs .chip{height:34px;font-size:13px}
+.tag{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#EEF2F1;color:#4F5B59;font-size:12px;font-weight:700}
+.tag.g{background:#E7F6EF;color:#0E7A55}
+.tag.ai{background:#EDE9FB;color:#4B3A8F}
+.btn{height:42px;padding:0 18px;border-radius:999px;border:0;background:#E6ECEA;color:#1E2A2A;font:700 14px 'Hanken Grotesk',sans-serif}
+.btn.pri{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 10px 22px -12px rgba(28,156,102,.9)}
+.btn.teal{background:#0B7A8C;color:#fff}
+.foot{display:flex;align-items:center;gap:14px;margin-top:22px;padding-top:18px;border-top:1px solid #E3E8E6}
+.foot .t{flex:1;font-size:14px;color:#4F5B59}
+.note{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:12px;background:#F6F8F7;font-size:13px;color:#4F5B59;line-height:1.5}
+.seg{display:inline-flex;gap:4px;padding:3px;border-radius:12px;background:#F1F4F3;margin-top:8px}
+.seg button{height:34px;padding:0 13px;border:0;border-radius:9px;background:#E6ECEA;color:#1E2A2A;font:600 13px 'Hanken Grotesk',sans-serif}
+.seg button.on{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;font-weight:800}
+dl.facts{display:grid;grid-template-columns:200px 1fr auto;gap:0;margin:10px 0 0;font-size:14px;border:1px solid #E3E8E6;border-radius:14px;overflow:hidden}
+dl.facts dt,dl.facts dd{margin:0;padding:9px 12px;border-top:1px solid #E3E8E6}
+dl.facts dt{color:#4F5B59}
+dl.facts .first{border-top:0}
+.doc{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0}
+</style>
+</helmet>
+<div class="pg" style="height:1040px">
+<div style="display:flex;align-items:center;gap:10px"><h1 style="margin:0;flex:1;font:600 32px/1.15 Literata,Georgia,serif">Legal Intake</h1></div>
+<nav aria-label="Intake steps" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));max-width:960px;margin:14px auto 18px"><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#D7EEE5;color:#0E7A55;font-weight:800">✓</span><b style="font-size:14px">About you</b><span style="font-size:12.5px;color:#0E7A55">Civil · Property · Sindh</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#D7EEE5;color:#0E7A55;font-weight:800">✓</span><b style="font-size:14px">Your story</b><span style="font-size:12.5px;color:#0E7A55">Story, documents, readiness</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#D7EEE5;color:#0E7A55;font-weight:800">✓</span><b style="font-size:14px">A few questions</b><span style="font-size:12.5px;color:#0E7A55">Up to 4, from the AI</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 0 0 6px rgba(28,156,102,.18)">4</span><b style="font-size:14px;color:#0E7A55">Review</b><span style="font-size:12.5px;color:#4F5B59">Your structured case</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#fff;border:2px solid #C9D2CF;color:#4F5B59">5</span><b style="font-size:14px;font-weight:600">Confirm</b><span style="font-size:12.5px;color:#4F5B59">Name it, then a lawyer</span></div></nav><section class="card">
+  <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1"><h2 style="margin:0;font-size:22px;font-weight:700">Here is your case, structured</h2><div style="margin-top:4px;font-size:14.5px;color:#4F5B59">Your answers are shown exactly as you gave them.</div></div></div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:14px;border:1px solid #DCE3E1;border-radius:16px;overflow:hidden">
+    <div style="padding:12px 16px"><div class="lbl">CASE TYPE</div><b style="font-size:16px">Civil · Property / qabza</b><div><span class="tag g" style="margin-top:4px">chosen by you</span></div></div>
+    <div style="padding:12px 16px;border-left:1px solid #DCE3E1"><div class="lbl">WHERE YOU LIVE</div><b style="font-size:16px">Karachi East, Sindh</b></div>
+    <div style="padding:12px 16px;border-left:1px solid #DCE3E1"><div class="lbl">ROLE</div><b style="font-size:16px">Plaintiff</b></div>
+    <div style="padding:12px 16px;border-left:1px solid #DCE3E1"><div class="lbl">URGENCY</div><b style="font-size:16px;color:#A16207">Medium</b></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#4F5B59"><span class="tag ai">note for your lawyer</span>AI also sees an inheritance (family) side. Shown to the lawyer only as a note — your case type stays as you chose.</div>
+
+  <div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;margin-top:18px">
+    <div>
+      <div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1;font-size:16px;font-weight:700">What you told us</h3><span class="tag">source: your form + story</span></div>
+      <dl class="facts">
+        <dt class="first">Property</dt><dd class="first">House, Plot</dd><dd class="first"><a href="#">Edit</a></dd>
+        <dt>Where</dt><dd>Gulshan-e-Iqbal, Karachi</dd><dd><a href="#">Edit</a></dd>
+        <dt>Who holds it now</dt><dd>The other side</dd><dd><a href="#">Edit</a></dd>
+        <dt>Dispute with</dt><dd>Family member</dd><dd><a href="#">Edit</a></dd>
+        <dt>Papers you have</dt><dd style="color:#A16207"><b>Don't know</b> <span class="muted">— kept as unknown, not guessed</span></dd><dd><a href="#">Edit</a></dd>
+        <dt>You want</dt><dd>Get possession back · Partition</dd><dd><a href="#">Edit</a></dd>
+      </dl>
+      <h3 style="margin:16px 0 0;font-size:16px;font-weight:700">Summary <span class="tag" style="vertical-align:middle">AI · built from the answers above</span></h3>
+      <p style="margin:8px 0 0;font:400 15.5px/1.7 Literata,Georgia,serif">After the client's father died, the client's brothers took possession of his house and the adjoining plot in Gulshan-e-Iqbal, Karachi, and refuse to give the client a share. The client wants possession of their share or a partition. The client does not know which property papers exist.</p>
+      <div class="hint">The AI asked one follow-up because “papers” was unclear — it did not re-ask anything you already answered.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="padding:14px 16px;border-radius:16px;border:1px solid #DCE3E1">
+        <div style="display:flex;align-items:baseline;gap:10px"><h3 style="margin:0;flex:1;font-size:15px;font-weight:700">Suggested documents</h3><span style="padding:4px 10px;border-radius:999px;background:#F2B33D;color:#3A2600;font-size:12.5px;font-weight:800">Papers: partly ready</span></div>
+        <div class="lbl" style="margin-top:10px">USUALLY ASKED FOR</div>
+        <div class="doc"><span style="color:#1c9c66;font-weight:800">✓</span><span style="flex:1">Father's death certificate</span><span class="hint" style="margin:0">you have it</span></div>
+        <div class="doc"><span style="color:#B42318;font-weight:800">✕</span><span style="flex:1">Fard / registry of the property</span><span class="hint" style="margin:0">ask the land record office</span></div>
+        <div class="doc"><span style="color:#A16207;font-weight:800">?</span><span style="flex:1">List of legal heirs</span><span class="hint" style="margin:0">not sure</span></div>
+        <div class="lbl" style="margin-top:8px">CAN ALSO HELP</div>
+        <div class="doc"><span style="color:#9AA5A2">○</span><span style="flex:1">Photos of the property now <span class="tag ai">AI suggestion</span></span></div>
+        <div class="hint" style="margin-top:8px">Suggested, not final — a lawyer confirms what is required. This counts papers only; it is not a case strength or a chance of winning.</div>
+      </div>
+    </div>
+  </div>
+<footer class="foot"><button type="button" class="btn">← Back</button><span class="t">Looks right? Next you name the case and open it.</span><button type="button" class="btn pri">Continue →</button></footer></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

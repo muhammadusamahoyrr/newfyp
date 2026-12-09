@@ -173,6 +173,10 @@ def _build_groq(model: str):
         api_key=settings.groq_api_key,
         temperature=0.1,
         max_tokens=MAX_OUTPUT_TOKENS,
+        # Fail fast, as the other providers do (2026-12-09): no timeout let a
+        # stalled call hold an intake conversion for ever.
+        request_timeout=60,
+        max_retries=1,
     )
 
 
@@ -198,6 +202,8 @@ def _build_groq2(model: str):
         api_key=settings.groq_api_key_2,
         temperature=0.1,
         max_tokens=MAX_OUTPUT_TOKENS,
+        request_timeout=60,
+        max_retries=1,
     )
 
 
@@ -207,7 +213,8 @@ def _groq_account(setting: str, name: str):
         key = getattr(settings, setting, "")
         if not _key_ok(key):
             raise _ProviderUnavailable(f"{name}: {setting.upper()} is not configured")
-        return ChatGroq(model=model, api_key=key, temperature=0.1, max_tokens=MAX_OUTPUT_TOKENS)
+        return ChatGroq(model=model, api_key=key, temperature=0.1, max_tokens=MAX_OUTPUT_TOKENS,
+                        request_timeout=60, max_retries=1)
     return build
 
 
@@ -245,6 +252,8 @@ def _build_openrouter(model: str):
         openai_api_base=_OPENROUTER_BASE,
         temperature=0.1,
         max_tokens=MAX_OUTPUT_TOKENS,
+        max_retries=1,
+        timeout=60,
     )
 
 
@@ -258,6 +267,8 @@ def _build_ollama(model: str):
         temperature=0.1,
         num_predict=MAX_OUTPUT_TOKENS,
         base_url=settings.ollama_base_url,
+        # The local CPU model is slow, not unbounded (2026-12-09).
+        client_kwargs={"timeout": 300},
     )
 
 

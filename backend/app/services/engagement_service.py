@@ -136,6 +136,9 @@ async def request_engagement(client_id: str, data: dict) -> dict:
         )
 
     lawyer = await _get_verified_lawyer(data["lawyer_id"])
+    # Hire requests are answered on the lawyer's Cases page (2026-12-08).
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(lawyer, "cases")
 
     now = datetime.now(timezone.utc)
     doc = {
@@ -181,7 +184,10 @@ async def request_engagement(client_id: str, data: dict) -> dict:
 
     # Case enters "waiting for lawyer" state while the request is open
     await case_repo.update_one(
-        {"_id": case["_id"], "lawyer_id": None},
+        # Never an ended case (2026-12-09): support may close it between the
+        # check above and this write.
+        {"_id": case["_id"], "lawyer_id": None,
+         "status": {"$nin": sorted(TERMINAL_CASE_STATUSES)}},
         {"$set": {"status": CaseStatus.PENDING_LAWYER.value, "updated_at": now}},
     )
 
@@ -238,7 +244,12 @@ async def list_engagements(user_id: str, role: str, status: str | None = None,
         e["case_title"] = case.get("title", "")
         e["case_number"] = case.get("case_number", "")
         e["case_type"] = case.get("case_type", "")
-        e["case_description"] = (case.get("description") or "")[:400]
+        # Only while the request is live or the work is theirs (2026-12-09): a
+        # lawyer who declined, or whose request was withdrawn, kept receiving
+        # the client's story.
+        e["case_description"] = ((case.get("description") or "")[:400]
+                                 if e.get("status") in ("requested", "terms_proposed", "accepted", "completed")
+                                 else "")
         enriched.append(e)
     return enriched
 
@@ -398,6 +409,9 @@ async def accept_terms(engagement_id: str, client_id: str) -> dict:
             "updated_at": now,
         }},
     )
+    if claimed:
+        from app.services.case_service import adopt_unassigned_messages
+        await adopt_unassigned_messages(eng["case_id"], lawyer_id)
     if not claimed:
         # Not necessarily a conflict: a retry that already holds this case gets
         # here too. Only a case held by SOMEONE ELSE means the client lost it.
@@ -576,7 +590,15 @@ async def cancel_engagement(engagement_id: str, client_id: str) -> dict:
 
 
 async def _reopen_case(case_id: str) -> None:
-    """Return a still-unassigned case from pending_lawyer back to open."""
+    """Return a still-unassigned case from pending_lawyer back to open.
+
+    Not while ANOTHER request on it is still open (2026-12-09): a client who
+    withdrew one request and sent the next at once had the new one's
+    "waiting for a lawyer" overwritten by the old one's late reopen."""
+    from app.db.collections import get_engagements_col
+    if await get_engagements_col().find_one(
+            {"case_id": case_id, "status": {"$in": list(ENGAGEMENT_OPEN_STATUSES)}}, {"_id": 1}):
+        return
     await case_repo.update_one(
         {"_id": case_id, "lawyer_id": None, "status": CaseStatus.PENDING_LAWYER.value},
         {"$set": {"status": CaseStatus.OPEN.value, "updated_at": datetime.now(timezone.utc)}},
@@ -597,9 +619,17 @@ async def _ensure_case_claimed(eng: dict) -> None:
         {"$set": {"lawyer_id": eng["lawyer_id"],
                   "status": CaseStatus.IN_PROGRESS.value, "updated_at": now}},
     )
+    from app.services.case_service import adopt_unassigned_messages
     if claimed:
+        await adopt_unassigned_messages(eng["case_id"], eng["lawyer_id"])
         logger.warning("engagement %s: repaired case %s left unassigned by an "
                        "interrupted acceptance", eng["_id"], eng["case_id"])
+    else:
+        # Already this lawyer's: finish an adoption an interrupted acceptance
+        # left undone (2026-12-09). Idempotent -- only unowned rows move.
+        held = await case_repo.find_by_id(eng["case_id"])
+        if held and held.get("lawyer_id") == eng["lawyer_id"]:
+            await adopt_unassigned_messages(eng["case_id"], eng["lawyer_id"])
 
 
 async def _close_case_for_completion(eng: dict, now: datetime) -> None:
@@ -616,6 +646,12 @@ async def _close_case_for_completion(eng: dict, now: datetime) -> None:
          "status": {"$nin": sorted(TERMINAL_CASE_STATUSES)}},
         {"$set": {"status": CaseStatus.CLOSED.value,
                   "updated_at": now, "closed_at": now}},
+    )
+    # A finished engagement leaves no meeting waiting to be chosen (2026-12-09).
+    from app.db.collections import get_meeting_proposals_col
+    await get_meeting_proposals_col().update_many(
+        {"case_id": eng["case_id"], "lawyer_id": eng["lawyer_id"], "status": "open"},
+        {"$set": {"status": "cancelled", "updated_at": now}},
     )
     if not closed:
         case = await case_repo.find_by_id(eng["case_id"])
@@ -790,6 +826,8 @@ async def complete_engagement(
     # both the request and accept paths require `lawyer_id: None`, and the line
     # above deliberately leaves the lawyer on the case.
     await _close_case_for_completion(eng, now)
+    await _end_relationship_extras(eng, code="engagement_completed",
+                                   body="The engagement was completed.", close_files=False)
 
     case = await case_repo.find_by_id(eng["case_id"])
     await case_repo.add_milestone(eng["case_id"], {
@@ -848,6 +886,72 @@ async def _complete_with_review_requests(engagement_id: str, now, completion: di
         raise AppValidationError(conflict.message) from conflict
 
 
+async def release_for_deactivated_lawyer(lawyer_id: str) -> int:
+    """End every open engagement of a lawyer support has switched off.
+
+    Before (2026-12-09) only their appointments and fees were cancelled: a
+    pending request kept the case `pending_lawyer` (the client could neither
+    edit it nor ask anyone else), accepting its terms failed, and an accepted
+    engagement left the case with a lawyer who could not sign in. Nothing told
+    the client. Open requests are declined and accepted engagements ended, each
+    through its normal path, so the case is released and the client notified.
+    Best effort per engagement: one failure never blocks the rest."""
+    reason = "The lawyer's account is no longer active on AttorneyAI."
+    rows = await engagement_repo.col.find(
+        {"lawyer_id": lawyer_id,
+         "status": {"$in": [*ENGAGEMENT_OPEN_STATUSES, EngagementStatus.ACCEPTED.value]}},
+        {"_id": 1, "status": 1}).to_list(length=500)
+    done = 0
+    for row in rows:
+        try:
+            if row["status"] == EngagementStatus.ACCEPTED.value:
+                await terminate_engagement(row["_id"], lawyer_id, reason)
+            else:
+                await decline_engagement(row["_id"], lawyer_id, reason)
+            done += 1
+        except Exception:  # noqa: BLE001
+            logger.exception("releasing engagement %s of deactivated lawyer %s failed",
+                             row["_id"], lawyer_id)
+    return done
+
+
+async def _end_relationship_extras(eng: dict, *, code: str, body: str, close_files: bool) -> None:
+    """What ending the work also ends (2026-12-09): the case's upcoming
+    meetings with this lawyer, writing in their chats, and the documents the
+    client sent them for review. Termination did this; completion did not, so
+    a client who completed one-sided kept a booked meeting, an open chat and
+    documents the lawyer could still approve."""
+    from app.db.collections import get_appointments_col
+    from app.services import support_cancellations
+    now = datetime.now(timezone.utc)
+    try:
+        cancelled = await support_cancellations.cancel_upcoming(
+            {"case_id": eng["case_id"], "lawyer_id": eng["lawyer_id"]}, code=code,
+            reason=body, now=now)
+        stamp = {"thread_closed": True}
+        if not close_files:
+            # Completed: the chat closes, but the lawyer who did the work
+            # keeps reading the meeting's files and summary.
+            stamp["thread_closed_reason"] = "completed"
+        await get_appointments_col().update_many(
+            {"case_id": eng["case_id"], "lawyer_id": eng["lawyer_id"],
+             "thread_closed": {"$ne": True}}, {"$set": stamp})
+        if cancelled:
+            await support_cancellations.announce(
+                cancelled, notify="both", title="Appointment cancelled",
+                body="The appointment on {slot} was cancelled because the engagement ended.",
+                code=code)
+    except Exception:  # noqa: BLE001
+        logger.exception("engagement %s: ending its meetings failed", eng.get("_id"))
+    try:
+        from app.services import document_transitions
+        await document_transitions.end_reviews_for_engagement(
+            client_id=eng["client_id"], lawyer_id=eng["lawyer_id"],
+            case_id=eng.get("case_id"), engagement_id=eng["_id"])
+    except Exception:  # noqa: BLE001
+        logger.exception("engagement %s: ending its document reviews failed", eng.get("_id"))
+
+
 async def terminate_engagement(engagement_id: str, user_id: str, reason: str) -> dict:
     """End the relationship before the work is done. Either party, always allowed.
 
@@ -900,10 +1004,34 @@ async def terminate_engagement(engagement_id: str, user_id: str, reason: str) ->
     except _TransitionConflict as conflict:
         raise AppValidationError(conflict.message) from conflict
 
+    # Their cancelled meetings are announced to both (2026-12-09).
+    try:
+        cancelled = eng.get("_cancelled_appts") or []
+        if cancelled:
+            from app.services import support_cancellations
+            await support_cancellations.announce(
+                cancelled, notify="both", title="Appointment cancelled",
+                body="The appointment on {slot} was cancelled because the engagement ended.",
+                code="engagement_terminated")
+    except Exception:
+        logger.exception("engagement %s: announcing cancelled meetings failed", engagement_id)
+
+    # Documents the client had sent this lawyer go back to the client
+    # (2026-12-09): a removed lawyer kept reading, approving and returning them.
+    try:
+        from app.services import document_transitions
+        await document_transitions.end_reviews_for_engagement(
+            client_id=eng["client_id"], lawyer_id=eng["lawyer_id"],
+            case_id=eng.get("case_id"), engagement_id=engagement_id)
+    except Exception:
+        logger.exception("engagement %s: ending its document reviews failed", engagement_id)
+
     # Post-commit only: prompt delivery. The relay in main.py is the guarantee.
+    # Bounded (2026-12-09): this request's own events are first in line,
+    # and it no longer delivers up to 50 rows of everyone else's backlog.
     try:
         from app.services import event_outbox
-        await event_outbox.drain_once()
+        await event_outbox.drain_once(limit=10)
     except Exception:
         pass
 
@@ -986,6 +1114,25 @@ async def _terminate_in_transaction(session, *, engagement_id: str, expected: di
         # next lawyer engaged on this case must not read either.
         from app.services.case_service import seal_threads_for
         await seal_threads_for(case_id, lawyer_id, session=session)
+        # Their open meeting proposals go with them (2026-12-09): the client
+        # was still asked to choose a time with a lawyer no longer on the case.
+        from app.db.collections import get_meeting_proposals_col
+        await get_meeting_proposals_col().update_many(
+            {"case_id": case_id, "lawyer_id": lawyer_id, "status": "open"},
+            {"$set": {"status": "cancelled", "updated_at": now}},
+            session=session,
+        )
+        # And their meetings on the case (2026-12-09): upcoming ones are
+        # cancelled, and the chat of any that already happened closes -- a
+        # fired lawyer kept a writable thread with the client through them.
+        from app.db.collections import get_appointments_col
+        from app.services import support_cancellations
+        expected["_cancelled_appts"] = await support_cancellations.cancel_upcoming(
+            {"case_id": case_id, "lawyer_id": lawyer_id}, code="engagement_terminated",
+            reason=reason, session=session, now=now)
+        await get_appointments_col().update_many(
+            {"case_id": case_id, "lawyer_id": lawyer_id},
+            {"$set": {"thread_closed": True}}, session=session)
         # The milestone belongs to the RELEASE. A case now run by another
         # lawyer must not gain an entry about an engagement that is not its own.
         await get_cases_col().update_one(
@@ -1008,6 +1155,15 @@ async def _terminate_in_transaction(session, *, engagement_id: str, expected: di
         session, expected=expected, engagement_id=engagement_id,
         party=party, reason=reason, now=now,
     )
+    # 3b. Every other pending agreement between them on this case (2026-12-09):
+    #     a retainer sent on the case stayed signable after the hire ended.
+    from app.services.agreement_service import cancel_pending_for_relationship
+    await cancel_pending_for_relationship(
+        session, case_id=expected.get("case_id"),
+        client_id=expected["client_id"], lawyer_id=expected["lawyer_id"],
+        actor_id=expected["client_id"] if party == "client" else expected["lawyer_id"],
+        reason=reason, source=CANCELLATION_SOURCE_ENGAGEMENT_TERMINATED, now=now,
+        engagement_id=engagement_id)
     if anomaly:
         # Discoverable rather than silent. The termination still stands.
         await get_engagements_col().update_one(

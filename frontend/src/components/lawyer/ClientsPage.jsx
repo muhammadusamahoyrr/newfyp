@@ -244,7 +244,10 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function ClientsPage() {
     const { t } = useTheme();
-    const { setPage, setOpenCaseId } = useCase();
+    const { setPage: goPage, setOpenCaseId, moduleOn } = useCase();
+    // Never open a module the admin turned off (2026-12-08); the buttons below
+    // carry data-module-link, so they also look disabled (ModuleLinkGuard).
+    const setPage = (pg) => { if (moduleOn?.[pg] === false) return; goPage(pg); };
     const [search, setSearch] = useState("");
     const [stage, setStage] = useState("All");
     const [state, setState] = useState({ status: "loading", items: [], totals: {} });
@@ -309,6 +312,9 @@ function ClientsPage() {
         } catch { /* storage off */ }
         setPage("appointments");
     };
+    // Which module each deep link opens (send_terms stays on this page).
+    const GO_MODULE = { record_outcome: "appointments", answer_request: "appointments",
+                        view_appointment: "appointments", open_case: "cases" };
     // The same deep links the Dashboard uses, to the exact item.
     const go = {
         send_terms: (id) => openTermsHere(id),
@@ -380,16 +386,17 @@ function ClientsPage() {
         const na = c.next_action;
         if (na && ACTION_LABEL[na.kind]) {
             out.push({ key: "primary", label: ACTION_LABEL[na.kind], icon: na.kind === "open_case" ? I.cases : I.calendar,
-                variant: "accent", primary: true, run: () => go[na.kind](na.target_id, c) });
+                variant: "accent", primary: true, module: GO_MODULE[na.kind], run: () => go[na.kind](na.target_id, c) });
         } else if (c.latest_appointment_id) {
-            out.push({ key: "history", label: "View consultation", icon: I.calendar, variant: "secondary", run: () => openAppointment(c.latest_appointment_id) });
+            out.push({ key: "history", label: "View consultation", icon: I.calendar, variant: "secondary", module: "appointments", run: () => openAppointment(c.latest_appointment_id) });
         }
         const m = c.message;
         if (m?.kind === "case") {
             const k = c.cases.find(x => x.id === m.target_id) || { id: m.target_id, case_number: m.case_number };
-            out.push({ key: "message", label: "Message", icon: I.chat, variant: "secondary", run: () => openCase(k, "messages") });
+            out.push({ key: "message", label: "Message", icon: I.chat, variant: "secondary", module: "cases", run: () => openCase(k, "messages") });
         } else if (m?.kind === "appointment") {
-            out.push({ key: "message", label: "Message", icon: I.chat, variant: "secondary", run: () => openAppointment(m.target_id, true) });
+            // A held meeting's chat can only be read (2026-12-09).
+            out.push({ key: "message", label: m.read_only ? "Read messages" : "Message", icon: I.chat, variant: "secondary", module: "appointments", run: () => openAppointment(m.target_id, true) });
         }
         // A walk-in client has no account: a proposal would reach nobody.
         if (c.stage === "Engaged" && c.targets?.case_id && !c.walk_in) {
@@ -418,7 +425,7 @@ function ClientsPage() {
         return (
             <span className="cl-chips" data-client-chips>
                 {chips.map(([kind, key, word]) => (
-                    <button key={kind} type="button" className="cl-chip" data-client-chip={kind}
+                    <button key={kind} type="button" className="cl-chip" data-client-chip={kind} data-module-link={GO_MODULE[kind]}
                         style={{ "--c": kind === "answer_request" ? "var(--teal-ink)" : "var(--gold)" }}
                         onClick={stop(() => go[kind](targetFor(kind, c), c))}>
                         {plural(c.pending[key], word)}
@@ -432,11 +439,11 @@ function ClientsPage() {
     // pending appointment. Its words say which.
     const openFor = (c) => {
         const na = c.next_action;
-        if (na && na.kind === "open_case") return { label: "Open case", tone: "mint", run: () => go.open_case(na.target_id, c) };
-        if (na && na.kind === "view_appointment") return { label: "View meeting", tone: "teal", run: () => go.view_appointment(na.target_id, c) };
-        if (c.cases[0]) return { label: "Open case", tone: "mint", run: () => openCase(c.cases[0]) };
+        if (na && na.kind === "open_case") return { label: "Open case", tone: "mint", module: "cases", run: () => go.open_case(na.target_id, c) };
+        if (na && na.kind === "view_appointment") return { label: "View meeting", tone: "teal", module: "appointments", run: () => go.view_appointment(na.target_id, c) };
+        if (c.cases[0]) return { label: "Open case", tone: "mint", module: "cases", run: () => openCase(c.cases[0]) };
         const appt = c.latest_appointment_id || c.targets?.pending_appointment_id;
-        return appt ? { label: "View consultation", tone: "teal", run: () => openAppointment(appt) } : null;
+        return appt ? { label: "View consultation", tone: "teal", module: "appointments", run: () => openAppointment(appt) } : null;
     };
     const nextMeeting = (c) => c.next_appointment?.at ? formatPkt(c.next_appointment.at, { weekday: "short", day: "numeric", month: "short" }) : null;
     const lastSeen = (c) => c.last_activity ? formatPkt(c.last_activity, { day: "numeric", month: "short", year: "numeric" }) : "—";
@@ -456,14 +463,14 @@ function ClientsPage() {
     const nextButton = (c, where) => {
         const k = c.next_action?.kind;
         if (NEEDS.has(k)) {
-            return <button type="button" className="cl-b gold" data-client-primary={k} data-where={where}
+            return <button type="button" className="cl-b gold" data-client-primary={k} data-where={where} data-module-link={GO_MODULE[k]}
                 onClick={stop(() => go[k](c.next_action.target_id, c))}>{ACTION_LABEL[k]}</button>;
         }
         const o = openFor(c);
-        return o ? <button type="button" className={`cl-b ${o.tone}`} data-client-open data-where={where} onClick={stop(o.run)}>{o.label}</button> : null;
+        return o ? <button type="button" className={`cl-b ${o.tone}`} data-client-open data-where={where} data-module-link={o.module} onClick={stop(o.run)}>{o.label}</button> : null;
     };
     const caseLink = (k) => (
-        <button type="button" className="cl-case" data-client-case={k.id} onClick={stop(() => openCase(k))} title={k.title}>
+        <button type="button" className="cl-case" data-client-case={k.id} data-module-link="cases" onClick={stop(() => openCase(k))} title={k.title}>
             {k.title}{CLOSED_CASE.has(k.status) ? " (closed)" : ""}
         </button>
     );
@@ -638,7 +645,7 @@ function ClientsPage() {
                         {extra.length > 0 && (
                             <div className="cl-q-acts">
                                 {extra.map(x => (
-                                    <button key={x.key} type="button" className="cl-b fill" data-client-action={x.key} onClick={x.run}>
+                                    <button key={x.key} type="button" className="cl-b fill" data-client-action={x.key} data-module-link={x.module} onClick={x.run}>
                                         <Icon d={x.icon} size={14} />{x.label}
                                     </button>
                                 ))}
@@ -664,7 +671,7 @@ function ClientsPage() {
                             <span className="cl-q-label">Cases</span>
                             {quick.cases.length ? quick.cases.map(k => (
                                 <div key={k.id} className="cl-q-case">{caseLink(k)}
-                                    <button type="button" className="cl-b fill" onClick={() => openCase(k)}>Open</button></div>
+                                    <button type="button" className="cl-b fill" data-module-link="cases" onClick={() => openCase(k)}>Open</button></div>
                             )) : <div className="cl-q-case muted">No case yet — this client is at “{quick.stage}”.</div>}
                         </div>
                     </aside>

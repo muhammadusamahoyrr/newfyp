@@ -70,6 +70,12 @@ function ReviewQueue({ t }) {
     const [cases, setCases] = useState({});
     const [selectedId, setSelectedId] = useState(link.requestId);
     const [notFound, setNotFound] = useState(link.invalid);
+    // A notification while this page is open selects that request (2026-12-09).
+    useEffect(() => {
+        const heard = (e) => { if (e?.detail) { setNotFound(false); setSelectedId(e.detail); } };
+        window.addEventListener("attorney:open-review-request", heard);
+        return () => window.removeEventListener("attorney:open-review-request", heard);
+    }, []);
 
     const load = useCallback(async (more = null) => {
         if (!more) setState("loading");

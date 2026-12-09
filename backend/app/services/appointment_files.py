@@ -71,7 +71,17 @@ def _status(appt: dict) -> str:
     return str(appt.get("status") or "").lower()
 
 
+def _lawyer_removed(appt: dict) -> bool:
+    """Taken off the case (engagement ended). A completed engagement also
+    closes the chat but leaves the lawyer their meeting files."""
+    return bool(appt.get("thread_closed")) and appt.get("thread_closed_reason") != "completed"
+
+
 def _lawyer_can_open(appt: dict, row: dict) -> bool:
+    # Removed from the case (engagement ended, 2026-12-09): the meeting's
+    # files go with the case, as document reviews are withdrawn.
+    if _lawyer_removed(appt):
+        return False
     status = _status(appt)
     if status in _ACCEPTED:
         return True
@@ -143,7 +153,7 @@ async def upload(appointment_id: str, user: dict, data: bytes, filename: str | N
 
 async def list_for(appointment_id: str, user: dict) -> dict:
     appt, side = await _appointment(appointment_id, user)
-    if side == "lawyer" and _status(appt) in _CLOSED_TO_LAWYER:
+    if side == "lawyer" and (_status(appt) in _CLOSED_TO_LAWYER or _lawyer_removed(appt)):
         return {"items": [], "status": _status(appt)}
     cursor = _col().find({"appointment_id": appointment_id}).sort("created_at", 1).limit(MAX_FILES * 2)
     rows = [r async for r in cursor]

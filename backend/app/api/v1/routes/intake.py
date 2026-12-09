@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Body, Depends, File, Path, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Path, Request, UploadFile
 
 from app.core.rate_limit import limiter
 from app.dependencies import require_client
 from app.schemas.intake import (
+    IntakeCategoryCheckRequest,
+    IntakeCategoryCheckResponse,
     IntakeClarifyRequest,
     IntakeClarifyResponse,
     IntakeConvertRequest,
@@ -69,6 +71,47 @@ async def resumable_intake(
     return await intake_service.get_resumable_intake(current_user["_id"])
 
 
+@router.get("/for-case/{case_id}", response_model=IntakeDetailResponse)
+@limiter.limit(_LIMIT_STEP)
+async def intake_for_case(
+    request: Request,
+    case_id: str,
+    current_user: dict = Depends(require_client),
+):
+    """The intake behind one of the client's OWN cases (2026-12-09), so "Confirm
+    your draft case -- A" opens A, not the newest draft. Declared before
+    `/{token}` for the reason given on `/resumable`."""
+    return await intake_service.get_intake_for_case(case_id, current_user["_id"])
+
+
+@router.get("/forms")
+@limiter.limit(_LIMIT_STEP)
+async def intake_forms_registry(
+    request: Request,
+    current_user: dict = Depends(require_client),
+):
+    """The short forms, suggested documents and next steps, by sub-type.
+
+    Declared before `/{token}` for the same reason as `/resumable`.
+    """
+    from app.services import intake_forms
+    return intake_forms.registry()
+
+
+@router.post("/{token}/category-check", response_model=IntakeCategoryCheckResponse)
+@limiter.limit(_LIMIT_CLARIFY)
+async def category_check(
+    request: Request,
+    token: str,
+    body: IntakeCategoryCheckRequest,
+    current_user: dict = Depends(require_client),
+):
+    """A soft suggestion when the story may belong to another category.
+    The client's choice is never changed here."""
+    return await intake_service.check_category(
+        token, current_user["_id"], body.story, language=body.language)
+
+
 @router.get("/{token}", response_model=IntakeDetailResponse)
 async def get_intake(
     token: str,
@@ -117,9 +160,10 @@ async def upload_evidence(
     request: Request,
     token: str,
     file: UploadFile = File(...),
+    doc_id: str | None = Form(default=None, max_length=40, pattern=r"^[a-z_]{2,40}$"),
     current_user: dict = Depends(require_client),
 ):
-    return await intake_service.upload_evidence(token, current_user["_id"], file)
+    return await intake_service.upload_evidence(token, current_user["_id"], file, doc_id=doc_id)
 
 
 @router.get(
@@ -184,6 +228,18 @@ async def download_evidence(
         token, current_user["_id"], file_id
     )
     return FileResponse(path, media_type=mime, filename=filename)
+
+
+@router.post("/{token}/evidence/{file_id}/unlink")
+@limiter.limit(_LIMIT_STEP)
+async def unlink_evidence(
+    request: Request,
+    token: str,
+    file_id: str,
+    current_user: dict = Depends(require_client),
+):
+    """Keep the file as general evidence, no longer tied to a checklist item."""
+    return await intake_service.unlink_evidence_document(token, current_user["_id"], file_id)
 
 
 @router.delete("/{token}/evidence/{file_id}")

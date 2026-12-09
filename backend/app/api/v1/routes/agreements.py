@@ -16,6 +16,8 @@ from app.schemas.agreement import (
     DraftUpdate,
     AgreementDecline,
     AgreementOut,
+    AgreementPrefill,
+    AmendmentRequest,
     BodyPreview,
     BodyPreviewOut,
     SignatureSubmit,
@@ -81,6 +83,7 @@ async def create_agreement(
         case_id=body.case_id,
         ip_address=client_ip(request),
         ip_verifiable=ip_is_verifiable(request),
+        derived_from=body.derived_from.model_dump() if body.derived_from else None,
     )
 
 
@@ -151,6 +154,11 @@ async def agreement_capabilities(current_user: dict = Depends(get_current_user))
 # they were looking at. `test_agreement_invitation_delivery.py` goes over HTTP
 # precisely so that a reordering cannot quietly bring it back.
 
+# 2026-12-09: the shared ceiling now counts only MISSES (tokens that resolve
+# to no invitation). As one 600/hour bucket for every request, anyone could
+# spend it with junk tokens and lock every real signer out; a real token never
+# touches it now, and a guesser still meets it.
+#
 # THE REAL LIMIT IS PER INVITATION, not per IP (2026-11-30). Every browser
 # request reaches the API through the Next proxy, which adds no forwarded
 # header, so the IP is 127.0.0.1 for every visitor (core/rate_limit.py, "Keyed
@@ -168,40 +176,60 @@ async def _limit_invitation(scope: str, token: str) -> None:
     await enforce_keyed_limit(_LIMIT_INVITATION_PER_TOKEN, scope, inv.token_hash(token))
 
 
+async def _by_invitation(call):
+    """Run one invitation call; a token that matches no invitation counts
+    against the shared ceiling, a real one never does."""
+    from app.core.exceptions import NotFoundError
+    try:
+        return await call
+    except NotFoundError:
+        await enforce_keyed_limit(_LIMIT_INVITATION_GLOBAL, "invitation-miss", "all")
+        raise
+
+
 @router.post("/invitation/view")
-@limiter.limit(_LIMIT_INVITATION_GLOBAL)
 async def view_by_invitation(body: InvitationToken, request: Request):
     """What an invited signer may read. No account, no session."""
     await _limit_invitation("invitation-view", body.token)
-    return await agreement_service.agreement_by_invitation(body.token)
+    return await _by_invitation(agreement_service.agreement_by_invitation(body.token))
 
 
 @router.post("/invitation/sign")
-@limiter.limit(_LIMIT_INVITATION_GLOBAL)
 async def sign_by_invitation(body: InvitationSign, request: Request):
     """An invited signer signs their own slot."""
     await _limit_invitation("invitation-sign", body.token)
-    return await agreement_service.sign_by_invitation(
+    return await _by_invitation(agreement_service.sign_by_invitation(
         token=body.token,
         method=body.method.value,
         signature_data=body.signature_data,
         consent=body.consent,
         ip_address=client_ip(request),
         ip_verifiable=ip_is_verifiable(request),
-    )
+    ))
 
 
 @router.post("/invitation/decline")
-@limiter.limit(_LIMIT_INVITATION_GLOBAL)
 async def decline_by_invitation(body: InvitationDecline, request: Request):
     """An invited signer declines, with a reason the sender is told."""
     await _limit_invitation("invitation-decline", body.token)
-    return await agreement_service.decline_by_invitation(
+    return await _by_invitation(agreement_service.decline_by_invitation(
         token=body.token,
         reason=body.reason,
         ip_address=client_ip(request),
         ip_verifiable=ip_is_verifiable(request),
-    )
+    ))
+
+
+@router.post("/invitation/executed-pdf")
+async def executed_pdf_by_invitation(body: InvitationToken, request: Request):
+    """An invited signer downloads the executed copy (2026-12-09)."""
+    await _limit_invitation("invitation-pdf", body.token)
+    pdf, filename = await _by_invitation(agreement_service.executed_pdf_by_invitation(
+        body.token, ip_address=client_ip(request),
+        ip_verifiable=ip_is_verifiable(request)))
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store"})
 
 
 @router.post("/{agreement_id}/archive", response_model=AgreementOut)
@@ -312,7 +340,37 @@ async def decline_agreement(
         reason=body.reason,
         ip_address=client_ip(request),
         ip_verifiable=ip_is_verifiable(request),
+        changes=[c.model_dump() for c in body.changes] if body.changes else None,
     )
+
+
+@router.post("/{agreement_id}/amendment-request", response_model=AgreementOut)
+@limiter.limit(_LIMIT_SEND)
+async def request_amendment(
+    agreement_id: str,
+    body: AmendmentRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """Ask the author to amend an EXECUTED agreement (2026-12-08).
+
+    Nothing about the agreement changes; the author is notified and can send
+    an "Amendment to ..." agreement that every party signs. Rate limited like
+    a send, because it reaches another person."""
+    return await agreement_service.request_amendment(
+        agreement_id=agreement_id, user_id=current_user["_id"],
+        changes=[c.model_dump() for c in body.changes], note=body.note)
+
+
+@router.get("/{agreement_id}/prefill", response_model=AgreementPrefill)
+async def prefill_followup(
+    agreement_id: str,
+    mode: str = Query(..., pattern="^(revise|amend)$"),
+    current_user: dict = Depends(get_current_user),
+):
+    """The builder's starting point for a revision or an amendment."""
+    return await agreement_service.prefill_followup(
+        agreement_id=agreement_id, user_id=current_user["_id"], mode=mode)
 
 
 @router.post("/{agreement_id}/invitations/{party_id}/reissue",

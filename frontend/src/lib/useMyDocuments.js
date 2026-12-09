@@ -21,6 +21,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onNotification } from "./notificationTarget.js";
 
 /* Said when the server has saved documents switched off (DOCUMENTS_V2 off: every
  * V2 route answers 404 `feature_disabled`). That is not a failure to retry, and
@@ -101,6 +102,19 @@ export function useMyDocuments({ fetchPage, pageSize = 20, enabled = true }) {
         if (!enabled) return;
         load();
     }, [enabled, load]);
+    // A lawyer approves, returns or answers a review while the list is open
+    // (2026-12-09): the row kept "With lawyer" and its old actions.
+    const reloadRef = useRef(load);
+    reloadRef.current = load;
+    useEffect(() => {
+        if (!enabled) return undefined;
+        return onNotification(n => {
+            const ty = String(n?.type || "");
+            if (ty.startsWith("document_") || ty.startsWith("quick_review_") || ty.startsWith("review_request")) {
+                Promise.resolve().then(() => reloadRef.current?.()).catch(() => {});
+            }
+        });
+    }, [enabled]);
 
     const loadMore = useCallback(() => {
         if (!hasMore || loading || !cursor) return;

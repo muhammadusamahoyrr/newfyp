@@ -17,24 +17,29 @@ import { buildCasesView, selectFeed, requestAgeDays } from "@/lib/casesView.js";
 import { Btn, Label } from "./components.jsx";
 import { Icon, I } from "./icons.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
-import { fmtDate, fmtTime } from "./data.js";
+import { fmtDate, fmtTime as fmtClock } from "./data.js";
+
+// A hearing with no time on record says so (2026-12-09) instead of a time.
+const fmtTime = (t) => (t ? fmtClock(t) : "time not set");
 import { ColumnsChecklist } from "./ColumnsChecklist.jsx";
 import {
     listCases, createWalkInCase, addHearing as apiAddHearing, recordHearingOutcome as apiRecordOutcome,
     listMessages, sendMessage as apiSendMessage, listTasks, addTask as apiAddTask,
     toggleTask as apiToggleTask, listEngagements, proposeEngagementTerms, declineEngagement,
-    completeEngagement, terminateEngagement, listDocuments, rescheduleHearing as apiReschedule, cancelHearing as apiCancelHearing,
+    completeEngagement, terminateEngagement, closeWalkInCase as apiCloseWalkIn, listDocuments, rescheduleHearing as apiReschedule, cancelHearing as apiCancelHearing,
     myDocumentsV2, fetchRevisionPreview, fetchDocumentPreviewUrl, reviewQueueV2,
     listCaseFiles, uploadCaseFile, openCaseFile, deleteCaseFile,
     proposeMeeting, listMeetingProposals, withdrawMeetingProposal, getCaseConsultations,
 } from "@/lib/api.js";
+import { getCaseIntake, downloadCaseIntakeEvidence, listPayments, cancelFeeRequest } from "@/lib/api.js";
+import { RaiseFeeModal, StatusChip } from "./PaymentsPage.jsx";
 import { documentStatusView } from "@/lib/documentStatus.js";
 import { avatarBg } from "./utils.js";
 import { caseStatusLabel } from "@/lib/caseStatus.js";
 import { BUBBLE_CSS } from "@/components/shared/ChatPieces.jsx";
 import VideoJoin from "@/components/shared/VideoJoin.jsx";
 import { PROVINCES } from "@/lib/jurisdictions.js";
-import { pktToday, pktSlotToUtcISO, isPktSlotPast, formatPkt } from "@/lib/bookingTime.js";
+import { pktToday, pktSlotToUtcISO, isPktSlotPast, formatPkt, pktMaxDate, MEETING_PROPOSAL_HORIZON_DAYS } from "@/lib/bookingTime.js";
 
 // "Sun, 18 Oct · 09:00 PKT · Video call" for a consultation row (2026-10-20).
 const CONSULT_MODE = { video: "Video call", phone: "Phone call", in_person: "In person", office: "In person" };
@@ -209,12 +214,12 @@ function Modal({ title, subtitle, onClose, children, width = 560, busy = false, 
 
 // Value-based: onChange receives the string. The shared components.jsx `Input`
 // passes the DOM event and has no label, so labelled forms here must use this.
-function FieldInput({ label, value, onChange, type = "text", placeholder, maxLength }) {
+function FieldInput({ label, value, onChange, type = "text", placeholder, maxLength, min }) {
     const { t } = useTheme();
     return (
         <div>
             {label && <Label>{label}</Label>}
-            <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} maxLength={maxLength}
+            <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} maxLength={maxLength} min={min}
                 style={{ width: "100%", height: 40, border: `1px solid ${t.border}`, borderRadius: 9, background: t.inputBg, color: t.text, fontSize: 14, padding: "0 14px", outline: "none", boxSizing: "border-box", colorScheme: t.mode }} />
         </div>
     );
@@ -261,7 +266,10 @@ function Toast({ msg }) {
  * lawyer proposes up to three times, the client chooses one in their app and
  * it becomes a confirmed appointment on this case. Nothing is booked until
  * then. (A private diary meeting is Appointments › Create › Meeting.) */
-const MEETING_TIMES = Array.from({ length: 24 }, (_, i) => {
+// 09:00-20:00 starts (2026-12-08): the server books a lawyer with no
+// published hours only between 9:00 and 21:00 PKT, and a 60-minute
+// meeting must END by 21:00 -- a 20:30 start was offered and refused.
+const MEETING_TIMES = Array.from({ length: 23 }, (_, i) => {
     const m = 9 * 60 + i * 30;
     return `${String(Math.floor(m / 60)).padStart(2, "0")}:${m % 60 ? "30" : "00"}`;
 });
@@ -314,7 +322,7 @@ function ProposeMeetingModal({ client, caseId, onClose, onSent }) {
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                         {slots.map((x, i) => (
                             <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 140px 40px", gap: 8, alignItems: "center" }}>
-                                <input type="date" aria-label={`Date ${i + 1}`} min={pktToday()} value={x.date} onChange={e => setSlot(i, { date: e.target.value })}
+                                <input type="date" aria-label={`Date ${i + 1}`} min={pktToday()} max={pktMaxDate(MEETING_PROPOSAL_HORIZON_DAYS)} value={x.date} onChange={e => setSlot(i, { date: e.target.value })}
                                     style={{ height: 40, border: `1px solid ${t.border}`, borderRadius: 9, background: t.inputBg, color: t.text, fontSize: 14, padding: "0 12px", outline: "none", boxSizing: "border-box", colorScheme: t.mode }} />
                                 <select aria-label={`Time ${i + 1}`} value={x.time} onChange={e => setSlot(i, { time: e.target.value })}
                                     style={{ height: 40, border: `1px solid ${t.border}`, borderRadius: 9, background: t.inputBg, color: t.text, fontSize: 14, padding: "0 10px", outline: "none", boxSizing: "border-box" }}>
@@ -429,7 +437,13 @@ export function useEngagementActions(onChanged, showToast) {
             fee_amount: amount, fee_type: feeType, scope_note: scopeNote.trim() || null,
         });
         setBusy(false);
-        if (error) { setTermsError(error.message || "Could not send the terms. Try again."); return; }
+        if (error) {
+            setTermsError(error.message || "Could not send the terms. Try again.");
+            // Withdrawn or answered meanwhile (2026-12-09): the list re-reads so a
+            // dead request doesn't keep offering "Send terms".
+            onChanged();
+            return;
+        }
         setAccepting(null);
         showToast("✅ Terms sent — the case is yours once the client accepts them");
         onChanged();
@@ -446,18 +460,25 @@ export function useEngagementActions(onChanged, showToast) {
         setBusy(true);
         const { error } = await declineEngagement(req.id, reason.trim() || null);
         setBusy(false);
-        if (error) { showToast("❌ " + (error.message || (withdrawing ? "Could not withdraw the terms" : "Failed to decline"))); return; }
+        if (error) { showToast("❌ " + (error.message || (withdrawing ? "Could not withdraw the terms" : "Failed to decline"))); onChanged(); return; }
         showToast(withdrawing ? "Terms withdrawn — the client has been notified" : "Request declined — the client has been notified");
         onChanged();
     };
 
     const handleComplete = async (req) => {
-        const note = window.prompt("Optional: a note about how the matter concluded");
+        // Already proposed and the client hasn't confirmed (2026-12-09): the
+        // server's one-sided completion, with the reason it requires. The
+        // only way out used to be "End engagement", recorded as a termination.
+        const oneSided = req.completion_proposed_by === "lawyer";
+        const note = window.prompt(oneSided
+            ? "The client hasn't confirmed completion. Complete it without them?\n\nSay why (kept on the record and sent to the client):"
+            : "Optional: a note about how the matter concluded");
         if (note === null) return;
+        if (oneSided && !note.trim()) { showToast("⚠️ A reason is needed to complete it without the client"); return; }
         setBusy(true);
-        const { data, error } = await completeEngagement(req.id, { note: note.trim() || null });
+        const { data, error } = await completeEngagement(req.id, { note: note.trim() || null, one_sided: oneSided });
         setBusy(false);
-        if (error) { showToast("❌ " + (error.message || "Could not complete")); return; }
+        if (error) { showToast("❌ " + (error.message || "Could not complete")); onChanged(); return; }
         showToast(data?.status === "completed" ? "✅ Engagement completed" : "Completion proposed — the client needs to confirm");
         onChanged();
     };
@@ -472,7 +493,7 @@ export function useEngagementActions(onChanged, showToast) {
         setBusy(true);
         const { error } = await terminateEngagement(req.id, reason.trim());
         setBusy(false);
-        if (error) { showToast("❌ " + (error.message || "Could not end the engagement")); return; }
+        if (error) { showToast("❌ " + (error.message || "Could not end the engagement")); onChanged(); return; }
         showToast("Engagement ended — the client has been notified");
         onChanged();
     };
@@ -546,6 +567,13 @@ function TermsForm({ req = {}, feeAmount, setFeeAmount, feeType, setFeeType, sco
                     </div>
                 </div>
             </div>
+            {/* What the client wrote (2026-12-09): fees were set knowing only a title. */}
+            {req.case_description && (
+                <div data-terms-description className="tf-meta" style={{ margin: "8px 0 4px", padding: "8px 10px", borderRadius: 10, background: "var(--surface-2, rgba(127,127,127,.08))", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                    <b style={{ display: "block", marginBottom: 2 }}>The client's account{req.case_type ? ` · ${req.case_type}` : ""}</b>
+                    {req.case_description}{req.case_description.length >= 400 ? "…" : ""}
+                </div>
+            )}
 
             <div>
                 <label className="tf-lbl" htmlFor="tf-fee">Your fee</label>
@@ -739,7 +767,7 @@ function NewCaseModal({ onClose, onCreated, forClient = false }) {
 
     const clientRow = (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <FieldInput label="Client name *" value={f.client_name} onChange={set("client_name")} placeholder="Full name" />
+            <FieldInput label="Client name *" value={f.client_name} onChange={set("client_name")} placeholder="Full name" maxLength={120} />
             <FieldInput label="Client phone" value={f.client_phone} onChange={set("client_phone")} placeholder="+92 300 1234567" />
         </div>
     );
@@ -751,7 +779,7 @@ function NewCaseModal({ onClose, onCreated, forClient = false }) {
             busy={busy} backdropClose={!dirty}>
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {forClient && clientRow}
-                <FieldInput label="Case title *" value={f.title} onChange={set("title")} placeholder="e.g. Rent recovery — Mr. Aslam" />
+                <FieldInput label="Case title *" value={f.title} onChange={set("title")} placeholder="e.g. Rent recovery — Mr. Aslam" maxLength={200} />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                     <Select label="Case type *" value={f.case_type} onChange={set("case_type")} options={CASE_TYPES.map(([value, label]) => ({ value, label }))} />
                     <Select label="Province *" value={f.province} onChange={set("province")} options={PROVINCES.map(([value, label]) => ({ value, label }))} />
@@ -759,9 +787,9 @@ function NewCaseModal({ onClose, onCreated, forClient = false }) {
                 {!forClient && clientRow}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                     <FieldInput label="Court" value={f.court} onChange={set("court")} placeholder="e.g. Civil Court Lahore" maxLength={200} />
-                    <FieldInput label="Court case no." value={f.court_case_number} onChange={set("court_case_number")} placeholder="e.g. 1234/2026" />
+                    <FieldInput label="Court case no." value={f.court_case_number} onChange={set("court_case_number")} placeholder="e.g. 1234/2026" maxLength={60} />
                 </div>
-                <Textarea label="Notes" value={f.description} onChange={set("description")} rows={3} placeholder="What the matter is about (optional)" />
+                <Textarea label="Notes" value={f.description} onChange={set("description")} rows={3} placeholder="What the matter is about (optional)" maxLength={2000} />
                 <div style={{ fontSize: 12, color: T.textMuted, lineHeight: 1.5 }}>
                     The case is yours from the start. Add the first hearing from the case once it is created. There is no client account, so messages and client notifications are not available on it.
                 </div>
@@ -1010,7 +1038,7 @@ export const CASES_WS_CSS = `[data-cases-ws]{height:100%;color:var(--ink);font-f
 [data-cases-ws] .cw-compose{display:flex;gap:10px}
 [data-cases-ws] .cw-compose input{flex:1;min-width:0;height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--input);color:var(--ink);font:inherit;font-size:14px;outline:none}
 [data-cases-ws] .cw-compose input:focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--brand-soft)}
-[data-cases-ws] .cw-compose input[type="date"]{color-scheme:light dark}
+[data-cases-ws] .cw-compose input[type="date"]{cursor:pointer}
 [data-cases-ws] .cw-pin{margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2)}
 [data-cases-ws] .cw-pin b{display:block;font-size:14px}
 [data-cases-ws] .cw-pin span{display:block;font-size:12.5px;color:var(--muted);margin-top:3px}
@@ -1905,11 +1933,30 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
     // counts and their tabs.
     const [tasks, setTasks] = useState(null);
     const [messages, setMessages] = useState(null);
+    // A failed read is said, not shown as an empty thread (2026-12-09).
+    const [msgError, setMsgError] = useState(null);
+    // Only the newest read may write; merged by id, so a message sent while a
+    // read was in flight neither vanishes nor shows twice (2026-12-09).
+    const msgGen = useRef(0);
+    const readMessages = useCallback(() => {
+        const mine = ++msgGen.current;
+        listMessages(realId).then(({ data, error }) => {
+            if (mine !== msgGen.current) return;
+            if (!error && Array.isArray(data)) {
+                setMsgError(null);
+                setMessages(prev => mergeMessages(prev, data, true));
+            } else {
+                setMsgError(error?.message || "Could not load the messages.");
+                setMessages(prev => prev || []);
+            }
+        });
+    }, [realId]);
     useEffect(() => {
         if (!c) return;
         let off = false;
         listTasks(realId).then(({ data, error }) => { if (!off) setTasks(!error && Array.isArray(data) ? data : []); });
-        listMessages(realId).then(({ data, error }) => { if (!off) setMessages(!error && Array.isArray(data) ? data : []); });
+        setMessages(null); setMsgError(null);
+        readMessages();
         return () => { off = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [realId, !!c]);
@@ -1944,15 +1991,13 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
     // Only the newest re-read may write: two messages arriving close together
     // trigger two reads, and the older answer must not land last. Bumped on
     // unmount, so nothing writes after the case is closed.
-    const msgGen = useRef(0);
     useEffect(() => () => { msgGen.current += 1; }, []);
     useEffect(() => onNotification((n) => {
+        // And after the live connection comes back (2026-12-09).
+        if (n.type === "live_reconnected") { readMessages(); return; }
         if (n.type !== "case_message" || n.payload?.case_id !== realId) return;
-        const mine = ++msgGen.current;
-        listMessages(realId).then(({ data, error }) => {
-            if (mine === msgGen.current && !error && Array.isArray(data)) setMessages(data);
-        });
-    }), [realId]);
+        readMessages();
+    }), [realId, readMessages]);
 
     // Reading the thread reads its notifications, so the Cases badge and the
     // bell agree with what the lawyer has actually seen.
@@ -2029,6 +2074,15 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
     // Replace this case and its hearings with the server's returned CaseOut.
     // The hearing routes return the bare case; only the case LIST adds
     // client_name, so keep the name already shown rather than blanking it.
+    // A walk-in case is closed by its lawyer (2026-12-09); nobody else could.
+    const closeWalkInHere = async () => {
+        const note = window.prompt("Close this walk-in case? It becomes a read-only record.\n\nOptional: how it ended");
+        if (note === null) return;
+        const { data, error } = await apiCloseWalkIn(realId, { note: note.trim() || null });
+        if (error) { showToast("❌ " + (error.message || "Could not close the case")); return; }
+        if (data) applyServerCase(data);
+        showToast("✅ Case closed");
+    };
     const applyServerCase = (apiCase) => {
         const mapped = _mapApiCase(apiCase);
         setCases(prev => prev.map(x => x._id === mapped._id
@@ -2047,7 +2101,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
     const refreshThisCase = async () => { await onReload(); };
     const openReschedule = (h) => {
         if (!h._id) { showToast("⚠️ This hearing predates tracking — schedule a new hearing instead"); return; }
-        setRsForm({ date: "", time: h.time || "10:00", reason: "" });
+        setRsForm({ date: "", time: h.time || "", reason: "" });
         setRsFor(h);
     };
     const saveReschedule = async () => {
@@ -2055,7 +2109,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
         if (rsBusy) return;
         setRsBusy(true);
         const { data, error, status } = await apiReschedule(realId, rsFor._id, {
-            date: new Date(rsForm.date).toISOString(), time: rsForm.time, reason: rsForm.reason.trim(),
+            date: new Date(rsForm.date).toISOString(), time: rsForm.time || null, reason: rsForm.reason.trim(),
         });
         setRsBusy(false);
         if (error && status === 409) {
@@ -2068,7 +2122,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
         if (error) { showToast("❌ " + (error.message || "Could not reschedule the hearing")); return; }
         if (data) applyServerCase(data);
         setRsFor(null);
-        showToast(`✅ Hearing moved to ${fmtDate(rsForm.date)} — the client has been notified`, 3200);
+        showToast(`✅ Hearing moved to ${fmtDate(rsForm.date)}${c.walkIn ? "" : " — the client has been notified"}`, 3200);
     };
 
     // Cancel: take an upcoming hearing off the schedule (2026-10-19). Only one
@@ -2119,7 +2173,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
             // The server's copy, so the new hearing carries its `_id` and
             // "Record outcome" works on it without a reload.
             if (data) applyServerCase(data);
-            showToast("✅ Hearing scheduled — the client can see it");
+            showToast(c.walkIn ? "✅ Hearing scheduled" : "✅ Hearing scheduled — the client can see it");
             setHModal(false);
             return true;
         } finally {
@@ -2175,7 +2229,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
         oSubmitting.current = false;
         setOBusy(false);
         setOutcomeFor(null);
-        showToast(`✅ Outcome recorded — client notified${added ? ` · ${added} task${added === 1 ? "" : "s"} added` : ""}${added < chosen.length ? ` · ${chosen.length - added} could not be added` : ""}`, 3600);
+        showToast(`✅ Outcome recorded${c.walkIn ? "" : " — client notified"}${added ? ` · ${added} task${added === 1 ? "" : "s"} added` : ""}${added < chosen.length ? ` · ${chosen.length - added} could not be added` : ""}`, 3600);
     };
 
     const stage = stageIndex(c, cHearings);
@@ -2296,8 +2350,10 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                 <CaseOverview c={c} cases={cases} hearings={cHearings} nextHearing={nextHearing} past={past}
                     tasks={tasks} messages={messages} docs={docs} lastCourt={lastCourt} engagement={engagement} eng={eng}
                     onSaveHearing={saveHearing} onRecord={markOutcome} onReschedule={openReschedule} onCancel={openCancel} goTab={setTab} openAdd={openAdd}
-                    readOnly={closed} setPage={setPage} />
+                    readOnly={closed} setPage={setPage} onCloseWalkIn={closeWalkInHere} />
             )}
+            {tab === "overview" && !c.walkIn && <ClientIntakeCard caseId={realId} />}
+            {tab === "overview" && !c.walkIn && <CaseFees caseId={realId} c={c} closed={closed} />}
             {tab === "schedule" && !closed && c._id && !c.walkIn && (
                 <CaseMeetings caseDbId={c._id} clientName={c.client} setPage={setPage} />
             )}
@@ -2307,7 +2363,8 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
             )}
             {tab === "messages" && (
                 <CaseMessages caseId={realId} c={c} messages={messages || []} setMessages={setMessages}
-                    loading={messages === null} nextHearing={nextHearing} readOnly={closed} counsel={engagement?.lawyer_name || null} />
+                    loading={messages === null} nextHearing={nextHearing} readOnly={closed} counsel={engagement?.lawyer_name || null}
+                    loadError={msgError} onRetry={readMessages} />
             )}
             {tab === "tasks" && (
                 <CaseTasks caseId={realId} tasks={tasks || []} setTasks={setTasks} loading={tasks === null}
@@ -2325,7 +2382,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                 <Modal title="Schedule New Hearing" subtitle={`Case: ${c.id}`} onClose={() => setHModal(false)} busy={hBusy}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                         <div className="rgrid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                            <FieldInput label="Date *" type="date" value={form.date} onChange={v => setForm(p => ({ ...p, date: v }))} />
+                            <FieldInput label="Date *" type="date" min={pktToday()} value={form.date} onChange={v => setForm(p => ({ ...p, date: v }))} />
                             <FieldInput label="Time" type="time" value={form.time} onChange={v => setForm(p => ({ ...p, time: v }))} />
                         </div>
                         {/* Court and judge side by side: the dialog fits a laptop screen without scrolling (2026-10-19). */}
@@ -2334,7 +2391,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                             <FieldInput label="Judge / Presiding Officer" value={form.judge} onChange={v => setForm(p => ({ ...p, judge: v }))} placeholder="e.g. Hon. Justice Mehta" maxLength={120} />
                         </div>
                         <FieldInput label="Purpose / Agenda *" value={form.purpose} onChange={v => setForm(p => ({ ...p, purpose: v }))} placeholder="e.g. Evidence hearing — witness examination" maxLength={300} />
-                        <div style={{ fontSize: 12, color: T.textMuted }}>The client sees the new date in their app.</div>
+                        <div style={{ fontSize: 12, color: T.textMuted }}>{c.walkIn ? "This client is not on Attorney.AI, so the date is only in your diary — tell them yourself." : "The client sees the new date in their app."}</div>
                         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 6 }}>
                             <Btn variant="secondary" onClick={() => setHModal(false)}>Cancel</Btn>
                             <Btn onClick={() => saveHearing()} disabled={hBusy}>{hBusy ? "Scheduling…" : "Schedule Hearing"}</Btn>
@@ -2347,15 +2404,18 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                 <Modal title="Reschedule hearing" subtitle={`Now ${fmtDate(rsFor.date)} · ${fmtTime(rsFor.time)} · ${rsFor.court}`} onClose={() => setRsFor(null)} width={480} busy={rsBusy}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                         <div className="rgrid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                            <FieldInput label="New date *" type="date" value={rsForm.date} onChange={v => setRsForm(p => ({ ...p, date: v }))} />
+                            <FieldInput label="New date *" type="date" min={pktToday()} value={rsForm.date} onChange={v => setRsForm(p => ({ ...p, date: v }))} />
                             <FieldInput label="Time" type="time" value={rsForm.time} onChange={v => setRsForm(p => ({ ...p, time: v }))} />
                         </div>
-                        <Textarea label="Reason (shown to the client)" rows={2} value={rsForm.reason} onChange={v => setRsForm(p => ({ ...p, reason: v }))}
+                        <Textarea label={c.walkIn ? "Reason (kept on the record)" : "Reason (shown to the client)"} rows={2} value={rsForm.reason} onChange={v => setRsForm(p => ({ ...p, reason: v }))}
                             placeholder="e.g. Judge on leave; the court reader gave the new date" maxLength={300} />
-                        <div style={{ fontSize: 12, color: T.textMuted }}>The client is notified of the new date. The old date stays on the hearing's record.</div>
+                        {/* A walk-in case has no client account: nobody is notified (2026-12-08). */}
+                        <div style={{ fontSize: 12, color: T.textMuted }}>{c.walkIn
+                            ? "This client is not on Attorney.AI, so no one is notified — tell them yourself. The old date stays on the hearing's record."
+                            : "The client is notified of the new date. The old date stays on the hearing's record."}</div>
                         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                             <Btn variant="secondary" onClick={() => setRsFor(null)}>Cancel</Btn>
-                            <Btn onClick={saveReschedule} disabled={rsBusy || !rsForm.date}>{rsBusy ? "Saving…" : "Reschedule & notify client"}</Btn>
+                            <Btn onClick={saveReschedule} disabled={rsBusy || !rsForm.date}>{rsBusy ? "Saving…" : (c.walkIn ? "Reschedule" : "Reschedule & notify client")}</Btn>
                         </div>
                     </div>
                 </Modal>
@@ -2364,10 +2424,12 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
             {cxFor && (
                 <Modal title="Cancel hearing?" subtitle={`${fmtDate(cxFor.date)} · ${fmtTime(cxFor.time)} · ${cxFor.purpose || "Hearing"}`} onClose={() => setCxFor(null)} width={480} busy={cxBusy}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                        <Textarea label="Reason (shown to the client)" rows={2} value={cxReason} onChange={setCxReason}
+                        <Textarea label={c.walkIn ? "Reason (kept on the record)" : "Reason (shown to the client)"} rows={2} value={cxReason} onChange={setCxReason}
                             placeholder="e.g. Entered by mistake" maxLength={300} />
                         <div style={{ fontSize: 12, color: T.textMuted, lineHeight: 1.5 }}>
-                            The hearing is taken off the schedule and the client is notified. If the court only moved the date, use Reschedule instead.
+                            {c.walkIn
+                                ? "The hearing is taken off the schedule. This client is not on Attorney.AI, so no one is notified. If the court only moved the date, use Reschedule instead."
+                                : "The hearing is taken off the schedule and the client is notified. If the court only moved the date, use Reschedule instead."}
                         </div>
                         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                             <Btn variant="secondary" onClick={() => setCxFor(null)} disabled={cxBusy}>Keep hearing</Btn>
@@ -2396,7 +2458,7 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                             </div>
                             <Textarea label="Note for the client (optional)" value={oForm.note} onChange={v => setOForm(p => ({ ...p, note: v }))} rows={2} placeholder="e.g. Opposing counsel sought time to file reply" maxLength={2000} />
                             <div className="rgrid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                                <FieldInput label="Next hearing date (auto-schedules)" type="date" value={oForm.next_date} onChange={v => setOForm(p => ({ ...p, next_date: v }))} />
+                                <FieldInput label="Next hearing date (auto-schedules)" type="date" min={pktToday()} value={oForm.next_date} onChange={v => setOForm(p => ({ ...p, next_date: v }))} />
                                 <FieldInput label="Time" type="time" value={oForm.next_time} onChange={v => setOForm(p => ({ ...p, next_time: v }))} />
                             </div>
                         </div>
@@ -2419,13 +2481,13 @@ function CaseWorkspace({ caseId, cases, setCases, requests = [], onRequestsChang
                                 );
                             })}
                             <div style={{ fontSize: 11.5, color: T.textMuted, lineHeight: 1.5 }}>
-                                Ticked items are added to Tasks. The client is notified of the outcome in English and Urdu.
+                                Ticked items are added to Tasks. {c.walkIn ? "This client is not on Attorney.AI, so no one is notified of the outcome." : "The client is notified of the outcome in English and Urdu."}
                             </div>
                         </div>
                     </div>
                     <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16 }}>
                         <Btn variant="secondary" onClick={() => setOutcomeFor(null)}>Cancel</Btn>
-                        <Btn onClick={saveOutcome} disabled={oBusy}>{oBusy ? "Saving…" : "Record & Notify Client"}</Btn>
+                        <Btn onClick={saveOutcome} disabled={oBusy}>{oBusy ? "Saving…" : (c.walkIn ? "Record outcome" : "Record & Notify Client")}</Btn>
                     </div>
                 </Modal>
             )}
@@ -2563,7 +2625,114 @@ function CaseConsultations({ caseDbId, setPage, clientName = null }) {
     );
 }
 
-function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, docs, lastCourt, engagement, eng, onSaveHearing, onRecord, onReschedule, onCancel, goTab, openAdd, readOnly, setPage }) {
+/* What the client's intake produced, for their hired lawyer (2026-12-09):
+ * the lawyer saw only a title and could open none of the client's files. */
+/* Fees on this case, raised and withdrawn from here (2026-12-09): the
+ * Payments page is hidden from lawyers, and nothing else could raise or
+ * cancel a fee -- so no fee could be created in the app at all. */
+function CaseFees({ caseId, c, closed }) {
+    const { t } = useTheme();
+    const [toast, showToast] = useToast();
+    const [rows, setRows] = useState(null);
+    const [engagements, setEngagements] = useState(null);
+    const [engError, setEngError] = useState(false);
+    const [raising, setRaising] = useState(false);
+    const load = () => Promise.resolve(listPayments({ caseId })).then(({ data }) => {
+        setRows(Array.isArray(data) ? data.filter(p => p.kind !== "subscription") : []);
+    }).catch(() => setRows([]));
+    useEffect(() => {
+        load();
+        listEngagements().then(({ data, error }) => {
+            if (error || !Array.isArray(data)) setEngError(true); else setEngagements(data);
+        }).catch(() => setEngError(true));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [caseId]);
+    const cancel = async (p) => {
+        const reason = window.prompt(`Withdraw the fee of PKR ${Number(p.amount).toLocaleString()}? The client is told nothing is owed for it.\n\nOptional: why`);
+        if (reason === null) return;
+        const { error } = await cancelFeeRequest(p.id, reason.trim() || null);
+        if (error) { showToast("❌ " + (error.message || "Could not withdraw the fee")); return; }
+        showToast("Fee withdrawn — the client was told.");
+        load();
+    };
+    const fmt = iso => iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" }) : "";
+    return (
+        <section data-case-fees className="cw-card" style={{ marginTop: 14, padding: "16px 18px", borderRadius: 14, border: "1px solid var(--line)", background: "var(--surface)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>Fees</h3>
+                {!closed && c.clientId && (
+                    <button type="button" className="cw-btn" data-raise-fee style={{ height: 34 }} onClick={() => setRaising(true)}>Raise a fee</button>
+                )}
+            </div>
+            {rows === null && <div className="cw-muted">Loading…</div>}
+            {rows && rows.length === 0 && <div className="cw-muted">No fees on this case yet.</div>}
+            {(rows || []).map(p => (
+                <div key={p.id} data-case-fee={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                        <b>PKR {Number(p.amount).toLocaleString()}</b>
+                        <span className="cw-muted" style={{ fontSize: 12.5 }}> · {p.purpose === "peshi_fee" ? "Appearance (peshi)" : "Professional fee"} · asked {fmt(p.created_at)}</span>
+                    </span>
+                    <StatusChip status={p.status} />
+                    {["created", "failed", "expired", "pending"].includes(p.status) && (
+                        <button type="button" className="cw-btn" data-cancel-case-fee={p.id} style={{ height: 30 }} onClick={() => cancel(p)}>Withdraw</button>
+                    )}
+                </div>
+            ))}
+            <Toast msg={toast} />
+            {raising && (
+                <RaiseFeeModal t={t} cases={[{ _id: caseId, title: c.title }]} engagements={engagements} engagementsError={engError}
+                    onClose={() => setRaising(false)} onDone={() => { setRaising(false); load(); }} />
+            )}
+        </section>
+    );
+}
+
+function ClientIntakeCard({ caseId }) {
+    const [st, setSt] = useState({ state: "loading", data: null });
+    const [dlError, setDlError] = useState(null);
+    useEffect(() => {
+        let live = true;
+        Promise.resolve(getCaseIntake(caseId)).then(({ data, status }) => {
+            if (!live) return;
+            setSt(data ? { state: "ready", data } : { state: status === 404 ? "none" : "error", data: null });
+        }).catch(() => { if (live) setSt({ state: "error", data: null }); });
+        return () => { live = false; };
+    }, [caseId]);
+    if (st.state === "none" || st.state === "loading") return null;
+    if (st.state === "error") return <div className="cw-muted" data-client-intake-error style={{ marginTop: 12 }}>The client's intake could not be loaded.</div>;
+    const d = st.data;
+    const kb = n => (n ? `${Math.max(1, Math.round(n / 1024))} KB` : "");
+    return (
+        <section data-client-intake className="cw-card" style={{ marginTop: 14, padding: "16px 18px", borderRadius: 14, border: "1px solid var(--line)", background: "var(--surface)" }}>
+            <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>What the client told us</h3>
+            {d.summary && <p style={{ margin: "0 0 8px", lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{d.summary}{d.summary_stale ? " (written before the client changed the category)" : ""}</p>}
+            <div className="cw-muted" style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                {d.party_role && <span>They are the: <b>{d.party_role}</b></span>}
+                {d.desired_outcome && <span>They want: <b>{d.desired_outcome}</b></span>}
+                {d.subtype && <span>Kind of matter: <b>{d.subtype}</b></span>}
+            </div>
+            {d.evidence?.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                    <b style={{ fontSize: 13 }}>Files the client uploaded</b>
+                    <ul style={{ margin: "6px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>
+                        {d.evidence.map(f => (
+                            <li key={f.file_id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.filename}</span>
+                                <span className="cw-muted" style={{ fontSize: 12 }}>{kb(f.size)}</span>
+                                <button type="button" className="cw-btn" style={{ height: 32 }} data-intake-evidence={f.file_id}
+                                    onClick={async () => { setDlError(null); const r = await downloadCaseIntakeEvidence(caseId, f.file_id, f.filename); if (r?.error) setDlError(r.error); }}>Download</button>
+                            </li>
+                        ))}
+                    </ul>
+                    {dlError && <div role="alert" className="cw-muted" style={{ marginTop: 6 }}>{dlError}</div>}
+                </div>
+            )}
+        </section>
+    );
+}
+
+function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, docs, lastCourt, engagement, eng, onSaveHearing, onRecord, onReschedule, onCancel, goTab, openAdd, readOnly, setPage, onCloseWalkIn = () => {} }) {
+    const closeWalkIn = () => onCloseWalkIn();
     const [quick, setQuick] = useState({ date: "", time: "10:00", court: lastCourt });
     // The court is filled from the latest hearing's court when that becomes
     // known after the form opened (a reload, a live update) — but never once
@@ -2583,7 +2752,7 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
         ["Case type", !!c.type, null],
         ["First hearing", hearings.length > 0, () => openAdd()],
         ["Task plan", (tasks || []).length > 0, () => goTab("tasks")],
-        ["Client contacted", (messages || []).length > 0, () => goTab("messages")],
+        ...(c.walkIn ? [] : [["Client contacted", (messages || []).length > 0, () => goTab("messages")]]),
     ].map(([name, ok, fix]) => [name, ok, readOnly ? null : fix]);   // a closed case is a record: no shortcuts to add
     const done = fileItems.filter(x => x[1]).length;
     const R = 26, C = 2 * Math.PI * R;
@@ -2637,7 +2806,7 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
             <h2 className="serif">{hearings.length ? "Set the next hearing date" : "Set the first hearing date"}</h2>
             <p className="cw-muted">Take it from the court summons or today's Cause List. Once saved, the client sees it in their app.</p>
             <div className="cw-form" style={{ gridTemplateColumns: "1.1fr 0.8fr 1.3fr auto" }}>
-                <FieldInput label="Date" type="date" value={quick.date} onChange={v => setQuick(q => ({ ...q, date: v }))} />
+                <FieldInput label="Date" type="date" min={pktToday()} value={quick.date} onChange={v => setQuick(q => ({ ...q, date: v }))} />
                 <FieldInput label="Time" type="time" value={quick.time} onChange={v => setQuick(q => ({ ...q, time: v }))} />
                 <FieldInput label="Court" value={quick.court} onChange={v => { courtTouched.current = true; setQuick(q => ({ ...q, court: v })); }} placeholder="e.g. Civil Court Lahore" maxLength={200} />
                 <button type="button" className="cw-cta gold" disabled={saving || !quick.date || !quick.court} onClick={saveQuick}>{saving ? "Saving…" : "Save hearing"}</button>
@@ -2659,7 +2828,7 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
                 <div className="cw-row-btns" style={{ marginTop: 0 }}>
                     <button type="button" className="cw-btn" onClick={() => onReschedule(nextHearing)}>Reschedule</button>
                     <button type="button" className="cw-btn danger" style={{ width: 42, padding: 0 }} onClick={() => onCancel(nextHearing)} aria-label="Cancel hearing" title="Cancel hearing"><Icon d={I.trash} size={16} /></button>
-                    <button type="button" className="cw-btn" onClick={() => onRecord(nextHearing)}>Record outcome</button>
+                    {d !== null && d <= 0 && <button type="button" className="cw-btn" onClick={() => onRecord(nextHearing)}>Record outcome</button>}
                 </div>
             </div>
         </>);
@@ -2680,7 +2849,8 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
         ["Opened", c.createdAt ? fmtDate(c.createdAt) : "—"],
         engagement?.fee_amount ? ["Agreed fee", `Rs. ${Number(engagement.fee_amount).toLocaleString()}${fees ? ` · ${fees}` : ""}`] : null,
     ].filter(Boolean);
-    const clientCases = cases.filter(x => x.client === c.client).length;
+    // By account (2026-12-09): two clients with the same name were merged.
+    const clientCases = c.clientId ? cases.filter(x => x.clientId === c.clientId).length : 1;
 
     return (
         <div className="cw-split">
@@ -2732,6 +2902,18 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
                             <span>{c.walkIn ? (c.clientPhone || "Walk-in client") : `${clientCases} case${clientCases === 1 ? "" : "s"} with you · replies in app`}</span>
                         </div>
                     </div>
+                    {c.walkIn && (c.courtName || c.courtCaseNumber) && (
+                        <div className="cw-muted" data-walkin-court style={{ marginTop: 8 }}>
+                            {c.courtName && <>Court: <b style={{ color: "var(--ink)" }}>{c.courtName}</b></>}
+                            {c.courtName && c.courtCaseNumber ? " · " : ""}
+                            {c.courtCaseNumber && <>Case no. <b style={{ color: "var(--ink)" }}>{c.courtCaseNumber}</b></>}
+                        </div>
+                    )}
+                    {c.walkIn ? (!readOnly && (
+                        <div className="cw-row-btns" style={{ gridTemplateColumns: "1fr", display: "grid" }}>
+                            <button type="button" className="cw-btn" data-close-walkin onClick={closeWalkIn}>Close this case</button>
+                        </div>
+                    )) : (
                     <div className="cw-row-btns" style={{ gridTemplateColumns: "1fr 1fr", display: "grid" }}>
                         <button type="button" className="cw-btn teal" onClick={() => goTab("messages")}><Icon d={I.chat} size={15} />Message</button>
                         <button type="button" className="cw-btn" data-client-profile onClick={() => {
@@ -2740,6 +2922,7 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
                             setPage?.("clients");
                         }}>Profile</button>
                     </div>
+                    )}
                 </div>
                 <div className="cw-card" data-case-file>
                     <div className="cw-card-head" style={{ alignItems: "baseline" }}>
@@ -2774,9 +2957,14 @@ function CaseOverview({ c, cases, hearings, nextHearing, past, tasks, messages, 
                             </span>
                         </div>
                         {lastCourt && <div className="cw-muted" style={{ marginTop: 6 }}>Court: <b style={{ color: "var(--ink)" }}>{lastCourt}</b></div>}
+                        {engagement.completion_proposed_by === "lawyer" && (
+                            <div className="cw-muted" data-completion-waiting style={{ marginTop: 6 }}>You marked it complete — waiting for the client to confirm.</div>
+                        )}
                         <div className="cw-row-btns" style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
-                            <button type="button" className="cw-btn" disabled={eng.busy} onClick={() => eng.handleComplete(engagement)}>
-                                {engagement.completion_proposed_by === "client" ? "Confirm complete" : "Mark complete"}
+                            <button type="button" className="cw-btn" disabled={eng.busy} onClick={() => eng.handleComplete(engagement)}
+                                data-complete-mode={engagement.completion_proposed_by === "lawyer" ? "one-sided" : "propose"}>
+                                {engagement.completion_proposed_by === "client" ? "Confirm complete"
+                                    : engagement.completion_proposed_by === "lawyer" ? "Complete without client" : "Mark complete"}
                             </button>
                             <button type="button" className="cw-btn danger tint" disabled={eng.busy} onClick={() => eng.handleTerminate(engagement)}>End engagement</button>
                         </div>
@@ -2818,7 +3006,8 @@ function CaseSchedule({ upcoming, past, lastCourt, busy, onSchedule, onRecord, o
                     {/* Compact row actions (2026-10-19): the 42px buttons outweighed the row. */}
                     {!readOnly && <button type="button" className="cw-btn sm icon danger" onClick={() => onCancel(h)} aria-label={`Cancel the hearing on ${fmtDate(h.date)}`} title="Cancel hearing"><Icon d={I.trash} size={15} /></button>}
                     {!readOnly && <button type="button" className="cw-btn sm" onClick={() => onReschedule(h)}>Reschedule</button>}
-                    {!readOnly && <button type="button" className="cw-btn sm" onClick={() => onRecord(h)}>Record outcome</button>}
+                    {/* Only once its day has come (2026-12-09); the server refuses earlier. */}
+                    {!readOnly && d !== null && d <= 0 && <button type="button" className="cw-btn sm" onClick={() => onRecord(h)}>Record outcome</button>}
                 </>)}
             </div>
         );
@@ -2837,7 +3026,7 @@ function CaseSchedule({ upcoming, past, lastCourt, busy, onSchedule, onRecord, o
                 <div className="cw-card" data-schedule-form>
                     <p style={{ margin: "0 0 10px", fontSize: 14 }}>Schedule a hearing. Recording an outcome later notifies the client and can set the next date.</p>
                     <div className="cw-form" style={{ gridTemplateColumns: "0.9fr 0.7fr 1.2fr 1.2fr auto" }}>
-                        <FieldInput label="Date *" type="date" value={f.date} onChange={v => setF(p => ({ ...p, date: v }))} />
+                        <FieldInput label="Date *" type="date" min={pktToday()} value={f.date} onChange={v => setF(p => ({ ...p, date: v }))} />
                         <FieldInput label="Time" type="time" value={f.time} onChange={v => setF(p => ({ ...p, time: v }))} />
                         <FieldInput label="Court *" value={f.court} onChange={v => { courtTouched.current = true; setF(p => ({ ...p, court: v })); }} placeholder="e.g. Civil Court Lahore, Room 3" maxLength={200} />
                         <FieldInput label="Purpose / Agenda *" value={f.purpose} onChange={v => setF(p => ({ ...p, purpose: v }))} placeholder="e.g. Arguments on bail" maxLength={300} />
@@ -2852,11 +3041,23 @@ function CaseSchedule({ upcoming, past, lastCourt, busy, onSchedule, onRecord, o
 }
 
 // ── Messages ──────────────────────────────────────────────────
-function CaseMessages({ caseId, c, messages, setMessages, loading, nextHearing, readOnly, counsel = null }) {
+/* Messages merged by id, in time order (2026-12-09). `replace`: a full read
+ * from the server, which keeps only rows it returned plus one just sent that
+ * the read had not yet seen. */
+export function mergeMessages(prev, next, replace = false) {
+    const map = new Map();
+    const base = replace ? (prev || []).filter(m => m._justSent) : (prev || []);
+    for (const m of base) map.set(m._id, m);
+    for (const m of next) map.set(m._id, replace ? m : { ...m, _justSent: true });
+    return [...map.values()].sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+}
+function CaseMessages({ caseId, c, messages, setMessages, loading, nextHearing, readOnly, counsel = null, loadError = null, onRetry = null }) {
     const [reply, setReply] = useState("");
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState(null);
     const endRef = useRef(null);
+    // One key per message typed, kept for a retry of the same words (2026-12-09).
+    const pendingKey = useRef(null);
     useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: "smooth" }); }, [messages]);
 
     const send = async () => {
@@ -2865,8 +3066,10 @@ function CaseMessages({ caseId, c, messages, setMessages, loading, nextHearing, 
         setSending(true);
         setSendError(null);
         setReply("");
-        const { data, error } = await apiSendMessage(caseId, text);
-        if (!error && data) setMessages(prev => [...(prev || []), data]);
+        const key = pendingKey.current?.text === text ? pendingKey.current.key : `cm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        pendingKey.current = { text, key };
+        const { data, error } = await apiSendMessage(caseId, text, key);
+        if (!error && data) { pendingKey.current = null; setMessages(prev => mergeMessages(prev, [data])); }
         else {
             // Keep what was typed AND say it did not go: the box refilling
             // with no reason read like a glitch, not a failed send.
@@ -2899,12 +3102,20 @@ function CaseMessages({ caseId, c, messages, setMessages, loading, nextHearing, 
                 <style>{BUBBLE_CSS}</style>
                 <div className="cw-chat-body" data-lenis-prevent>
                     {loading &&<div className="cw-muted" style={{ textAlign: "center" }}>Loading messages…</div>}
-                    {!loading && messages.length === 0 && (
+                    {!loading && loadError && (
+                        <div role="alert" data-messages-error style={{ textAlign: "center", margin: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                            <span className="cw-muted">{loadError}</span>
+                            {onRetry && <button type="button" className="cw-btn" onClick={onRetry}>Retry</button>}
+                        </div>
+                    )}
+                    {!loading && !loadError && messages.length === 0 && (
                         <div className="cw-muted" style={{ textAlign: "center", margin: "auto" }}>No messages yet. Start the conversation, or use a quick message below.</div>
                     )}
                     {messages.map((m, i) => {
                         const mine = m.sender_role === "lawyer";
-                        const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+                        // Day and time, Pakistan time (2026-12-09): time alone, in the
+                        // browser's zone, could not order an older thread by day.
+                        const time = m.created_at ? new Date(m.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }) : "";
                         return (
                             <div key={m._id || i} className={`cw-msg${mine ? " mine" : ""}`}>
                                 {!mine && <Avatar name={m.sender_name || c.client} size={32} />}
@@ -2924,6 +3135,8 @@ function CaseMessages({ caseId, c, messages, setMessages, loading, nextHearing, 
                     </div>
                 ) : readOnly ? (
                     <div className="cw-chat-foot cw-muted">This case is closed, so no new messages can be sent.</div>
+                ) : loadError && messages.length === 0 ? (
+                    <div className="cw-chat-foot cw-muted">The conversation could not be loaded, so nothing can be sent until it is.</div>
                 ) : (<div className="cw-chat-foot">
                     <div className="cw-chips">
                         {quick.map(([label, text]) => (
@@ -2967,7 +3180,15 @@ function CaseTasks({ caseId, tasks, setTasks, loading, nextHearing, showToast, f
     const inputRef = useRef(null);
     useEffect(() => { if (focusSignal) inputRef.current?.focus(); }, [focusSignal]);
 
+    const toggling = useRef(new Set());
     const toggle = async (task) => {
+        // One request per task at a time (2026-12-09): a double click sent
+        // done then not-done, and the stored state was whichever landed last.
+        if (toggling.current.has(task._id)) return;
+        toggling.current.add(task._id);
+        try { await toggleOnce(task); } finally { toggling.current.delete(task._id); }
+    };
+    const toggleOnce = async (task) => {
         const newDone = !task.done;
         setTasks(prev => prev.map(x => x._id === task._id ? { ...x, done: newDone } : x));
         const { error } = await apiToggleTask(caseId, task._id, newDone);
@@ -3059,7 +3280,8 @@ function CaseTasks({ caseId, tasks, setTasks, loading, nextHearing, showToast, f
                     {!readOnly && <div className="cw-compose" style={{ padding: "14px 18px 16px", borderTop: "1px solid var(--line)" }}>
                         <input ref={inputRef} value={title} onChange={e => setTitle(e.target.value)} placeholder="Add a task for this case…" maxLength={200}
                             onKeyDown={e => { if (e.key === "Enter") addOne(); }} />
-                        <input type="date" aria-label="Due date" value={due} onChange={e => setDue(e.target.value)} style={{ flex: "0 0 180px" }} />
+                        <input type="date" aria-label="Due date" value={due} onChange={e => setDue(e.target.value)} style={{ flex: "0 0 180px" }}
+                            onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* the icon still opens it */ } }} />
                         <button type="button" className="cw-cta" onClick={addOne} disabled={busy || !title.trim()}>Add</button>
                     </div>}
                 </div>
@@ -3310,7 +3532,9 @@ function _mapApiCase(c) {
         id: `DB-${idx}-${c._id}`,
         _id: h._id || null,          // backend id — required for outcome recording
         date: typeof h.date === "string" ? h.date.split("T")[0] : new Date(h.date).toISOString().split("T")[0],
-        time: h.time || "10:00",
+        // No time on record stays no time (2026-12-09): it showed as 10:00 and a
+        // reschedule then told the client "at 10:00".
+        time: h.time || "",
         court: h.court || "",
         judge: h.judge || "",
         purpose: h.purpose || h.notes || "",
@@ -3338,6 +3562,9 @@ function _mapApiCase(c) {
         // No client account: the lawyer opened it for a walk-in client.
         walkIn: c.walk_in === true,
         clientPhone: c.client_phone || "",
+        // Entered when the walk-in case was opened (2026-12-09); never shown before.
+        courtName: c.court || "",
+        courtCaseNumber: c.court_case_number || "",
         nextHearing: nextUpcoming?.date || "",
         urgent: c.urgency === "high",
         _apiHearings: hearings,

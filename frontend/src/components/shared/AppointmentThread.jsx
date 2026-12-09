@@ -28,7 +28,7 @@ const newKey = () => {
     return `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 };
 
-export function useAppointmentThread(appointmentId, { enabled = true } = {}) {
+export function useAppointmentThread(appointmentId, { enabled = true, refreshKey = null } = {}) {
     const [st, setSt] = useState({ status: "loading", items: [], nextCursor: null, olderLoaded: false,
         canSend: false, sendState: null, stale: false });
     const [sending, setSending] = useState(false);
@@ -76,8 +76,18 @@ export function useAppointmentThread(appointmentId, { enabled = true } = {}) {
         return onNotification((n) => {
             const t = String(n.type || "");
             if (t.startsWith("appointment_") && n.payload?.appointment_id === appointmentId) load();
+            // The live connection came back (2026-12-09): anything sent while
+            // it was down never arrived as a notice here.
+            if (t === "live_reconnected") load();
         });
     }, [appointmentId, enabled, load]);
+    // The appointment itself changed on this screen -- e.g. the reader
+    // cancelled it, which sends THEM no notice (2026-12-09).
+    const firstKey = useRef(true);
+    useEffect(() => {
+        if (firstKey.current) { firstKey.current = false; return; }
+        if (enabled && appointmentId) load();
+    }, [refreshKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const loadOlder = useCallback(async () => {
         const cur = st.nextCursor;
@@ -139,8 +149,14 @@ const when = (iso) => formatPkt(iso, { weekday: "short", day: "numeric", month: 
 /* `compact` (2026-10-19, the lawyer's floating chat window): the window shows
  * who it is with, so the heading is kept only for screen readers, and the
  * thread fills the window with the composer at the bottom. Off by default. */
-export function AppointmentThread({ appointmentId, palette: p, counterpart = "them", title, onClose, autoFocus = true, compact = false, suggestions = null }) {
-    const th = useAppointmentThread(appointmentId);
+export function AppointmentThread({ appointmentId, palette: p, counterpart = "them", title, onClose, autoFocus = true, compact = false, suggestions = null, refreshKey = null, onNewest = null }) {
+    const th = useAppointmentThread(appointmentId, { refreshKey });
+    // The newest message on screen, for a read mark that covers only what was
+    // seen (2026-12-09).
+    const newestAt = th.items.length ? th.items[th.items.length - 1].created_at : null;
+    // Reported once loaded, even when empty ("loaded" then: nothing to cover).
+    const loaded = th.status === "ready";
+    useEffect(() => { if (loaded && onNewest) onNewest(newestAt || "loaded"); }, [newestAt, loaded]);   // eslint-disable-line react-hooks/exhaustive-deps
     const [draft, setDraft] = useState("");
     const box = useRef(null);
     const input = useRef(null);
@@ -172,7 +188,9 @@ export function AppointmentThread({ appointmentId, palette: p, counterpart = "th
     const btn = (primary) => ({
         height: 38, padding: "0 16px", borderRadius: 999, fontFamily: "inherit", fontSize: 13.5, fontWeight: 700,
         cursor: "pointer", border: primary ? "none" : `1px solid ${p.border}`,
-        background: primary ? p.primary : "transparent", color: primary ? (p.onPrimary || "#fff") : p.text,
+        // `quiet`: a filled secondary button, for palettes that want one (the
+        // client's, 2026-12-09); others keep the outline.
+        background: primary ? p.primary : (p.quiet || "transparent"), color: primary ? (p.onPrimary || "#fff") : p.text,
     });
 
     return (
@@ -279,10 +297,17 @@ export function AppointmentThread({ appointmentId, palette: p, counterpart = "th
                         </div>
                     </div>
                 ) : (
-                    <div data-thread-closed style={{ fontSize: 12.5, color: p.muted }}>
-                        {th.sendState === "awaiting_confirmation"
+                    <div data-thread-closed style={{ fontSize: 12.5, color: p.muted, display: "flex", flexDirection: "column", gap: 6 }}>
+                        <span>{th.sendState === "awaiting_confirmation"
                             ? "Messages open once this appointment is confirmed."
-                            : "This conversation is read-only: the appointment has ended."}
+                            : "This conversation is read-only: the appointment has ended."}</span>
+                        {/* What was typed stays in view to copy (2026-12-09):
+                            a closed thread used to hide the composer and the draft with it. */}
+                        {draft.trim() && (
+                            <textarea readOnly value={draft} aria-label="Your unsent message" data-thread-unsent rows={2}
+                                style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: "8px 10px", borderRadius: 10,
+                                    border: `1px dashed ${p.border}`, background: p.input, color: p.text, fontFamily: "inherit", fontSize: 13 }} />
+                        )}
                     </div>
                 )}
                 {th.sendError && <div role="alert" data-thread-error style={{ fontSize: 12.5, fontWeight: 600, color: p.danger }}>{th.sendError}</div>}

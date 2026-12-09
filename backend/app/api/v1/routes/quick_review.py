@@ -59,6 +59,9 @@ async def reviewers(q: str | None = None, limit: int = 24,
 @router.post("/requests", status_code=201)
 async def create_request(body: RequestBody, current_user: dict = Depends(require_client)):
     _require_enabled()
+    # Per client (2026-12-09): a request-then-cancel loop flooded a lawyer.
+    from app.core.rate_limit import enforce_keyed_limit
+    await enforce_keyed_limit("20/hour", "quick-review-create", str(current_user["_id"]))
     return await qr.create_request(
         client_id=str(current_user["_id"]), doc_id=body.doc_id, lawyer_id=body.lawyer_id,
         expected_version=body.expected_version,
@@ -74,6 +77,8 @@ async def my_requests(doc_id: str | None = None, current_user: dict = Depends(re
 @router.post("/requests/{request_id}/cancel")
 async def cancel_request(request_id: str, current_user: dict = Depends(require_client)):
     _require_enabled()
+    from app.core.rate_limit import enforce_keyed_limit
+    await enforce_keyed_limit("20/hour", "quick-review-cancel", str(current_user["_id"]))
     return await qr.cancel(client_id=str(current_user["_id"]), request_id=request_id)
 
 

@@ -66,9 +66,10 @@ def test_login_route_answers_429_from_the_keyed_limit(mem_limiter, monkeypatch):
     body = {"email": "victim@example.com", "password": "Wrong-pass-1"}
     # No `with`: the lifespan (DB connections) is not run; login is stubbed.
     c = TestClient(app, raise_server_exceptions=False)
-    codes = [c.post("/api/v1/auth/login", json=body).status_code for _ in range(6)]
+    # 15 a minute per email (2026-12-08; was 5).
+    codes = [c.post("/api/v1/auth/login", json=body).status_code for _ in range(16)]
     other = c.post("/api/v1/auth/login",
                    json={"email": "other@example.com", "password": "Wrong-pass-1"})
-    assert codes[:5] == [401] * 5
-    assert codes[5] == 429
+    assert codes[:15] == [401] * 15
+    assert codes[15] == 429
     assert other.status_code == 401

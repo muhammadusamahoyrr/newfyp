@@ -10,6 +10,14 @@ from app.repositories.base import BaseRepository
 # between the caller's read and the write takes no new hearing, outcome, move,
 # message or task change.
 _OPEN = {"status": {"$nin": sorted(TERMINAL_CASE_STATUSES)}}
+# "Don't check who holds the case" (the default for older callers).
+_ANY = object()
+
+
+def _held(holder) -> dict:
+    """Pin a write to the lawyer who holds the case (2026-12-09): a lawyer the
+    client ended between the read and the write must not still land it."""
+    return {} if holder is _ANY else {"lawyer_id": holder}
 
 
 class CaseRepository(BaseRepository):
@@ -77,7 +85,7 @@ class CaseRepository(BaseRepository):
             },
         )
 
-    async def add_hearing_once(self, case_id: str, hearing: dict) -> bool:
+    async def add_hearing_once(self, case_id: str, hearing: dict, holder=_ANY) -> bool:
         """Push a hearing unless one with the same `request_id` is already there.
 
         One conditional update on one document, so it is atomic: of two
@@ -85,7 +93,7 @@ class CaseRepository(BaseRepository):
         filter. A case closed since the caller read it matches nothing either.
         Returns whether this call added it.
         """
-        flt: dict = {"_id": case_id, **_OPEN}
+        flt: dict = {"_id": case_id, **_OPEN, **_held(holder)}
         rid = hearing.get("request_id")
         if rid:
             flt["hearing_dates.request_id"] = {"$ne": rid}
@@ -97,7 +105,7 @@ class CaseRepository(BaseRepository):
         return result.modified_count > 0
 
     async def record_outcome_once(self, case_id: str, hearing_id: str, fields: dict,
-                                  next_hearing: dict | None = None) -> bool:
+                                  next_hearing: dict | None = None, holder=_ANY) -> bool:
         """Record an outcome, and append its next hearing, in ONE write.
 
         Applied only if the hearing exists and has no outcome yet (the
@@ -118,14 +126,14 @@ class CaseRepository(BaseRepository):
         }}
         new_dates = {"$concatArrays": [mapped, {"$literal": [next_hearing]}]} if next_hearing else mapped
         result = await self.col.update_one(
-            {"_id": case_id, **_OPEN, "hearing_dates": {"$elemMatch": {"_id": hearing_id, "outcome": None}}},
+            {"_id": case_id, **_OPEN, **_held(holder), "hearing_dates": {"$elemMatch": {"_id": hearing_id, "outcome": None}}},
             [{"$set": {"hearing_dates": new_dates,
                        "updated_at": {"$literal": datetime.now(timezone.utc)}}}],
         )
         return result.modified_count > 0
 
     async def move_hearing(self, case_id: str, hearing_id: str, *, expect_date, expect_time,
-                           new_date, new_time, history_entry: dict) -> bool:
+                           new_date, new_time, history_entry: dict, holder=_ANY) -> bool:
         """Move a hearing only if it is still where the caller saw it.
 
         Conditioned on the hearing still having no outcome and the date and time
@@ -134,7 +142,7 @@ class CaseRepository(BaseRepository):
         is APPENDED (`$push`), never rebuilt from a stale copy.
         """
         result = await self.col.update_one(
-            {"_id": case_id, **_OPEN, "hearing_dates": {"$elemMatch": {
+            {"_id": case_id, **_OPEN, **_held(holder), "hearing_dates": {"$elemMatch": {
                 "_id": hearing_id, "outcome": None, "date": expect_date, "time": expect_time}}},
             {"$set": {"hearing_dates.$[h].date": new_date, "hearing_dates.$[h].time": new_time,
                       "updated_at": datetime.now(timezone.utc)},
@@ -144,7 +152,7 @@ class CaseRepository(BaseRepository):
         return result.modified_count > 0
 
     async def cancel_hearing(self, case_id: str, hearing_id: str, *, expect_date, expect_time,
-                             record: dict) -> bool:
+                             record: dict, holder=_ANY) -> bool:
         """Take a hearing off the schedule only if it is still as the caller saw it.
 
         Conditioned like `move_hearing` (no outcome, same date and time), so a
@@ -153,7 +161,7 @@ class CaseRepository(BaseRepository):
         gone without its record, nor recorded as cancelled while still listed.
         """
         result = await self.col.update_one(
-            {"_id": case_id, **_OPEN, "hearing_dates": {"$elemMatch": {
+            {"_id": case_id, **_OPEN, **_held(holder), "hearing_dates": {"$elemMatch": {
                 "_id": hearing_id, "outcome": None, "date": expect_date, "time": expect_time}}},
             {"$pull": {"hearing_dates": {"_id": hearing_id}},
              "$push": {"cancelled_hearings": record},
@@ -172,18 +180,21 @@ class CaseRepository(BaseRepository):
         )
         return result.modified_count > 0
 
-    async def add_message(self, case_id: str, msg: dict) -> bool:
+    async def add_message(self, case_id: str, msg: dict, holder=_ANY) -> bool:
+        # Bounded (2026-12-09): the thread lives in the case document, and an
+        # unbounded one would push the case past MongoDB's 16 MB limit.
         return await self.update_one(
-            {"_id": case_id, **_OPEN},
+            {"_id": case_id, **_OPEN, **_held(holder),
+             "$expr": {"$lt": [{"$size": {"$ifNull": ["$messages", []]}}, 2000]}},
             {
                 "$push": {"messages": msg},
                 "$set": {"updated_at": datetime.now(timezone.utc)},
             },
         )
 
-    async def add_task(self, case_id: str, task: dict) -> bool:
+    async def add_task(self, case_id: str, task: dict, holder=_ANY) -> bool:
         return await self.update_one(
-            {"_id": case_id, **_OPEN},
+            {"_id": case_id, **_OPEN, **_held(holder)},
             {
                 "$push": {"tasks": task},
                 "$set": {"updated_at": datetime.now(timezone.utc)},
@@ -223,6 +234,7 @@ class CaseRepository(BaseRepository):
             {
                 "status": {"$in": sorted(TERMINAL_CASE_STATUSES)},
                 "closed_at": {"$type": "date", "$lt": cutoff},
+                "intake_purged_at": {"$exists": False},   # handled (2026-12-09)
             },
             limit=limit,
             sort=[("closed_at", ASCENDING)],
@@ -240,6 +252,8 @@ class CaseRepository(BaseRepository):
             {
                 "status": CaseStatus.DRAFT.value,
                 "created_at": {"$type": "date", "$lt": cutoff},
+                # Already handled (2026-12-09).
+                "intake_purged_at": {"$exists": False},
             },
             limit=limit,
             sort=[("created_at", ASCENDING)],

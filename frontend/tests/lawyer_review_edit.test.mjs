@@ -76,7 +76,7 @@ test("edit, then send back: a return with the lawyer's text, bound to the submit
     assert.ok(paper, "the editor did not open");
     assert.match(paper.innerHTML, /Pay Rs 100,000/);
 
-    const send = button(view.container, b => b.textContent.includes("Send back with my edits"));
+    const send = button(view.container, b => b.textContent.includes("Send back with edits"));
     assert.ok(send.disabled, "sending is offered before anything was changed");
 
     await act(async () => {
@@ -84,7 +84,7 @@ test("edit, then send back: a return with the lawyer's text, bound to the submit
         paper.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
     await settle();
-    await click(button(view.container, b => b.textContent.includes("Send back with my edits")));
+    await click(button(view.container, b => b.textContent.includes("Send back with edits")));
 
     const [call] = api.__calls("returnWithEditsV2");
     assert.ok(call, "the edits were not sent");

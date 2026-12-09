@@ -33,8 +33,13 @@ async def test_a_muted_category_is_not_stored_and_others_are(mongo):
         assert muted.get("muted") is True
         await create_notification(uid, NotificationType.APPOINTMENT_CONFIRMED, "Confirmed", "")
         await create_notification(uid, NotificationType.KYC_REJECTED, "KYC", "")
-        types = sorted(n["type"] for n in await get_notifications_col().find({"user_id": uid}).to_list(10))
+        # 2026-12-09: a muted notice is kept HIDDEN (read, never listed), so
+        # sweeps can see it was sent; what the user sees is unchanged.
+        types = sorted(n["type"] for n in await get_notifications_col().find(
+            {"user_id": uid, "muted": {"$ne": True}}).to_list(10))
         assert types == ["appointment_confirmed", "kyc_rejected"]
+        hidden = await get_notifications_col().find_one({"user_id": uid, "type": "payment_requested"})
+        assert hidden["muted"] is True and hidden["read"] is True
     finally:
         await get_users_col().delete_one({"_id": uid})
         await get_notifications_col().delete_many({"user_id": uid})

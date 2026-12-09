@@ -17,8 +17,9 @@ class NotificationRepository(BaseRepository):
         )
 
     async def find_all_for_user(self, user_id: str, limit: int = 30) -> list[dict]:
+        # Hidden (muted) rows are never listed (2026-12-09).
         return await self.find_many(
-            {"user_id": user_id},
+            {"user_id": user_id, "muted": {"$ne": True}},
             sort=[("created_at", DESCENDING)],
             limit=limit,
         )
@@ -29,8 +30,11 @@ class NotificationRepository(BaseRepository):
             {"$set": {"read": True, "read_at": datetime.now(timezone.utc)}},
         )
 
-    async def mark_all_read(self, user_id: str) -> None:
+    async def mark_all_read(self, user_id: str, before: datetime | None = None) -> None:
+        query = {"user_id": user_id, "read": False}
+        if before is not None:
+            query["created_at"] = {"$lte": before}
         await self.col.update_many(
-            {"user_id": user_id, "read": False},
+            query,
             {"$set": {"read": True, "read_at": datetime.now(timezone.utc)}},
         )

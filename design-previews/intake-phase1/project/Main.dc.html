@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Intake step 1 — case type first</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5EE6B0}a:hover{color:#6FEBBB}
+</style>
+</helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 32px 48px; background: #403E42; font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #F1F5F6">
+  <div style="display: flex; align-items: flex-end; gap: 16px; margin: 4px 0 22px">
+    <div style="flex: 1">
+      <h1 style="margin: 0; font: 600 34px/1.15 Literata, Georgia, serif">Legal Intake</h1>
+      <div style="margin-top: 6px; font: 400 14px Literata, Georgia, serif; color: #BFCACC">Tell us about your case — we turn it into a structured case you can send to a lawyer.</div>
+    </div>
+    <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #BFCACC"><span style="width: 7px; height: 7px; border-radius: 50%; background: #5EE6B0"></span>Saved after each step</span>
+  </div>
+
+  <nav aria-label="Intake steps" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 860px; margin: 0 auto 24px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; box-shadow: 0 0 0 5px rgba(94,230,176,.2)">1</span><span style="font-size: 13px; font-weight: 700; color: #5EE6B0">Your case</span><span style="font-size: 11.5px; color: #BFCACC">Type, role, province</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">2</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">Details</span><span style="font-size: 11.5px; color: #93A4A8">Short form, story</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">3</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">A few questions</span><span style="font-size: 11.5px; color: #93A4A8">Up to 4, from the AI</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">4</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">Review</span><span style="font-size: 11.5px; color: #93A4A8">Case and checklist</span></div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span style="width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: #183840; border: 2px solid rgba(150,215,220,.22); color: #BFCACC">5</span><span style="font-size: 13px; font-weight: 600; color: #BFCACC">Confirm</span><span style="font-size: 11.5px; color: #93A4A8">Then a lawyer</span></div>
+  </nav>
+
+  <section style="max-width: 920px; margin: 0 auto; box-sizing: border-box; padding: 26px 28px; border-radius: 22px; border: 1px solid rgba(150,215,220,.11); background: radial-gradient(60% 90% at 100% 0%, rgba(94,230,176,.08) 0%, transparent 60%), #183840">
+    <h2 style="margin: 0; font-size: 19px; font-weight: 700">First, what is your case about?</h2>
+    <div style="margin-top: 3px; font-size: 13.5px; color: #BFCACC">If you know the type, pick it. If not, tell us in your own words and the AI will suggest one — you confirm it.</div>
+
+    <div role="radiogroup" aria-label="How to start" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px">
+      <button type="button" role="radio" aria-checked="true" style="text-align: left; padding: 14px 16px; border-radius: 16px; border: 2px solid #5EE6B0; background: rgba(62,224,161,.12); color: #F1F5F6; font: inherit; cursor: pointer">
+        <b style="display: block; font-size: 15px">I know my case type</b>
+        <span style="font-size: 13px; color: #BFCACC">Choose it below — you get a short form for it.</span>
+      </button>
+      <button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px 16px; border-radius: 16px; border: 2px solid transparent; background: rgba(255,255,255,.08); color: #F1F5F6; font: inherit; cursor: pointer">
+        <b style="display: block; font-size: 15px">I'm not sure</b>
+        <span style="font-size: 13px; color: #BFCACC">Write or speak what happened — the AI suggests the type.</span>
+      </button>
+    </div>
+
+    <div style="margin-top: 18px; font-size: 12.5px; font-weight: 700; letter-spacing: .05em; color: #BFCACC">CASE TYPE</div>
+    <div role="radiogroup" aria-label="Case type" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px">
+      <button type="button" role="radio" aria-checked="true" style="padding: 12px; border-radius: 14px; border: 0; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; font: 700 14px 'Hanken Grotesk', sans-serif; text-align: left">Family<span style="display: block; font-weight: 500; font-size: 12px; margin-top: 2px">Khula, custody, maintenance</span></button>
+      <button type="button" role="radio" aria-checked="false" style="padding: 12px; border-radius: 14px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 700 14px 'Hanken Grotesk', sans-serif; text-align: left">Criminal<span style="display: block; font-weight: 500; font-size: 12px; margin-top: 2px; color: #BFCACC">FIR, bail, cheque bounce</span></button>
+      <button type="button" role="radio" aria-checked="false" style="padding: 12px; border-radius: 14px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 700 14px 'Hanken Grotesk', sans-serif; text-align: left">Civil<span style="display: block; font-weight: 500; font-size: 12px; margin-top: 2px; color: #BFCACC">Property, rent, money owed</span></button>
+      <button type="button" role="radio" aria-checked="false" style="padding: 12px; border-radius: 14px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 700 14px 'Hanken Grotesk', sans-serif; text-align: left">Constitutional<span style="display: block; font-weight: 500; font-size: 12px; margin-top: 2px; color: #BFCACC">Writ against a government body</span></button>
+    </div>
+
+    <div style="margin-top: 14px; font-size: 12.5px; font-weight: 700; letter-spacing: .05em; color: #BFCACC">WHICH FAMILY MATTER?</div>
+    <div role="radiogroup" aria-label="Family matter" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
+      <button type="button" role="radio" aria-checked="true" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: linear-gradient(135deg,#3EE0A1,#2EC4D6); color: #04212A; font: 700 13px 'Hanken Grotesk', sans-serif">Khula / divorce</button>
+      <button type="button" role="radio" aria-checked="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">Custody of children</button>
+      <button type="button" role="radio" aria-checked="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">Maintenance (nafqa)</button>
+      <button type="button" role="radio" aria-checked="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">Dowry / jahez</button>
+      <button type="button" role="radio" aria-checked="false" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">Something else</button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px">
+      <div>
+        <div style="font-size: 12.5px; font-weight: 700; letter-spacing: .05em; color: #BFCACC">YOUR ROLE</div>
+        <div style="display: flex; gap: 8px; margin-top: 8px">
+          <button type="button" aria-pressed="true" style="flex: 1; height: 38px; border-radius: 12px; border: 0; background: rgba(62,224,161,.16); color: #5EE6B0; font: 700 13px 'Hanken Grotesk', sans-serif">I'm bringing the case</button>
+          <button type="button" aria-pressed="false" style="flex: 1; height: 38px; border-radius: 12px; border: 0; background: rgba(255,255,255,.08); color: #F1F5F6; font: 600 13px 'Hanken Grotesk', sans-serif">A case is against me</button>
+        </div>
+      </div>
+      <div>
+        <label for="prov" style="font-size: 12.5px; font-weight: 700; letter-spacing: .05em; color: #BFCACC">PROVINCE</label>
+        <select id="prov" style="display: block; width: 100%; height: 38px; margin-top: 8px; border-radius: 12px; border: 1px solid rgba(150,215,220,.22); background: #16323A; color: #F1F5F6; font: 500 13.5px 'Hanken Grotesk', sans-serif; padding: 0 12px"><option>Punjab</option></select>
+      </div>
+    </div>
+
+    <footer style="display: flex; align-items: center; gap: 14px; margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(150,215,220,.11)">
+      <span style="flex: 1; font-size: 12.5px; color: #BFCACC">Next: a short form for Khula / divorce — only 3 questions are required.</span>
+      <button type="button" style="height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: linear-gradient(135deg,#12897f,#1c9c66); color: #fff; font: 700 13px 'Hanken Grotesk', sans-serif">Continue →</button>
+    </footer>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

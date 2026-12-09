@@ -3,9 +3,9 @@
  * Pins what the numbers mean: "this month" counts only this month, money
  * counts only payments paid in the last 12 months, "verified" leaves closed
  * accounts out, "not moving" means an active case with no update for 30+
- * days; "Needs your decision" lists only real work; the calendar asks the
- * server for the month it shows and explains a day when clicked; cards open
- * their page.
+ * days; "Needs your decision" lists only real work; cards open their page.
+ * 2026-12-09 (lawyer-style layout): the calendar left; each status card opens
+ * Case tracking filtered, and the Ctrl K search opens pages and tabs.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -35,8 +35,6 @@ const click = async el => { assert.ok(el, "control missing"); await act(async ()
 const NOW = new Date();
 const daysAgo = d => new Date(+NOW - d * 864e5).toISOString();
 const lastMonth = new Date(NOW.getFullYear(), NOW.getMonth() - 1, 15).toISOString();
-const ymd = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
-const thisMonthKey = `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, "0")}`;
 // A date inside this month and not in the future, for "new this month".
 const inMonth = new Date(NOW.getFullYear(), NOW.getMonth(), 1, 12).toISOString();
 
@@ -64,7 +62,6 @@ function stubAll() {
         { id: "p2", status: "paid", amount: 9000, paid_at: daysAgo(500), created_at: daysAgo(501), payer_name: "A", payee_name: "Adv" },   // older than 12 months
         { id: "p3", status: "expired", amount: 5000, paid_at: null, created_at: daysAgo(30), payer_name: "A", payee_name: "Adv" },
     ] } });
-    api.__respond("adminAppointmentsPerDay", m => ({ data: { month: m, days: { [`${m}-03`]: 2 } } }));
 }
 async function mount(props = {}) {
     const container = document.createElement("div");
@@ -84,7 +81,7 @@ test("the four numbers count what they say", async () => {
     assert.equal(ui.q("[data-kpi-collected]").textContent, "PKR3,000", "only payments paid in the last 12 months");
     assert.match(ui.q("[data-kpi-verified]").textContent, /^2\s*\/ 3$/, "a closed account is not counted as a lawyer");
     assert.match(ui.q('[data-kpi="lawyers"]').textContent, /67%/);
-    assert.match(ui.text(), /Welcome, Demo Admin/);
+    assert.match(ui.text(), /Welcome back, Demo Admin/);
     await ui.unmount();
 });
 
@@ -112,36 +109,35 @@ test("recent activity is newest first, and the growth chart switches series", as
     await ui.unmount();
 });
 
-test("the calendar asks for the month it shows and explains a day", async () => {
+test("each status card shows its count and opens Case tracking filtered", async () => {
     stubAll();
-    const ui = await mount();
-    assert.equal(api.__calls("adminAppointmentsPerDay")[0].args[0], thisMonthKey);
-    const day3 = ui.q(`[data-day="${thisMonthKey}-03"]`);
-    assert.equal(day3.disabled, false, "a day with appointments has a dot");
-    await click(day3);
-    assert.match(ui.q("[data-cal-info]").textContent, /2 appointments/);
-    const caseDay = ui.q(`[data-day="${ymd(inMonth)}"]`);
-    await click(caseDay);
-    assert.match(ui.q("[data-cal-info]").textContent, /1 new case/);
-    await click(ui.q("[data-cal-prev]"));
-    const prevKey = (() => { const d = new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
-    assert.equal(api.__calls("adminAppointmentsPerDay").at(-1).args[0], prevKey);
+    const went = [];
+    const ui = await mount({ nav: (id, args) => went.push([id, args]) });
+    const cards = ui.qa("[data-status-card]");
+    assert.deepEqual(cards.map(c => c.dataset.statusCard), ["draft", "pending_lawyer", "open", "in_progress", "closed", "dismissed"]);
+    assert.match(ui.q('[data-status-card="open"]').textContent, /Open1/);
+    assert.match(ui.q('[data-status-card="dismissed"]').textContent, /Dismissed0/);
+    await click(ui.q('[data-status-card="in_progress"]'));
+    assert.deepEqual(went, [["cases", { status: "in_progress" }]]);
+    assert.equal(ui.q("[data-calendar]"), null, "the calendar left with the redesign");
+    assert.equal(api.__calls("adminAppointmentsPerDay").length, 0);
     await ui.unmount();
 });
 
-test("'not moving' is the server's count and opens Case tracking already filtered (2026-12-05)", async () => {
+test("the search finds a settings tab and opens it", async () => {
     stubAll();
-    // The server says 7 though the first page of cases holds one such case:
-    // the dashboard said 9 while Case tracking said 10.
-    api.__respond("adminListCases", (args = {}) => args.stale ? { data: { items: [], total: 7 } }
-        : { data: { items: [{ _id: "c1", case_type: "civil", status: "open", client_name: "A", created_at: daysAgo(60), updated_at: daysAgo(45) }], total: 1 } });
     const went = [];
     const ui = await mount({ nav: (id, args) => went.push([id, args]) });
-    try {
-        const items = ui.qa("[data-attention-go]");
-        assert.equal(items[0].querySelector("[data-attention-label]").textContent, "7 cases not moving");
-        assert.ok(api.__calls("adminListCases").some(c => c.args[0]?.stale === true), "the count is asked of the server");
-        await click(items[0]);
-        assert.deepEqual(went, [["cases", { stale: true }]]);
-    } finally { await ui.unmount(); }
+    const input = ui.q("[data-dash-search] input");
+    await act(async () => {
+        const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+        set.call(input, "templ");
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await settle();
+    const hits = ui.qa("[data-dash-hit]");
+    assert.deepEqual(hits.map(b => b.dataset.dashHit), ["Templates"]);
+    await click(hits[0]);
+    assert.deepEqual(went, [["system", { tab: "templates" }]]);
+    await ui.unmount();
 });

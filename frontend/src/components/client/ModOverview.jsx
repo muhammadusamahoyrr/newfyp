@@ -10,7 +10,7 @@ import { caseTodos, appointmentTodos } from "@/lib/caseTodos.js";
 import { pickEngagement } from "@/lib/caseHero.js";
 import { shortMatterTitle } from "@/lib/matterTitle.js";
 import { listOf, readPendingAgreements, readAllAppointments, readAllV2Documents } from "./todoSources.js";
-import { onNotification, matterHref } from "@/lib/notificationTarget.js";
+import { onNotification, matterHref, clientNotificationTarget } from "@/lib/notificationTarget.js";
 import { DOCS_FONT } from "./documents/ui.jsx";
 import { requestNewMatter } from "./newMatter.js";
 
@@ -172,10 +172,21 @@ const ModOverview = ({ onOpenNotifications }) => {
     const {
         cases, appointments, notifications,
         appointmentsComplete, appointmentsTotal, loadMoreAppointments,
+        markNotificationDone,
     } = useCase();
+    // A feed row opens what it is about (2026-12-09), as in the drawer.
+    const openFeed = (n) => {
+        if (!n.done) markNotificationDone?.(n.id);
+        const to = clientNotificationTarget(n.rawType || n.type, n.payload || {});
+        if (to) router.push(to);
+        else onOpenNotifications?.();
+    };
     const [loadingMore, setLoadingMore] = useState(false);
     const [moreError, setMoreError] = useState(null);
     const [engagements, setEngagements] = useState([]);
+    // Whether the engagements read succeeded (2026-12-09): a failed read was
+    // taken as "no terms waiting" and the hero said "Nothing needs you".
+    const [engState, setEngState] = useState("loading");
     const [docs, setDocs] = useState({ items: [], more: false, loaded: false });
     // MEETINGS A LAWYER PROPOSED, still waiting for the client (2026-10-12).
     // Three states kept apart: a failed read is not "none proposed".
@@ -223,16 +234,20 @@ const ModOverview = ({ onOpenNotifications }) => {
         let live = true;
         Promise.resolve(listEngagements()).then(res => {
             if (!live) return;
+            if (!res || res.error) { setEngState("error"); return; }
             const rows = res?.data?.items || res?.data || [];
             setEngagements(Array.isArray(rows) ? rows : []);
-        }).catch(() => {});
+            setEngState("ready");
+        }).catch(() => { if (live) setEngState("error"); });
         Promise.resolve(myDocumentsV2({ limit: 10 })).then(res => {
             if (!live) return;
             const items = res?.data?.items || [];
             setDocs({ items: Array.isArray(items) ? items : [], more: Boolean(res?.data?.next_cursor), loaded: !res?.error });
         }).catch(() => {});
         return () => { live = false; };
-    }, []);
+    // Re-read with the to-dos (2026-12-09): terms a lawyer proposed while this
+    // page was open never appeared until a reload.
+    }, [todoSeq]);
 
     // NOT cases.length: a draft is not an open case.
     const activeCount = activeCases(cases).length;
@@ -274,6 +289,9 @@ const ModOverview = ({ onOpenNotifications }) => {
         : t.action === "pay" ? matterHref(caseId, { tab: "payments", payment: t.id })
         : t.action === "agreements" ? matterHref(caseId, { tab: "documents", agreement: t.id })
         : t.action === "documents" ? "/documents"
+        // The appointment itself (2026-12-09): its suggestion / move card is on
+        // its own page; the list row only said "Waiting for lawyer".
+        : t.action === "appointment" && t.id ? `/appointments?appointment=${encodeURIComponent(t.id)}`
         : "/appointments");
     const todoNeed = (t, c) => ({ key: t.key, label: t.title, kind: t.action === "appointment" ? "meeting" : t.action,
         sub: [c ? shortMatterTitle(c.title, 60) : null, t.sub].filter(Boolean).join(" · "),
@@ -287,7 +305,8 @@ const ModOverview = ({ onOpenNotifications }) => {
         })),
         ...cases.filter(isDraftCase).map(c => ({
             key: `draft-${c._id}`, label: `Confirm your draft case — ${c.title || "Untitled case"}`,
-            action: "Review", go: "/intake",
+            // THIS draft, not the newest one (2026-12-09).
+            action: "Review", go: `/intake?case=${encodeURIComponent(c._id)}`,
         })),
         // The case to-dos My Cases lists, from the same records. Proposals are
         // listed above (they include meetings with no case), so not again.
@@ -296,21 +315,45 @@ const ModOverview = ({ onOpenNotifications }) => {
             appointments: todoSrc.appts, agreements: todoSrc.agreements, userId: user?._id || user?.id || null,
             docs: todoSrc.docs.filter(d => String(d.case_id || "") === String(c._id)),
         }).map(t => todoNeed(t, c))),
+        // A fee still due on a case that has ended (2026-12-09): My Cases lists
+        // it and the server still takes the payment; the Overview dropped it.
+        ...cases.filter(c => !isDraftCase(c) && isEndedCase(c)).flatMap(c => caseTodos({
+            caseId: c._id, engagement: null, payments: todoSrc.payments,
+            appointments: [], agreements: [], userId: user?._id || user?.id || null, docs: [],
+        }).filter(t => t.action === "pay").map(t => todoNeed(t, c))),
         ...appointmentTodos({ appointments: todoSrc.appts, caseId: null }).map(t => todoNeed(t, null)),
+        // An agreement waiting for your signature that no OPEN case lists
+        // (2026-12-09): one on no case, or on a case that has ended, never
+        // reached "needs you".
+        ...(() => {
+            const me = user?._id || user?.id || null;
+            const openIds = new Set(cases.filter(c => !isDraftCase(c) && !isEndedCase(c)).map(c => String(c._id)));
+            return (todoSrc.agreements || [])
+                .filter(a => a && a.status === "pending" && !a.expired && me
+                    && !openIds.has(String(a.case_id || ""))
+                    && (a.parties || []).some(p => p && String(p.user_id) === String(me) && !p.signed))
+                .map(a => ({
+                    key: `agr-${a.id || a._id}`, label: `Sign “${a.title || "the agreement"}”`,
+                    sub: a.total_parties ? `${a.signed_count || 0} of ${a.total_parties} have signed` : "Your signature is needed",
+                    action: "Review & sign", go: `/agreements?agreement=${encodeURIComponent(a.id || a._id)}`, kind: "agreements",
+                }));
+        })(),
     ];
 
     const shownCases = cases
-        .filter(c => (caseTab === "closed" ? isEndedCase(c) : !isEndedCase(c)))
+        .filter(c => (caseTab === "closed" ? isEndedCase(c) : !isEndedCase(c) && !isDraftCase(c)))
         .slice(0, 4);
     const closedCount = cases.filter(isEndedCase).length;
-    const openCount = cases.length - closedCount;
+    // Drafts are not active cases (2026-12-09): the tile left them out and
+    // the tab counted them. They are in "Needs you" until confirmed.
+    const openCount = cases.filter(c => !isEndedCase(c) && !isDraftCase(c)).length;
     const shownDocs = docs.items.slice(0, 3);
     const feed = (notifications || []).slice(0, 5);
 
     const firstName = String(user?.full_name || "").trim().split(/\s+/)[0] || "";
     const todayLine = formatPkt(new Date(), { weekday: "long", day: "numeric", month: "long" });
     // Not "nothing needs you" while proposals are unknown.
-    const proposalsUnknown = proposals.state !== "ready" || todoSrc.state !== "ready";
+    const proposalsUnknown = proposals.state !== "ready" || todoSrc.state !== "ready" || engState !== "ready";
     const summary = [
         needs.length ? `${needs.length === 1 ? "One thing needs" : `${needs.length} things need`} you`
             : proposalsUnknown ? "Checking what needs you" : "Nothing needs you right now",
@@ -371,10 +414,10 @@ const ModOverview = ({ onOpenNotifications }) => {
                         </div>
                     )}
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        <button type="button" className="ov-btn go" onClick={() => { requestNewMatter(); router.push("/intake"); }}>
+                        <button data-module-link="intake" type="button" className="ov-btn go" onClick={() => { requestNewMatter(); router.push("/intake"); }}>
                             <span style={{ display: "inline-flex" }}><Svg d={I.plus} s={15} w={2.4} /></span>Start a new case
                         </button>
-                        <button type="button" className="ov-btn chat" onClick={() => router.push("/chat")}><span style={{ display: "inline-flex" }}><Svg d={I.chat} s={15} /></span>Ask AI</button>
+                        <button data-module-link="chatbot" type="button" className="ov-btn chat" onClick={() => router.push("/chat")}><span style={{ display: "inline-flex" }}><Svg d={I.chat} s={15} /></span>Ask AI</button>
                     </div>
                 </div>
 
@@ -408,7 +451,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                         {/* Theme colours only (2026-10-19): the cyan and gold pair
                             here matched nothing else in the hero. */}
                         <button type="button" className="ov-btn sm tl" style={{ flex: 1, "--a": "var(--brand-text)" }} onClick={() => router.push(next ? `/appointments?appointment=${encodeURIComponent(next._id || next.id)}` : "/appointments")}>{next ? "Details" : "See all"}</button>
-                        <button type="button" className="ov-btn sm cy" style={{ flex: 1 }} onClick={() => router.push("/lawyers")}>Book a meeting</button>
+                        <button data-module-link="lawyers" type="button" className="ov-btn sm cy" style={{ flex: 1 }} onClick={() => router.push("/lawyers")}>Book a meeting</button>
                     </div>
                     {upcoming.length > 1 && <div style={{ fontSize: 12, color: "var(--faint)" }}>{upcoming.length - 1} more upcoming</div>}
                     {/* The cache holds one page; the rest is the client's click. */}
@@ -458,7 +501,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                                 <button type="button" aria-pressed={caseTab === "closed"} onClick={() => setCaseTab("closed")}>Closed {closedCount}</button>
                             </div>
                             <span style={{ flex: 1 }} />
-                            <button type="button" className="ov-link" onClick={() => router.push("/tracking")}>All cases →</button>
+                            <button data-module-link="tracking" type="button" className="ov-link" onClick={() => router.push("/tracking")}>All cases →</button>
                         </div>
                         {shownCases.length ? shownCases.map(c => {
                             const [label, colour] = STATUS_LOOK[c.status] || [c.status || "Unknown", "var(--muted)"];
@@ -470,7 +513,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                                 : "No lawyer yet — find one";
                             return (
                                 <button key={c._id} type="button" className="ov-well ov-case" style={{ "--c": colour }}
-                                    onClick={() => router.push(isDraftCase(c) ? "/intake" : matterHref(c._id || c.id))}>
+                                    onClick={() => router.push(isDraftCase(c) ? `/intake?case=${encodeURIComponent(c._id || c.id)}` : matterHref(c._id || c.id))}>
                                     <span className="ov-av">{initials(c.title)}</span>
                                     <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                                         <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -502,14 +545,14 @@ const ModOverview = ({ onOpenNotifications }) => {
                         <div className="ov-sec-head">
                             <h2 className="ov-h">Recent documents</h2>
                             <span style={{ flex: 1 }} />
-                            <button type="button" className="ov-link" onClick={() => router.push("/documents")}>Documents →</button>
+                            <button data-module-link="documents" type="button" className="ov-link" onClick={() => router.push("/documents")}>Documents →</button>
                         </div>
                         {shownDocs.length ? (
                             <div className="ov-docs">
                                 {shownDocs.map(d => {
                                     const [kind, colour] = TYPE_LOOK(d);
                                     return (
-                                        <button key={d.id} type="button" className="ov-well ov-doc" onClick={() => router.push("/documents")}>
+                                        <button data-module-link="documents" key={d.id} type="button" className="ov-well ov-doc" onClick={() => router.push("/documents")}>
                                             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                                 <span className="ov-type" style={{ "--c": colour }}>{kind}</span>
                                                 <span style={{ fontSize: 11.5, color: "var(--faint)" }}>{ago(d.updated_at || d.created_at)}</span>
@@ -552,14 +595,16 @@ const ModOverview = ({ onOpenNotifications }) => {
                             {working.length > 1 && <div style={{ marginTop: 8, fontSize: 12, color: "var(--faint)" }}>+ {working.length - 1} more lawyer{working.length > 2 ? "s" : ""} on your cases</div>}
                         </>) : (<>
                             <div className="ov-empty" style={{ paddingTop: 0 }}>No lawyer is working with you yet.</div>
-                            <button type="button" className="ov-btn sm"  onClick={() => router.push("/lawyers")}>Find a lawyer →</button>
+                            <button data-module-link="lawyers" type="button" className="ov-btn sm"  onClick={() => router.push("/lawyers")}>Find a lawyer →</button>
                         </>)}
                     </section>
 
                     <section className="ov-card ov-sec">
                         <h2 className="ov-h" style={{ marginBottom: 12 }}>Latest activity</h2>
                         {feed.length ? feed.map((n, i) => (
-                            <div key={n.id || i} className="ov-feed" style={{ "--c": FEED_COLOUR[n.type] || "var(--brand-text)" }}>
+                            <div key={n.id || i} className="ov-feed" role="button" tabIndex={0} data-feed-row={n.id}
+                                onClick={() => openFeed(n)} onKeyDown={e => { if (e.key === "Enter") openFeed(n); }}
+                                style={{ "--c": FEED_COLOUR[n.type] || "var(--brand-text)", cursor: "pointer" }}>
                                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                                     <span className="dot" aria-hidden="true" />
                                     {i < feed.length - 1 && <span className="line" aria-hidden="true" />}
@@ -573,7 +618,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                         )) : (
                             <div className="ov-empty">No activity yet.</div>
                         )}
-                        {feed.length > 0 && <button type="button" className="ov-link" onClick={() => onOpenNotifications?.()}>See all updates →</button>}
+                        {feed.length > 0 && <button type="button" className="ov-btn sm" data-see-all-updates onClick={() => onOpenNotifications?.()}>See all updates →</button>}
                     </section>
                 </div>
             </div>

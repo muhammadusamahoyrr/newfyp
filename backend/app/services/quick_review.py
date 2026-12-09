@@ -36,6 +36,9 @@ from app.core.exceptions import AppValidationError, ConflictError, ForbiddenErro
 from app.db.collections import get_cases_col, get_documents_col, get_users_col
 from app.db.mongodb import get_database
 from app.repositories import revision_repo
+from app.repositories.user_repo import UserRepository
+import logging
+logger = logging.getLogger(__name__)
 
 ACCEPT_WINDOW = timedelta(hours=24)
 TURNAROUNDS = (24, 48, 72)
@@ -134,7 +137,11 @@ async def set_offer(lawyer_id: str, *, enabled: bool, fee_pkr: int | None,
 
 async def list_reviewers(client_id: str, *, q: str | None = None, limit: int = 24) -> list[dict]:
     """Lawyers who offer a quick review, for the client's send page."""
-    query: dict = {"role": "lawyer", "is_active": {"$ne": False},
+    # The directory's own pool (2026-12-08): verified, active, activated and
+    # with a profile. Before, a lawyer whose KYC was rejected -- or who went
+    # back to pending after changing their Bar number -- vanished from the
+    # directory yet still sat here taking paid reviews.
+    query: dict = {**UserRepository.lawyer_filter(),
                    "lawyer_profile.review_offer.enabled": True,
                    "_id": {"$ne": client_id}}
     if q and q.strip():
@@ -145,10 +152,15 @@ async def list_reviewers(client_id: str, *, q: str | None = None, limit: int = 2
         "full_name": 1, "province": 1, "avatar_url": 1,
         "lawyer_profile.specializations": 1, "lawyer_profile.experience_years": 1,
         "lawyer_profile.rating": 1, "lawyer_profile.total_reviews": 1,
-        "lawyer_profile.review_offer": 1,
+        "lawyer_profile.review_offer": 1, "role": 1, "module_overrides": 1,
     }).sort([("lawyer_profile.review_offer.turnaround_hours", 1), ("full_name", 1)]).limit(limit)
     out = []
+    from app.services import modules as _modules
+    defaults = await _modules.role_defaults()
     async for u in cursor:
+        # Document Review turned off by the admin: not offered (2026-12-08).
+        if _modules.off_keys(u, defaults, ("documents",)):
+            continue
         lp = u.get("lawyer_profile") or {}
         offer = _offer_public(lp)
         out.append({
@@ -174,6 +186,7 @@ def _public(req: dict) -> dict:
         "fee_pkr": req.get("fee_pkr"), "turnaround_hours": req.get("turnaround_hours"),
         "created_at": req.get("created_at"), "expires_at": req.get("expires_at"),
         "decided_at": req.get("decided_at"), "due_at": req.get("due_at"),
+        "closed_at": req.get("closed_at"),
     }
 
 
@@ -262,14 +275,28 @@ async def create_request(*, client_id: str, doc_id: str, lawyer_id: str,
     lawyer = await get_users_col().find_one({"_id": lawyer_id, "role": "lawyer"})
     if not lawyer or lawyer.get("is_active") is False:
         raise NotFoundError("Lawyer")
+    # Same pool as the list above: a stale page must not send a paid review to
+    # a lawyer who is no longer verified.
+    if not await get_users_col().find_one({"_id": lawyer_id, **UserRepository.lawyer_filter()}, {"_id": 1}):
+        raise ConflictError("This lawyer can't take review requests right now. "
+                            "Choose another lawyer.")
+    # Review requests are read on the lawyer's Document Review page.
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(lawyer, "documents")
     offer = _offer_public(lawyer.get("lawyer_profile"))
     if not offer["enabled"]:
         raise ConflictError("This lawyer is not taking review requests right now.")
 
     # A case with its own lawyer: its documents go to that lawyer, as in submit.
     if doc.get("case_id"):
-        case = await get_cases_col().find_one({"_id": doc["case_id"]}, {"lawyer_id": 1})
+        case = await get_cases_col().find_one({"_id": doc["case_id"]}, {"lawyer_id": 1, "status": 1})
         engaged = str((case or {}).get("lawyer_id") or "")
+        # A completed case keeps its lawyer's name for the record
+        # (2026-12-09), but nobody is engaged on it any more: its documents
+        # went nowhere -- not to that lawyer, not to anyone else.
+        from app.core.constants import TERMINAL_CASE_STATUSES
+        if (case or {}).get("status") in TERMINAL_CASE_STATUSES:
+            engaged = ""
         if engaged and engaged != lawyer_id:
             raise ForbiddenError("This document's case already has a lawyer. "
                                  "Send it to them from the document instead.")
@@ -368,6 +395,57 @@ async def notify_closed_for_deleted_document(closed: list[dict]) -> None:
                       {"request_id": req["_id"]})
 
 
+COMPLETED = "completed"
+WITHDRAWN = "withdrawn"
+
+
+async def close_for_document(doc_id: str, outcome: str) -> None:
+    """An accepted quick request ends when its review does (2026-12-09): it
+    stayed "accepted" with a due date for ever. `outcome`: "completed" (the
+    lawyer decided) or "withdrawn" (the client took it back)."""
+    try:
+        await _col().update_many(
+            {"doc_id": doc_id, "status": ACCEPTED},
+            {"$set": {"status": COMPLETED if outcome == "completed" else WITHDRAWN,
+                      "closed_at": _now()}})
+    except Exception:  # noqa: BLE001 -- the review itself already stands
+        logger.exception("quick review: closing for document %s failed", doc_id)
+
+
+RESEND_WITHIN = timedelta(days=30)
+
+
+async def resend_request(*, doc_id: str, client_id: str, lawyer_id: str) -> dict | None:
+    """The quick review this lawyer RETURNED, that the client may send back to
+    them (2026-12-09). The lawyer's note asked the client to "send it back",
+    but the request closed with the decision and only a brand-new request --
+    a new accept window -- reached them again."""
+    since = _now() - RESEND_WITHIN
+    return await _col().find_one(
+        {"doc_id": doc_id, "client_id": client_id, "lawyer_id": str(lawyer_id),
+         "status": COMPLETED, "closed_at": {"$gte": since}},
+        sort=[("closed_at", -1)])
+
+
+async def reopen_for_resend(request_id: str) -> None:
+    """The document went back to the lawyer: the request is under review again."""
+    try:
+        req = await _col().find_one({"_id": request_id}, {"turnaround_hours": 1})
+        now = _now()
+        due = now + timedelta(hours=int((req or {}).get("turnaround_hours") or TURNAROUNDS[0]))
+        await _col().update_one({"_id": request_id, "status": COMPLETED},
+                                {"$set": {"status": ACCEPTED, "decided_at": now, "due_at": due},
+                                 "$unset": {"closed_at": ""}})
+    except Exception:  # noqa: BLE001 -- the submission itself already stands
+        logger.exception("quick review: reopening %s failed", request_id)
+
+
+async def expire_all_due() -> None:
+    """Expire every open request past its window -- from the sweep, so a
+    client is told on time, not only when someone next reads a list."""
+    await _expire_due({})
+
+
 async def accept(*, lawyer_id: str, request_id: str) -> dict:
     """Accept, and submit the requested version to this lawyer for review."""
     from app.services import document_transitions as tx
@@ -379,6 +457,17 @@ async def accept(*, lawyer_id: str, request_id: str) -> dict:
     if req["status"] == OPEN and _aware(req["expires_at"]) <= now:
         await _expire_due({"_id": request_id})
         raise ConflictError("This request has expired.")
+    # Still eligible, as at the request (2026-12-09): a lawyer whose
+    # verification was withdrawn, or whose Document Review was switched off,
+    # could still accept and receive the client's document.
+    if not await get_users_col().find_one({"_id": lawyer_id, **UserRepository.lawyer_filter()}, {"_id": 1}):
+        raise ForbiddenError("Your profile isn't verified right now, so you can't accept review requests.")
+    me = await get_users_col().find_one({"_id": lawyer_id})
+    from app.services import modules as _modules
+    if not await _modules.is_on(me or {}, "documents"):
+        raise ForbiddenError("Document Review is switched off for your account.")
+    if not _offer_public((me or {}).get("lawyer_profile"))["enabled"]:
+        raise ConflictError("You are not taking review requests right now. Turn reviews on in Settings first.")
     claimed = await _col().find_one_and_update(
         {"_id": request_id, "lawyer_id": lawyer_id, "status": OPEN},
         {"$set": {"status": _ACCEPTING, "accepting_since": now}}, return_document=True)
@@ -391,18 +480,26 @@ async def accept(*, lawyer_id: str, request_id: str) -> dict:
             expected_version=req["version"], expected_pdf_sha256=req["pdf_sha256"],
             lawyer_id=lawyer_id, urgency="normal", note=req.get("note"),
             idempotency_key=f"quick-review.{request_id}", quick_review_id=request_id)
-    except ConflictError:
+    except ConflictError as exc:
         # The client generated a newer version, or sent it elsewhere. The
         # version they asked about is not what they would be shown now.
+        # Which of the two is SAID (2026-12-09): "your document changed" was
+        # given for every refusal.
+        why = str(getattr(exc, "detail", "") or exc).lower()
+        elsewhere = "already submitted" in why or "submitted" in why and "review" in why
         await _col().update_one({"_id": request_id, "status": _ACCEPTING},
                                 {"$set": {"status": STALE, "decided_at": _now()}})
         await _notify(req["client_id"], NotificationType.QUICK_REVIEW_DECLINED,
                       "Review request closed",
-                      f'Your document changed after you asked {req.get("lawyer_name")} '
-                      "to review it, so nothing was sent. Request a review of the new version.",
+                      (f'"{req.get("doc_title")}" was already with another lawyer for review when '
+                       f'{req.get("lawyer_name")} accepted, so nothing was sent.')
+                      if elsewhere else
+                      (f'Your document changed after you asked {req.get("lawyer_name")} '
+                       "to review it, so nothing was sent. Request a review of the new version."),
                       {"doc_id": req["doc_id"], "request_id": request_id})
-        raise ConflictError("The client changed this document after asking, so the "
-                            "request has been closed.")
+        raise ConflictError("This document is already with another lawyer, so the request has been closed."
+                            if elsewhere else
+                            "The client changed this document after asking, so the request has been closed.")
     except NotFoundError:
         # The client deleted the document. Close -- never reopen: a reopened
         # request could only fail the same way again until it expired.
@@ -438,8 +535,11 @@ async def accept(*, lawyer_id: str, request_id: str) -> dict:
 
 
 async def decline(*, lawyer_id: str, request_id: str) -> dict:
+    # Not after it expired (2026-12-09): the client was told "declined" for a
+    # request that had already timed out.
+    await _expire_due({"_id": request_id})
     req = await _col().find_one_and_update(
-        {"_id": request_id, "lawyer_id": lawyer_id, "status": OPEN},
+        {"_id": request_id, "lawyer_id": lawyer_id, "status": OPEN, "expires_at": {"$gt": _now()}},
         {"$set": {"status": DECLINED, "decided_at": _now()}},
         return_document=True)
     if not req:

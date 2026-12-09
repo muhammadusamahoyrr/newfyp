@@ -218,6 +218,20 @@ def validate_schedule(intervals: list[dict], exceptions: list[dict]) -> dict:
 
 # ── Reading a stored schedule ─────────────────────────────────────────────────
 
+# The day a lawyer WITHOUT a published schedule can be booked in (2026-12-08):
+# 09:00-21:00 Pakistan time, every day -- the same window the client booking
+# screen offers such a lawyer (ModLawyers REQUEST_TIMES, 09:00 to 20:30
+# starts). Flexible on purpose: an unconfigured lawyer stays bookable, but not
+# at 3 a.m.
+DEFAULT_DAY_START = "09:00"
+DEFAULT_DAY_END = "21:00"
+DEFAULT_SCHEDULE = {
+    "working_hours": [{"weekday": d, "start": DEFAULT_DAY_START, "end": DEFAULT_DAY_END}
+                      for d in range(MIN_WEEKDAY, MAX_WEEKDAY + 1)],
+    "exceptions": [],
+}
+
+
 def is_configured(schedule: dict | None) -> bool:
     """Has this lawyer actually said when they work?
 

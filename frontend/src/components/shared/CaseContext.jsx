@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { getNotifications, markNotificationRead, markAllNotificationsRead, listCases, listAppointments, openNotificationSocket } from "@/lib/api.js";
-import { broadcastNotification, reconnectDelay } from "@/lib/notificationTarget.js";
+import { broadcastNotification, onNotification, reconnectDelay } from "@/lib/notificationTarget.js";
 
 /* ═══════════════════════════════════════════════════════════════
    GLOBAL CASE CONTEXT  —  Fix #1
@@ -50,7 +50,7 @@ const normalizeNotificationType = (type) => {
     if (!type) return "info";
     if (type.startsWith("appointment_")) return "appointment";
     if (type === "appointment") return "appointment";
-    if (type === "hearing_scheduled" || type === "hearing_reminder") return "hearing";
+    if (type.startsWith("hearing_")) return "hearing";
     if (type === "document_ready") return "document";
     if (type === "case_update") return "status";
     if (type === "lawyer_assigned") return "status";
@@ -63,15 +63,19 @@ const formatNotificationTimestamp = (value) => {
     if (Number.isNaN(parsed.getTime())) return { date: "", time: "" };
 
     return {
+        // Pakistan time, as everywhere else in the app (2026-12-09); the
+        // browser's zone showed an overseas client a different clock.
         date: new Intl.DateTimeFormat("en-US", {
             month: "short",
             day: "numeric",
             year: "numeric",
+            timeZone: "Asia/Karachi",
         }).format(parsed),
         time: new Intl.DateTimeFormat("en-US", {
             hour: "2-digit",
             minute: "2-digit",
-        }).format(parsed),
+            timeZone: "Asia/Karachi",
+        }).format(parsed) + " PKT",
     };
 };
 
@@ -85,7 +89,17 @@ const mapNotification = (notif) => ({
     desc: notif.body || notif.description || "",
     done: Boolean(notif.read),
     payload: notif.payload || {},
+    createdAt: notif.created_at || null,
 });
+
+/* Server rows replace what is shown, but a row pushed while the read was in
+ * flight is kept (2026-12-09): the older answer used to wipe it. */
+const mergeNotifications = (serverRows, current) => {
+    const ids = new Set(serverRows.map(n => n.id));
+    const pushed = current.filter(n => !n.local && !ids.has(n.id));
+    const local = current.filter(n => n.local);
+    return [...pushed, ...serverRows, ...local];
+};
 
 /* ─── Provider ──────────────────────────────────────────────── */
 export const CaseProvider = ({ children }) => {
@@ -149,17 +163,30 @@ export const CaseProvider = ({ children }) => {
         if (row?.local) return;
 
         const { error } = await markNotificationRead(id);
-        if (error) console.error("❌ Failed to mark notification read:", error);
+        // Put it back (2026-12-09): the badge dropped and the row came back
+        // unread on the next load, with nothing said.
+        if (error) {
+            setCaseData(prev => ({ ...prev, notifications: prev.notifications.map(n => n.id === id ? { ...n, done: false } : n) }));
+            setNotifError("That notification could not be marked as read. Try again.");
+        }
     };
 
     const markAllNotificationsDone = async () => {
+        const flipped = new Set(caseData.notifications.filter(n => !n.done).map(n => n.id));
+        // Up to the newest one on screen (2026-12-09).
+        const newest = caseData.notifications.filter(n => !n.local && n.createdAt)
+            .map(n => n.createdAt).sort().pop() || null;
         updateCase({
             notifications: caseData.notifications.map(n => ({ ...n, done: true })),
         });
 
-        const { error } = await markAllNotificationsRead();
-        if (error) console.error("❌ Failed to mark all notifications read:", error);
+        const { error } = await markAllNotificationsRead(newest);
+        if (error) {
+            setCaseData(prev => ({ ...prev, notifications: prev.notifications.map(n => flipped.has(n.id) ? { ...n, done: false } : n) }));
+            setNotifError("Your notifications could not be marked as read. Try again.");
+        }
     };
+    const [notifError, setNotifError] = useState(null);
 
     const addNotification = (notif) =>
         setCaseData(prev => ({
@@ -184,8 +211,8 @@ export const CaseProvider = ({ children }) => {
             const patch = {};
             if (notifRes.data) {
                 // Server rows replace what is shown; this browser's own notices stay.
-                const local = (caseDataRef.current?.notifications || []).filter(n => n.local);
-                patch.notifications = [...notifRes.data.map(mapNotification), ...local];
+                patch.notifications = mergeNotifications(notifRes.data.map(mapNotification),
+                    caseDataRef.current?.notifications || []);
             }
             if (casesRes.data)  patch.cases         = casesRes.data.items || casesRes.data || [];
             if (apptsRes.data) {
@@ -221,7 +248,7 @@ export const CaseProvider = ({ children }) => {
                     appointmentsTotal: Number.isInteger(data.total) ? data.total : null,
                 });
             } else if (t.startsWith("engagement_") || t === "lawyer_assigned"
-                       || t === "case_update" || t === "hearing_scheduled") {
+                       || t === "case_update" || t.startsWith("hearing_")) {
                 const { data } = await listCases({ page_size: 50 });
                 if (cancelled || !data) return;
                 updateCase({ cases: data.items || data || [] });
@@ -252,13 +279,35 @@ export const CaseProvider = ({ children }) => {
                         broadcastNotification({ id: incoming.id, type: incoming.rawType, payload: incoming.payload });
                         refreshFor(incoming.rawType);
                     }
+                    // Read in another tab or device (2026-12-09).
+                    if (message?.type === "notifications_read") {
+                        const ids = new Set(Array.isArray(message.ids) ? message.ids : []);
+                        const before = message.before ? Date.parse(message.before) : null;
+                        setCaseData(prev => ({
+                            ...prev,
+                            notifications: prev.notifications.map(n => (
+                                ids.has(n.id) || (message.all && !n.local
+                                    && (before === null || (n.createdAt && Date.parse(n.createdAt) <= before)))
+                                    ? { ...n, done: true } : n)),
+                        }));
+                    }
                 });
             } catch { sock = null; }
             if (cancelled) { try { sock?.close(); } catch {} return; }
             if (!sock) { scheduleRetry(); return; }
             ws = sock;
             sock.addEventListener?.("open", () => {
-                if (attempt > 0) fetchAll();   // catch up on what was missed
+                // Catch up on every open, the first too (2026-12-09): a notice
+                // created between the first read and the socket coming up was
+                // never shown until a reload.
+                if (attempt > 0) {
+                    fetchAll();
+                    // Open threads re-read after a drop (2026-12-09).
+                    broadcastNotification({ type: "live_reconnected", payload: {} });
+                } else getNotifications().then(r => {
+                    if (cancelled || !r?.data) return;
+                    setCaseData(prev => ({ ...prev, notifications: mergeNotifications(r.data.map(mapNotification), prev.notifications) }));
+                }).catch(() => {});
                 attempt = 0;
             });
             sock.addEventListener?.("error", () => console.warn("⚠️ Notification websocket connection failed"));
@@ -305,6 +354,16 @@ export const CaseProvider = ({ children }) => {
         casesInFlight.current = flight;
         return flight;
     };
+
+    // The client's OWN hire actions (accept terms, end, complete, a new case
+    // from the hire dialog) send them no notice, so Overview and the sidebar
+    // kept the old case state until a reload (2026-12-09). Those screens
+    // announce "engagement_changed_here"; re-read the cases on it.
+    const reloadCasesRef = useRef(null);
+    reloadCasesRef.current = () => reloadCases();
+    useEffect(() => onNotification((n) => {
+        if (n?.type === "engagement_changed_here") reloadCasesRef.current?.()?.catch?.(() => {});
+    }), []);
 
     const refreshAppointments = async () => {
         const { data } = await listAppointments({ page_size: 50 });
@@ -367,6 +426,8 @@ export const CaseProvider = ({ children }) => {
             casesReloading,
             reloadCases,
             unreadCount,
+            notifError,
+            clearNotifError: () => setNotifError(null),
         }}>
             {children}
         </CaseCtx.Provider>

@@ -7,6 +7,7 @@
 // lawyers rated 4.0–4.7). KYC states come from the server (kyc_state, read from
 // the same filter as the KYC queue), so "waiting" here is the queue.
 import { useState, useMemo, useEffect } from "react";
+import LawyerActions from "./LawyerActions.jsx";
 import { Avatar, Ic } from "./components.jsx";
 import { IC } from "./icons.js";
 import { PageHeader, StatCards, FilterBar, StatusPills, Drawer } from "./adminKit.jsx";
@@ -22,7 +23,7 @@ const KYC_LABEL = {
 };
 const spec = s => (s || []).map(x => String(x).replace(/_/g, " ")).join(", ") || "—";
 
-export const LawyerMonitoring = ({ T }) => {
+export const LawyerMonitoring = ({ T, go }) => {
   const [lawyers, setLawyers]   = useState([]);
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -67,7 +68,8 @@ export const LawyerMonitoring = ({ T }) => {
   const sortBy = f => setSort(p => ({ field: f, dir: p.field === f && p.dir === "asc" ? "desc" : "asc" }));
   const th = (label, f) => <button type="button" onClick={() => sortBy(f)} style={{ all: "unset", cursor: "pointer" }}>{label}{sort.field === f ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</button>;
   const rateColor = r => r >= 4.5 ? "var(--ak-brand)" : r >= 3.5 ? "var(--ak-gold)" : "var(--ak-red)";
-  const grid = "minmax(220px,1.5fr) 130px 110px 130px 150px 100px 50px";
+  // Actions is wide enough for its heading (it was cut at the right edge, 2026-12-09).
+  const grid = "minmax(210px,1.5fr) minmax(120px,1fr) 104px 116px 130px 96px 76px";
 
   return (
     <div data-admin-lawyers>
@@ -89,8 +91,8 @@ export const LawyerMonitoring = ({ T }) => {
         : loadError ? <div role="alert" className="ak-card ak-empty"><b style={{ color: "var(--ak-red)" }}>{loadError}</b><button className="ak-btn fill sm" onClick={load}>Retry</button></div>
         : rows.length === 0 ? <div className="ak-card ak-empty"><b>No lawyers match</b>Try another search, filter or pill.</div>
         : (
-          <section className="ak-tbl" data-lawyers-table>
-            <div className="ak-tr ak-th" style={{ "--g": grid }}>{th("Lawyer", "full_name")}<span>Practice</span>{th("Active / done", "active_cases")}{th("Rating", "rating")}<span>KYC</span>{th("Experience", "experience_years")}<span /></div>
+          <section className="ak-tbl" data-lawyers-table style={{ "--mw": "980px" }}>
+            <div className="ak-tr ak-th" style={{ "--g": grid }}>{th("Lawyer", "full_name")}<span>Practice</span>{th("Active / done", "active_cases")}{th("Rating", "rating")}<span>KYC</span>{th("Experience", "experience_years")}<span style={{ textAlign: "center" }}>Actions</span></div>
             {rows.map(l => (
               <div key={l._id} className="ak-tr" style={{ "--g": grid }} data-lawyer-row={l._id}>
                 <span className="ak-nm"><Avatar name={l.full_name} size={32} /><span style={{ minWidth: 0 }}><b>{l.full_name}</b><small className="ak-mono">{l.bar_number ? `Bar ${l.bar_number}` : "No bar number"}</small></span></span>
@@ -101,7 +103,7 @@ export const LawyerMonitoring = ({ T }) => {
                   : <span className="ak-faint">No reviews</span>}</span>
                 <span><span className="ak-chip" style={{ "--c": KYC_LABEL[l.kyc_state]?.[1] || "var(--ak-faint)" }}>{KYC_LABEL[l.kyc_state]?.[0] || "Not submitted"}</span></span>
                 <span className="ak-faint">{l.experience_years > 0 ? `${l.experience_years} yr${l.experience_years !== 1 ? "s" : ""}` : "—"}</span>
-                <span><button type="button" className="ak-ic" aria-label={`View ${l.full_name}`} onClick={() => setOpen(l)}><Ic d={IC.eye} size={15} /></button></span>
+                <span style={{ textAlign: "center" }}><button type="button" className="ak-ic" aria-label={`View ${l.full_name}`} onClick={() => setOpen(l)}><Ic d={IC.eye} size={15} /></button></span>
               </div>
             ))}
             <div className="ak-foot">Showing {rows.length} of {lawyers.length}</div>
@@ -126,6 +128,14 @@ export const LawyerMonitoring = ({ T }) => {
             <dt>Experience</dt><dd>{open.experience_years > 0 ? `${open.experience_years} years` : "—"}</dd>
             <dt>Practice</dt><dd>{spec(open.specializations)}</dd>
           </dl>
+          <LawyerActions T={T} go={go}
+            lawyer={{ id: open._id || open.id, name: open.full_name, isActive: open.is_active,
+                      approved: open.kyc_state === "verified", closed: open.kyc_state === "closed" }}
+            onChanged={p => {
+              const patch = { ...(p.isActive !== undefined ? { is_active: p.isActive } : {}), ...(p.kyc ? { kyc_state: p.kyc, kyc_verified: false } : {}) };
+              setOpen(o => ({ ...o, ...patch }));
+              setLawyers(ls => ls.map(l => ((l._id || l.id) === (open._id || open.id) ? { ...l, ...patch } : l)));
+            }} />
         </>)}
       </Drawer>
     </div>

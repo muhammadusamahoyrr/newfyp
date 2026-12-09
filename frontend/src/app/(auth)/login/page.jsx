@@ -25,8 +25,16 @@ export default function LoginPage() {
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [resent, setResent] = useState(false);
 
+  // Back to where the reader was sent from (2026-12-09), e.g. the payment
+  // return page -- an app path only, never another site.
+  const nextPath = () => {
+    try {
+      const n = new URLSearchParams(window.location.search).get('next') || '';
+      return /^\/(?!\/)[\w\-./?=&%]*$/.test(n) ? n : null;
+    } catch { return null; }
+  };
   useEffect(() => {
-    if (!authLoading && user) router.replace(homeFor(user.role));
+    if (!authLoading && user) router.replace(nextPath() || homeFor(user.role));
   }, [authLoading, user]);
 
   // Sent here by the register page when the account was created but the
@@ -56,7 +64,7 @@ export default function LoginPage() {
       return;
     }
     login(data); // sets user in AuthContext immediately
-    router.push(homeFor(data.role));
+    router.push(nextPath() || homeFor(data.role));
   }
 
   const busy = loading || authLoading;

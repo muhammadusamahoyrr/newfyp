@@ -442,6 +442,7 @@ async def generate_revision(
     expected_version: int | None = None,
     expected_content_epoch: int | None = None,
     refuse_when_submitted: bool = True,
+    under_review_by: str | None = None,
 ) -> dict:
     """Generate the next revision of a document. Idempotent under retry.
 
@@ -480,6 +481,7 @@ async def generate_revision(
             expected_version=int(expected_version),
             expected_content_epoch=int(expected_content_epoch),
             refuse_when_submitted=refuse_when_submitted,
+            under_review_by=under_review_by,
         )
         if version is None:
             # A simultaneous retry with the SAME key may have lost the epoch
@@ -498,6 +500,10 @@ async def generate_revision(
                         document_id, idempotency_key, winner)
                 await asyncio.sleep(0.05)
             await _refuse_if_under_review(document_id, refuse_when_submitted)
+            if under_review_by:
+                raise ConflictError(
+                    "This document is no longer with you for review (the client may "
+                    "have withdrawn it). Nothing was changed.")
             raise ConflictError(
                 "This document changed since you opened the editor. Reload it "
                 "before saving so another revision is not overwritten.")
@@ -532,6 +538,8 @@ async def generate_revision(
         "fence": fence,
         "fields": fields,
         "based_on_revision_id": expected_revision_id,
+        # A lawyer's return-with-edits: current only while still theirs.
+        "under_review_by": under_review_by,
         "artifact_key": None,
         "pdf_sha256": None,
         "text_sha256": None,
@@ -681,7 +689,8 @@ async def _render_and_select_inner(
         return None
 
     # 5. Repoint the document forward (idempotent).
-    await revision_repo.repoint_document(document_id, revision_id, version)
+    await revision_repo.repoint_document(document_id, revision_id, version,
+                                         under_review_by=(promoted or {}).get("under_review_by"))
     return promoted
 
 
@@ -707,7 +716,8 @@ async def reconcile(limit: int = 50) -> dict:
     # (b) Repoint generated revisions the document never caught up to.
     for rev in await revision_repo.find_generated_not_current(limit):
         if await revision_repo.repoint_document(
-                rev["document_id"], rev["_id"], rev["version"]):
+                rev["document_id"], rev["_id"], rev["version"],
+                under_review_by=rev.get("under_review_by")):
             repointed += 1
 
     return {"stolen": stolen, "failed": failed, "finalized": finalized,

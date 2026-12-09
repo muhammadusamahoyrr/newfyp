@@ -122,6 +122,9 @@ FIELDS: dict[str, frozenset[str]] = {
     "general_document": frozenset({
         "body_html", "title",
     }),
+    "uploaded_document": frozenset({
+        "body_html", "source_template", "title",
+    }),
     "legal_notice": frozenset({
         "date", "demand", "notice_body", "recipient_address",
         "recipient_name", "response_days", "sender_address", "sender_name",
@@ -305,6 +308,12 @@ _META: dict[str, tuple[str, str, str]] = {
         "statutory completeness check applies to it -- only the citation "
         "existence check over its text. Shown as an AI draft for a lawyer to "
         "check."),
+    "uploaded_document": (
+        "Uploaded Template", DRAFTING,
+        "A document drafted from a template the admin uploaded (2026-12-08). "
+        "Its text is the uploaded wording with the user's details filled in; "
+        "it names no instrument this system checks, so only the citation "
+        "existence check runs over its text."),
     "lawyer_draft": (
         "Lawyer Draft", DRAFTING,
         "Free prose written by a lawyer on the drafting page. Names no "
@@ -339,8 +348,13 @@ TEXT_EDITED = frozenset({"edited_document"})
 # the picker; it is reached only from the drafting page's description.
 AI_AUTHORED = frozenset({"general_document"})
 
-# All three kinds are edited as rich text rather than through fields.
-FREEFORM = LAWYER_AUTHORED | TEXT_EDITED | AI_AUTHORED
+# Drafted from a template the ADMIN uploaded (2026-12-08). Not a template of
+# its own (the uploaded templates are listed from the database), so it is held
+# out of the picker; reached only through an uploaded template's draft call.
+UPLOADED = frozenset({"uploaded_document"})
+
+# All these kinds are edited as rich text rather than through fields.
+FREEFORM = LAWYER_AUTHORED | TEXT_EDITED | AI_AUTHORED | UPLOADED
 
 
 # ── Queries ───────────────────────────────────────────────────────────────────
@@ -393,6 +407,7 @@ def spec(template_type: str) -> dict | None:
         "lawyer_authored": template_type in LAWYER_AUTHORED,
         "text_edited": template_type in TEXT_EDITED,
         "ai_authored": template_type in AI_AUTHORED,
+        "uploaded": template_type in UPLOADED,
         "text_editable": text_editable(template_type),
     }
 
@@ -415,7 +430,8 @@ def listing(include_system: bool = False,
             and (include_system or not i["system_issued"])
             and (include_lawyer_authored or not i["lawyer_authored"])
             and not i["text_edited"]
-            and not i["ai_authored"]]
+            and not i["ai_authored"]
+            and not i["uploaded"]]
 
 
 # ── Shape report ──────────────────────────────────────────────────────────────

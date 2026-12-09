@@ -22,7 +22,9 @@ import { tiltHandlers } from "./tilt.js";
 import MyDocuments from "./MyDocuments.jsx";
 import { useTheme, useCase } from "./theme.js";
 import { useAuth } from "@/context/AuthContext.jsx";
-import { TEMPLATES, BLANK_TEMPLATE, buildContent } from "@/lib/lawyerDraftTemplates.js";
+import { TEMPLATES as LIBRARY_TEMPLATES, BLANK_TEMPLATE, buildContent, uploadedCard } from "@/lib/lawyerDraftTemplates.js";
+import { listUploadedTemplates, listLawyerTemplates } from "@/lib/api.js";
+import { libraryFromServer } from "@/lib/lawyerDraftTemplates.js";
 
 const SAVED_KEY = "attorney:lawyer-saved-templates";
 const CAT_VAR = { Family: "--c-petition", Litigation: "--c-contract", General: "--c-general" };
@@ -249,7 +251,7 @@ function PreviewDialog({ tmpl, mode, onClose, onUse }) {
     );
 }
 
-export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDeleteDraft, t }) {
+export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDeleteDraft, draftIssue = "", t }) {
     const { setPage } = useCase();
     const mode = t?.mode === "light" ? "light" : "dark";
     // The app's own theme switch and signed-in lawyer, shown in the top bar.
@@ -285,7 +287,24 @@ export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDel
     const [preview, setPreview] = useState(null);
     useEffect(() => { setSaved(readSaved()); }, []);
 
-    const cats = useMemo(() => [...new Set(TEMPLATES.map(x => x.cat))], []);
+    // The library plus the templates the admin uploaded for lawyers (2026-12-08).
+    // A failed read leaves the library as it is.
+    const [uploaded, setUploaded] = useState([]);
+    // The library from the server, as the admin left it (2026-12-09); until it
+    // answers, and if it cannot be reached, the bundled library is shown.
+    const [library, setLibrary] = useState(LIBRARY_TEMPLATES);
+    useEffect(() => {
+        let live = true;
+        Promise.resolve(listUploadedTemplates()).then(r => {
+            if (live && Array.isArray(r?.data?.items)) setUploaded(r.data.items.map(uploadedCard));
+        }).catch(() => {});
+        Promise.resolve(listLawyerTemplates()).then(r => {
+            if (live && Array.isArray(r?.data?.items)) setLibrary(libraryFromServer(r.data.items));
+        }).catch(() => {});
+        return () => { live = false; };
+    }, []);
+    const TEMPLATES = useMemo(() => [...uploaded, ...library], [uploaded, library]);
+    const cats = useMemo(() => [...new Set(TEMPLATES.map(x => x.cat))], [TEMPLATES]);
     const toggleSaved = id => setSaved(prev => {
         const next = new Set(prev);
         if (next.has(id)) next.delete(id); else next.add(id);
@@ -349,6 +368,7 @@ export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDel
                 {showDrafts && (
                     <section aria-label="My Drafts" className="dh-drafts">
                         <div className="dh-label">My Drafts</div>
+                        {draftIssue && <div role="alert" data-draft-issue style={{ fontSize: 13, color: "var(--danger, #F28B80)", margin: "4px 0 8px" }}>{draftIssue}</div>}
                         {/* Two kinds of saved work, said plainly: a draft here is work in
                             progress you can keep editing; "Save to Documents" makes a fixed,
                             hashed PDF that lives in the Vault. */}
@@ -448,12 +468,14 @@ export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDel
                                     </div>
                                     <div className="dh-meta">
                                         <span className="law">{x.law}</span>
-                                        <span className="pp">{x.id === BLANK_TEMPLATE.id ? "Your wording" : "Starter body"}</span>
+                                        <span className="pp">{x.id === BLANK_TEMPLATE.id ? "Your wording" : x.uploaded ? "Added by admin" : "Starter body"}</span>
                                     </div>
                                 </div>
                                 <div className="dh-actions">
-                                    <button type="button" className="dh-btn ghost" onClick={() => setPreview(x)}>Preview</button>
-                                    <button type="button" className="dh-btn use" onClick={() => onSelect(x)}>Use template</button>
+                                    <button type="button" className="dh-btn ghost" disabled={x.locked} onClick={() => setPreview(x)}>Preview</button>
+                                    <button type="button" className="dh-btn use" disabled={x.locked}
+                                        title={x.locked ? `Available on the ${x.plan === "firm" ? "Firm" : "Professional"} plan` : undefined}
+                                        onClick={() => !x.locked && onSelect(x)}>{x.locked ? "Locked" : "Use template"}</button>
                                 </div>
                             </article>
                         ))}

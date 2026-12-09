@@ -12,12 +12,36 @@
  * show a link was created for an address; we cannot show who opened it, and the
  * copy here says so in both the header and the consent line. */
 import React, { useEffect, useRef, useState } from 'react';
-import { DARK } from '@/components/shared/themes.js';
-import { viewAgreementByInvitation, signAgreementByInvitation, declineAgreementByInvitation } from '@/lib/api.js';
+import { DARK, LIGHT } from '@/components/shared/themes.js';
+import { viewAgreementByInvitation, signAgreementByInvitation, declineAgreementByInvitation, downloadExecutedByInvitation } from '@/lib/api.js';
+
+// The token survives a reload of THIS tab (2026-12-09): the address bar is
+// scrubbed on first read, so a reload -- which the server's own messages ask
+// for -- used to say "missing its signing token". sessionStorage is per tab
+// and gone when the tab closes; it never leaves the browser.
+const TOKEN_KEY = 'aai-sign-token';
+const PKT_DATE = { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric' };
 import SignaturePad from '@/components/shared/SignaturePad.jsx';
 import AgreementBody from '@/components/shared/AgreementBody.jsx';
 
-const t = DARK;
+// The page follows the signer's system theme (light or dark); the agreement
+// itself is always on white paper. The signer is a guest with no account, so
+// there is no saved preference to read. `t` is set by SignPage before any part
+// of the page renders, and every part reads it at render time.
+let t = DARK;
+
+function useSystemTheme() {
+  const [mode, setMode] = useState('dark');
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const q = window.matchMedia('(prefers-color-scheme: light)');
+    const read = () => setMode(q.matches ? 'light' : 'dark');
+    read();
+    q.addEventListener?.('change', read);
+    return () => q.removeEventListener?.('change', read);
+  }, []);
+  return mode;
+}
 
 // The same type as the client's Agreements page (2026-12-07): Hanken Grotesk
 // for the page, Literata for the agreement itself, on the same paper.
@@ -101,6 +125,10 @@ function InvitationSigner() {
       tokenRead.current = true;
       const fragment = new URLSearchParams(window.location.hash.slice(1));
       tokenRef.current = fragment.get('token') || '';
+      try {
+        if (tokenRef.current) window.sessionStorage.setItem(TOKEN_KEY, tokenRef.current);
+        else tokenRef.current = window.sessionStorage.getItem(TOKEN_KEY) || '';
+      } catch { /* storage blocked: the fragment alone still works */ }
       if (window.location.hash) {
         window.history.replaceState(
           null, '', `${window.location.pathname}${window.location.search}`);
@@ -123,6 +151,22 @@ function InvitationSigner() {
     return () => { live = false; };
   }, []);
 
+  // Re-read where the agreement stands (2026-12-09): after a refused signature
+  // the page used to keep showing it pending with an active Sign button.
+  const refresh = async () => {
+    const { data, error } = await viewAgreementByInvitation(tokenRef.current);
+    if (data) setState(s => ({ ...s, doc: data }));
+    return { data, error };
+  };
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const download = async () => {
+    setDownloading(true); setDownloadError('');
+    const { error } = await downloadExecutedByInvitation(tokenRef.current);
+    setDownloading(false);
+    if (error) setDownloadError(typeof error === 'string' ? error : (error.message || 'Download failed'));
+  };
+
   const submit = async () => {
     if (!sig.data) return;
     setBusy(true);
@@ -134,7 +178,9 @@ function InvitationSigner() {
     });
     setBusy(false);
     if (error) {
-      setState(s => ({ ...s, error: error.message || error.detail || 'Could not record your signature.' }));
+      const message = error.message || error.detail || 'Could not record your signature.';
+      await refresh();
+      setState(s => ({ ...s, error: message }));
       return;
     }
     setDone(true);
@@ -205,7 +251,18 @@ function InvitationSigner() {
           <div style={{ fontSize: 14, fontWeight: 700, color: t.success, marginBottom: 4 }}>✅ Your signature is recorded</div>
           <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.7 }}>
             Nothing further is needed from you. The sender can see that you signed.
+            {doc.status === 'executed' ? ' Everyone has signed, so the signed copy is ready.' : ' When everyone has signed, this same link lets you download the signed copy.'}
           </div>
+          {doc.can_download && (
+            <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button type="button" data-download-executed onClick={download} disabled={downloading}
+                style={{ padding: '8px 16px', borderRadius: 999, border: 0, cursor: downloading ? 'wait' : 'pointer',
+                  background: t.primary, color: '#06231B', fontWeight: 700, fontSize: 13 }}>
+                {downloading ? 'Preparing…' : 'Download signed copy (PDF)'}
+              </button>
+              {downloadError && <span role="alert" style={{ fontSize: 12.5, color: t.danger }}>{downloadError}</span>}
+            </div>
+          )}
         </Card>
       )}
 
@@ -220,7 +277,7 @@ function InvitationSigner() {
         </div>
         {doc.expires_at && open && (
           <div style={{ fontSize: 12, color: t.warn, marginTop: 8 }}>
-            ⏰ This link stops working on {new Date(doc.expires_at).toLocaleDateString()}.
+            This link stops working for signing on {new Date(doc.expires_at).toLocaleDateString('en-GB', PKT_DATE)}.
           </div>
         )}
       </Card>
@@ -228,7 +285,9 @@ function InvitationSigner() {
       {/* The agreement on paper, exactly as the client sees it on Agreements. */}
       <article data-agreement-paper style={{ marginBottom: 16, padding: '56px 72px', borderRadius: 4,
         background: '#FBFAF6', color: '#1E1C21', fontFamily: PAPER_FONT,
-        boxShadow: '0 1px 3px rgba(0,0,0,.4), 0 24px 50px -24px rgba(0,0,0,.7)' }}>
+        boxShadow: t === LIGHT
+          ? '0 1px 2px rgba(15,76,74,.12), 0 18px 40px -24px rgba(15,76,74,.35)'
+          : '0 1px 3px rgba(0,0,0,.4), 0 24px 50px -24px rgba(0,0,0,.7)' }}>
         <div style={{ textAlign: 'center', fontFamily: UI_FONT, fontSize: 11.5, fontWeight: 700, letterSpacing: '.18em', color: '#7F7B85' }}>
           AGREEMENT
         </div>
@@ -254,7 +313,11 @@ function InvitationSigner() {
                 borderRadius: 10, background: p.signed ? t.success + '12' : t.inputBg,
                 border: `1px solid ${p.signed ? t.success + '40' : t.border}`,
               }}>
-                <span style={{ fontSize: 11 }}>{p.signed ? '✅' : '⏰'}</span>
+                <span data-party-mark={p.signed ? 'signed' : 'pending'} aria-hidden="true" style={{ display: 'inline-flex' }}>
+                  {p.signed
+                    ? <svg width="13" height="13" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke={t.success} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    : <svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.6" fill="none" stroke={t.textMuted} strokeWidth="1.6" /></svg>}
+                </span>
                 <span style={{ fontSize: 12, color: t.text }}>{p.full_name || 'Invited signer'}</span>
                 <span style={{ fontSize: 10, color: p.signed ? t.success : t.textMuted }}>
                   {p.signed ? 'signed' : 'pending'}
@@ -359,5 +422,6 @@ function InvitationSigner() {
 }
 
 export default function SignPage() {
+  t = useSystemTheme() === 'light' ? LIGHT : DARK;
   return <InvitationSigner />;
 }

@@ -467,7 +467,9 @@ export default function DocumentsHome({
     // The counts sit in the section's subtitle (2026-11-22). Four stat tiles
     // used to show them -- "Total templates" and "Available" were the same
     // number, and the block pushed the templates below the fold.
-    const templateCount = templates === null ? null : list.length;
+    // Templates the admin uploaded (2026-12-08) are not "reviewed": counted apart.
+    const uploadedCount = templates === null ? 0 : list.filter(spec => spec.uploaded).length;
+    const templateCount = templates === null ? null : list.length - uploadedCount;
     const categoryCount = templates === null ? null : new Set(list.map(spec => spec.category).filter(Boolean)).size;
     // On the dashboard's palette (clientTheme.js) the cards and icons take its
     // surface and soft accents; otherwise the original colours stay.
@@ -512,7 +514,7 @@ export default function DocumentsHome({
                     <h2 style={{ margin: 0, fontFamily: SERIF, fontSize: 20, fontWeight: 600, color: onTokens ? "var(--brand-text)" : t.text }}>Start from a template</h2>
                     <span data-template-summary style={{ fontSize: 13, color: t.textMuted }}>
                         {templateCount !== null
-                            ? `${templateCount} reviewed templates · ${categoryCount} areas of law · you only fill the details`
+                            ? `${templateCount} reviewed templates${uploadedCount ? ` + ${uploadedCount} added by the admin` : ""} · ${categoryCount} areas of law · you only fill the details`
                             : "Reviewed builders · you only fill the details"}
                     </span>
                     <div style={{ flex: 1 }} />
@@ -574,6 +576,9 @@ export default function DocumentsHome({
                                                 background: spec.paid ? "color-mix(in srgb, #F2C35E 22%, transparent)" : "color-mix(in srgb, #3EE0A1 18%, transparent)",
                                                 color: spec.paid ? "#E0A13B" : t.primary }}>{spec.plan_name || (spec.paid ? "Professional" : "Free")}</span>
                                         </span>
+                                        {spec.uploaded && (
+                                            <span data-template-uploaded title="Added by the admin. Have a lawyer check it before you sign or file it." style={{ fontSize: 12, fontWeight: 600, color: markInk }}>Added by admin</span>
+                                        )}
                                         {(ai || dedicated) && (
                                             <span data-template-mode={spec.drafting_mode} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: markInk }}>
                                                 <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: ai ? 999 : 2, background: ai ? markInk : "transparent", border: ai ? "none" : `1.5px solid ${markInk}` }} />

@@ -10,7 +10,7 @@ from app.dependencies import (
     require_client,
     require_lawyer,
 )
-from app.schemas.lawyer import LawyerMatchResponse, LawyerReview, LawyerReviewPage, ReviewEligibility
+from app.schemas.lawyer import LawyerMatchResponse, LawyerReview, LawyerReviewPage, ReviewEligibility, ReviewReport
 from app.schemas.lawyer_availability import (
     BookableSlotsResponse,
     OwnAvailabilityResponse,
@@ -18,7 +18,7 @@ from app.schemas.lawyer_availability import (
     ReplaceAvailabilityRequest,
 )
 from app.schemas.common import PaginatedResponse, StatusResponse
-from app.schemas.user import UserProfileResponse
+from app.schemas.user import LawyerDirectoryEntry, UserProfileResponse
 from app.services import lawyer_availability_service, lawyer_service
 
 router = APIRouter(prefix="/lawyers", tags=["lawyers"])
@@ -107,7 +107,7 @@ async def read_bookable_slots(
     )
 
 
-@router.get("", response_model=PaginatedResponse[UserProfileResponse])
+@router.get("", response_model=PaginatedResponse[LawyerDirectoryEntry])
 async def search_lawyers(
     province: Province | None = Query(None),
     case_type: CaseType | None = Query(None),
@@ -218,6 +218,26 @@ async def list_lawyer_reviews(
     weighs before hiring — but the payload carries no reviewer id or email.
     """
     return await lawyer_service.list_reviews(lawyer_id, page=page, page_size=page_size)
+
+
+@router.get("/reviews/mine")
+async def my_reviews(page: int = Query(1, ge=1), current_user: dict = Depends(require_lawyer)):
+    """The signed-in lawyer's own reviews (2026-12-09)."""
+    return await lawyer_service.my_reviews(current_user["_id"], page=page)
+
+
+@router.post("/reviews/{review_id}/report", response_model=StatusResponse)
+async def report_review(review_id: str, body: ReviewReport, current_user: dict = Depends(require_lawyer)):
+    """The reviewed lawyer asks support to look at a review."""
+    await lawyer_service.report_review(review_id, current_user["_id"], body.reason)
+    return StatusResponse(success=True, message="Reported to support")
+
+
+@router.delete("/{lawyer_id}/review", response_model=StatusResponse)
+async def delete_my_review(lawyer_id: str, current_user: dict = Depends(require_client)):
+    """The client withdraws their own review of this lawyer."""
+    await lawyer_service.delete_own_review(lawyer_id, current_user["_id"])
+    return StatusResponse(success=True, message="Review removed")
 
 
 @router.get("/{lawyer_id}/review-eligibility", response_model=ReviewEligibility)

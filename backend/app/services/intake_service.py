@@ -10,9 +10,10 @@ from pathlib import Path
 from app.core.config import settings
 from pydantic import ValidationError as PydanticValidationError
 
-from app.core.constants import CaseStatus
+from app.core.constants import CaseStatus, TERMINAL_CASE_STATUSES
 from app.core.exceptions import AppValidationError, ConflictError, NotFoundError
 from app.repositories.intake_repo import IntakeRepository
+from app.services import intake_forms
 from app.repositories.case_repo import CaseRepository
 from app.services.case_service import create_case
 from app.schemas.intake import (
@@ -41,6 +42,11 @@ intake_repo = IntakeRepository()
 case_repo   = CaseRepository()
 
 _MAX_CLARIFY_ROUNDS = 4
+
+
+# Seconds the whole intake analysis may take (2026-12-09). Generous for the
+# local CPU model; a stalled provider ends here and the failure is recorded.
+INTAKE_ANALYSIS_DEADLINE = 420
 
 
 async def _save_clarification_or_conflict(token: str, qa_list: list) -> None:
@@ -424,10 +430,31 @@ async def save_step(token: str, step: int, data: dict, client_id: str) -> dict:
         raise AppValidationError("Intake already completed")
 
     cleaned = _validate_step(step, data)
+    if step == 2:
+        cleaned = _validate_step2_form(cleaned)
+    elif step == 4 and cleaned.get("document_answers"):
+        s2 = intake.get("step2") or {}
+        try:
+            cleaned["document_answers"] = intake_forms.clean_document_answers(
+                s2.get("case_type"), s2.get("subtype"),
+                (s2.get("form") or {}).get("answers"), cleaned["document_answers"])
+        except intake_forms.FormError as exc:
+            raise AppValidationError(str(exc)) from exc
     if not await intake_repo.update_step(token, step, cleaned):
         raise ConflictError(
             "This intake changed or started converting. Reload before editing it."
         )
+    # Questions asked about the OLD story or category no longer apply
+    # (2026-12-09): they were folded into the analysis and blocked new rounds.
+    norm = lambda s: " ".join(str(s or "").split()).lower()  # noqa: E731
+    changed = (
+        (step == 3 and norm((intake.get("step3") or {}).get("incident_description"))
+         and norm(cleaned.get("incident_description")) != norm((intake.get("step3") or {}).get("incident_description")))
+        or (step == 2 and (intake.get("step2") or {}).get("case_type")
+            and cleaned.get("case_type") != (intake.get("step2") or {}).get("case_type"))
+    )
+    if changed and intake.get("clarification_qa"):
+        await intake_repo.save_clarification_qa(token, [])
 
     updated = await intake_repo.find_by_token(token)
     return {
@@ -480,15 +507,26 @@ async def get_clarification(
 
     # Detect case type from description so we pick the right Q&A template.
     # The dropdown was removed from the UI, so step2.case_type is unreliable.
-    if desc:
+    if step2.get("category_source") == "user" and step2.get("case_type"):
+        # The client chose the category (2026-12-08): ask within it.
+        case_type = step2["case_type"]
+    elif desc:
         from app.ai.nodes.classifier_node import _score_query
         scores = _score_query(desc)
         best_type, (best_score, _) = max(scores.items(), key=lambda x: x[1][0])
         case_type = best_type.value if best_score >= 0.20 else step2.get("case_type", "civil")
     else:
         case_type = step2.get("case_type", "civil")
-    if case_type == "constitutional" and not _STATE_ACTOR.search(desc or ""):
+    if (case_type == "constitutional" and step2.get("category_source") != "user"
+            and not _STATE_ACTOR.search(desc or "")):
         case_type = "civil"
+    # What the short form already answered -- never asked again. An unclear
+    # or contradicted answer may still be clarified, by asking about it.
+    form_lines = [
+        f"- {ff['question']}: {ff['answer'] if ff['status'] == 'stated' else 'client does not know'}"
+        for ff in intake_forms.form_facts(case_type, step2.get("subtype"),
+                                          (step2.get("form") or {}).get("answers"))
+    ]
 
     # AN ANSWER WITH NO QUESTION TO ANSWER IS A RE-SEND, NOT A NEW ROUND.
     #
@@ -554,7 +592,10 @@ async def get_clarification(
         f"Case type: {case_type}\n"
         f"Province: {province}\n"
         f"Description: {desc}\n"
-        f"Previous Q&A:\n{prev_qa_text or 'None yet'}\n\n"
+        + (("Already answered in the intake form (do NOT ask about these again, unless an "
+            "answer is unclear or contradicts the description):\n" + "\n".join(form_lines) + "\n")
+           if form_lines else "")
+        + f"Previous Q&A:\n{prev_qa_text or 'None yet'}\n\n"
         f"Domain key facts:\n{template}"
     )
 
@@ -656,9 +697,23 @@ async def get_clarification(
     # fact it asks about -- so the answer can become a structured fact.
     text, retry_key = _split_fact_key(text)
     next_round = answered_rounds + 1
-    qa_list.append({"q": text, "a": None, "question_id": f"q{len(qa_list) + 1}",
-                    "fact_key": fact_key or retry_key})
-    await _save_clarification_or_conflict(token, qa_list)
+    entry = {"q": text, "a": None, "question_id": f"q{len(qa_list) + 1}",
+             "fact_key": fact_key or retry_key}
+    # Appended only onto the list this request read (2026-12-09): two first
+    # loads each stored their own question, and the answer could attach to a
+    # question the client never saw. The loser returns the winner's.
+    append = getattr(intake_repo, "append_clarification", None)
+    if append is None:          # a repository without it (test doubles): the full save
+        qa_list.append(entry)
+        await _save_clarification_or_conflict(token, qa_list)
+        return {"question": text, "done": False, "round": next_round}
+    if not await append(token, entry, len(qa_list)):
+        fresh = await intake_repo.find_by_token(token)
+        latest = (fresh or {}).get("clarification_qa") or []
+        if latest and latest[-1].get("a") is None and latest[-1].get("q"):
+            return {"question": latest[-1]["q"], "done": False,
+                    "round": min(sum(1 for qa in latest if qa.get("a")) + 1, _MAX_CLARIFY_ROUNDS)}
+        raise ConflictError("This intake changed or started converting. Reload before answering.")
     return {"question": text, "done": False, "round": next_round}
 
 
@@ -709,6 +764,75 @@ async def _ai_classify_case_type(description: str, user_selected: str) -> tuple[
 
     was_corrected = ai_type != user_selected
     return ai_type, was_corrected
+
+
+_CATEGORY_CHECK_SYSTEM = """\
+You check whether a Pakistani legal client's story fits the case category and sub-type THEY chose.
+Categories: family, civil, criminal, constitutional.
+Sub-types: {subtypes}
+
+Reply with ONE line of JSON only:
+{{"fits": true}}  -- when the story reasonably fits the chosen category (overlap is fine)
+{{"fits": false, "category": "<category>", "subtype": "<sub-type id or null>"}}  -- only when the WHOLE story clearly belongs to a different category
+A single word is never enough to say it does not fit. When unsure, reply {{"fits": true}}."""
+
+
+async def check_category(token: str, client_id: str, story: str,
+                         language: str | None = None) -> dict:
+    """A soft "your story may be a different kind of case" check (2026-12-08).
+
+    The client's choice always stands: this only returns a suggestion the UI
+    can show with "Stay on <choice>" as the default. Keywords alone never
+    produce a suggestion -- they only decide whether the model is asked at all
+    (to save a call when nothing points elsewhere); the model must ALSO say the
+    whole story belongs elsewhere. Any failure returns no suggestion.
+    """
+    intake = await intake_repo.find_by_token(token)
+    if not intake or intake.get("client_id") != client_id:
+        raise NotFoundError("Intake session")
+    step2 = intake.get("step2") or {}
+    chosen, chosen_sub = step2.get("case_type"), step2.get("subtype")
+    if step2.get("category_source") != "user" or chosen not in _VALID_CASE_TYPES:
+        return {"suggestion": None}
+    story = (story or "").strip()
+    if len(story) < 20:
+        return {"suggestion": None}
+
+    from app.ai.nodes.classifier_node import _score_query
+    scores = _score_query(story)
+    kw_type, (kw_score, _) = max(scores.items(), key=lambda x: x[1][0])
+    kw_type = kw_type.value
+    if kw_type == chosen or kw_score < 0.20:
+        return {"suggestion": None}
+
+    subtypes = "; ".join(
+        f"{c['id']}: " + ", ".join(s["id"] for s in c["subtypes"]) for c in intake_forms.CATEGORIES)
+    try:
+        from app.ai.llm import get_fast_llm
+        from app.ai.provider_health import PURPOSE_INTAKE_EXTRACTION
+        llm = get_fast_llm(purpose=PURPOSE_INTAKE_EXTRACTION)
+        response = await asyncio.to_thread(llm.invoke, [
+            {"role": "system", "content": _CATEGORY_CHECK_SYSTEM.format(subtypes=subtypes)},
+            {"role": "user", "content": f"Chosen: {chosen} / {chosen_sub or 'not given'}\nStory: {story[:2000]}"},
+        ])
+        raw = (response.content or "").strip()
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        verdict = json.loads(match.group(0)) if match else {}
+    except Exception:  # noqa: BLE001 -- no check: the client's choice stands
+        logger.warning("intake category check failed - no suggestion", exc_info=True)
+        return {"suggestion": None}
+
+    if verdict.get("fits", True) is not False:
+        return {"suggestion": None}
+    cat = str(verdict.get("category") or "").lower()
+    if cat not in _VALID_CASE_TYPES or cat == chosen:
+        return {"suggestion": None}
+    sub = str(verdict.get("subtype") or "").lower() or None
+    if sub and not intake_forms.subtype_entry(cat, sub):
+        sub = None
+    confidence = "medium" if (cat == kw_type and kw_score >= 0.45) else "low"
+    return {"suggestion": {"category": cat, "subtype": sub, "confidence": confidence,
+                           "reason": None}}
 
 
 # ─── Convert + P1 (embedding) + P5 (auto-match) ──────────────────────────────
@@ -891,7 +1015,29 @@ async def _convert_claimed_intake(
     # "contract" and "property value"), which biases the classifier.
     base_description = step3.get("incident_description", "")
     user_case_type   = step2.get("case_type", "civil")
-    ai_case_type, type_corrected = await _ai_classify_case_type(base_description, user_case_type)
+    ai_view, ai_disagrees = await _ai_classify_case_type(base_description, user_case_type)
+    # THE CLIENT OWNS THE CATEGORY (2026-12-08). When the client picked a
+    # category card, the classifier's view is kept as a note for the lawyer and
+    # never replaces the choice: the short form, the documents list and the
+    # matching all belong to the category the client chose. Intakes saved
+    # before `category_source` existed, and "I'm not sure" intakes, keep the
+    # old rule (the AI's classification is used).
+    user_owns_category = step2.get("category_source") == "user"
+    if user_owns_category:
+        ai_case_type, type_corrected = user_case_type, False
+    else:
+        ai_case_type, type_corrected = ai_view, ai_disagrees
+    subtype = step2.get("subtype")
+    active_form = step2.get("form") or None
+    form_answers = (active_form or {}).get("answers") or {}
+    if subtype and ai_case_type != user_case_type:
+        if (active_form or {}).get("form_id") == "general":
+            # The three general questions fit every category.
+            subtype = "other"
+        else:
+            # A specific sub-type and its answers belong to the category they
+            # were filled for; under a different category they would mislead.
+            subtype, active_form, form_answers = None, None, {}
 
     # STRUCTURED, NOT "Q: … / A: …" (Batch 2, 2026-10-12). The answers become
     # a fact ledger: confirmed, NEGATED and unknown kept apart, each tied to
@@ -907,8 +1053,25 @@ async def _convert_claimed_intake(
         party_role=step1.get("party_role") or "",
         language=language or "",
         evidence_files=intake.get("evidence_files") or [],
+        form_facts=intake_forms.form_facts(ai_case_type, subtype, form_answers),
     )
     sections = [base_description, *ledger_sections(understanding)]
+
+    readiness = None
+    # Only answers for documents on the CURRENT list: answers given for another
+    # sub-type (the client switched after answering) must not be kept on this
+    # case as if they belonged to it (found by hostile QA, 2026-12-08).
+    current_docs = {d["id"] for d in intake_forms.documents_for(ai_case_type, subtype, form_answers)} if subtype else set()
+    doc_answers = {k: v for k, v in (step4.get("document_answers") or {}).items() if k in current_docs}
+    if subtype:
+        readiness = intake_forms.papers_readiness(
+            ai_case_type, subtype, form_answers, doc_answers)
+        missing = readiness["missing"]
+        if missing:
+            labels = {d["id"]: d["label"]["en"] for d in
+                      intake_forms.documents_for(ai_case_type, subtype, form_answers)}
+            sections.append("Suggested documents the client says they do NOT have:\n"
+                            + "\n".join(f"- {labels.get(m, m)}" for m in missing))
 
     # Steps 4 and 5 were collected, stored, and then read by nothing: the
     # analysis ran on step 3 alone. What the client wants out of the matter,
@@ -945,9 +1108,23 @@ async def _convert_claimed_intake(
     description = "\n\n".join(s for s in sections if s)
 
     case_data = {
-        "case_type":            ai_case_type,          # AI-verified, not raw user pick
+        # The client's pick when they chose a category card; otherwise the
+        # AI's classification (see `user_owns_category` above).
+        "case_type":            ai_case_type,
         "user_selected_type":   user_case_type,        # keep original for audit
         "type_was_corrected":   type_corrected,
+        "category_source":      "user" if user_owns_category else "ai",
+        "user_selected_category": user_case_type if user_owns_category else None,
+        "ai_suggested_category":  ai_view,
+        "subtype":              subtype,
+        "intake_form":          ({"form_id": active_form.get("form_id"),
+                                  "form_version": active_form.get("form_version"),
+                                  "answers": form_answers,
+                                  "facts": intake_forms.form_facts(ai_case_type, subtype, form_answers)}
+                                 if active_form else None),
+        "document_answers":     (doc_answers or None) if subtype else None,
+        "papers_readiness":     readiness,
+        "client_city":          step2.get("city"),
         "province":             step1.get("province"),
         # The TITLE stays the client's own account of the incident. The
         # enriched description above is analysis input; a case titled "The
@@ -994,9 +1171,19 @@ async def _convert_claimed_intake(
 
     if pinned:
         case_id = pinned["_id"]
+        # A confirmed (or hired) case is the client's now (2026-12-09): a
+        # retried conversion rewrote its title, category and description.
+        # What makes it the client's: they confirmed it (`confirmed_at`), or a
+        # lawyer is on it. An unconfirmed orphan of a crashed conversion -- open
+        # in the older model -- is still the intake's to finish.
+        if pinned.get("confirmed_at") or pinned.get("lawyer_id") or pinned.get("status") in TERMINAL_CASE_STATUSES:
+            raise ConflictError(
+                "This case was already confirmed, so the intake can no longer change it.")
         adopted = await case_repo.update_one(
             {
                 "_id": case_id,
+                "confirmed_at": {"$exists": False},
+                "lawyer_id": {"$in": [None, ""]},
                 "$or": [
                     {"intake_conversion_epoch": {"$lt": conversion_epoch}},
                     {"intake_conversion_epoch": {"$exists": False}},
@@ -1073,7 +1260,8 @@ async def _convert_claimed_intake(
         # case update cannot be used as an ownership verdict.
         await case_repo.update_one(
             {"_id": case_id, "intake_conversion_owner": conversion_owner,
-             "intake_conversion_epoch": conversion_epoch},
+             "intake_conversion_epoch": conversion_epoch,
+             "confirmed_at": {"$exists": False}},
             {"$set": {
                 "ai_summary": None if analysis_failed else _case_summary(ai_data),
                 # Batch 7: this summary went through the CPC jurisdiction step,
@@ -1164,8 +1352,13 @@ async def retry_analysis(token: str, client_id: str, language: str = "en") -> di
     case = await case_repo.find_by_id(case_id)
     if not case or case.get("client_id") != client_id:
         raise NotFoundError("Case")
-    if case.get("status") != CaseStatus.DRAFT.value:
-        raise ConflictError("This case is already open, so its analysis can no longer be re-run here.")
+    # A confirmed case with no lawyer yet may still have its failed analysis
+    # re-run (2026-12-09): confirming from the hire dialog used to lock a
+    # failed analysis in, and the lawyer received a case with no summary. The
+    # write below only fills an analysis the case never had.
+    if case.get("status") != CaseStatus.DRAFT.value and not (
+            case.get("status") == CaseStatus.OPEN.value and not case.get("lawyer_id")):
+        raise ConflictError("A lawyer is already on this case, so its analysis can no longer be re-run here.")
 
     # The language chosen at conversion wins over this request's, so a retry
     # (or a refresh in another app language) cannot switch it.
@@ -1182,6 +1375,12 @@ async def retry_analysis(token: str, client_id: str, language: str = "en") -> di
             resume_ocr_state=list(intake.get("evidence_review_state") or []),
         )
         story = ((intake.get("step3") or {}).get("incident_description") or "").strip()
+        # With the short form's answers, as at conversion (2026-12-09): a
+        # retry dropped them, so dates and sums the client gave read as
+        # unsupported.
+        retry_type = case.get("case_type") or "civil"
+        retry_sub = case.get("subtype") or (intake.get("step2") or {}).get("subtype")
+        retry_form = (case.get("intake_form") or (intake.get("step2") or {}).get("form") or {})
         understanding = build_understanding(
             story=story or (case.get("description") or ""),
             clarification_qa=intake.get("clarification_qa") or [],
@@ -1190,6 +1389,8 @@ async def retry_analysis(token: str, client_id: str, language: str = "en") -> di
             party_role=(intake.get("step1") or {}).get("party_role") or "",
             language=language or "",
             evidence_files=intake.get("evidence_files") or [],
+            form_facts=(intake_forms.form_facts(retry_type, retry_sub, (retry_form or {}).get("answers") or {})
+                        if retry_sub else None),
         )
         ai_data = await _run_intake_ai(
             query=case.get("description") or "",
@@ -1481,7 +1682,10 @@ async def _run_intake_ai(
     request_id = secrets.token_urlsafe(16)
 
     try:
-        result = await intake_graph.ainvoke(state)
+        # A deadline for the whole run (2026-12-09): a provider that stalled
+        # kept the conversion "running" for ever, its claim renewed by the
+        # heartbeat, and every retry was told to wait.
+        result = await asyncio.wait_for(intake_graph.ainvoke(state), timeout=INTAKE_ANALYSIS_DEADLINE)
         analysis = json.loads(result["answer"])
         # The grounding verdict was computed and then dropped on the floor here:
         # this read only `answer`, so even a correct "not grounded" never left
@@ -1536,7 +1740,7 @@ async def _run_intake_ai(
             result, analysis, session_id, client_id, request_id)
         return await _with_localization(analysis, language)
     except Exception:
-        logger.exception("Intake analysis pipeline failed for session %s", session_id)
+        logger.exception("Intake analysis pipeline failed for session %s", _tag(session_id))
         return {
             "summary":             "AI structuring unavailable — case created successfully.",
             "applicable_laws":     [],
@@ -1598,7 +1802,7 @@ async def _record_intake_provenance(
         )
     except Exception:
         logger.exception(
-            "intake: provenance write failed for session %s (request %s)",
+            "intake: provenance write failed for session %s (request %s)",  # tag only
             session_id, request_id)
 
 
@@ -2044,12 +2248,56 @@ async def _read_bounded(file, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-async def upload_evidence(token: str, client_id: str, file) -> dict:
+MAX_CLIENT_EVIDENCE_BYTES = 200 * 1024 * 1024
+
+
+def _clean_filename(name) -> str:
+    """A display name only: the last path part, no control characters, at
+    most 120 characters."""
+    import re as _re
+    base = str(name or "file").replace("\\", "/").split("/")[-1]
+    base = _re.sub(r"[\x00-\x1f\x7f<>]", "", base).strip() or "file"
+    return base[:120]
+
+
+def _tag(token) -> str:
+    """A short, non-reversible tag for a session token in logs."""
+    import hashlib as _h
+    return _h.sha256(str(token or "").encode()).hexdigest()[:10]
+
+
+async def upload_evidence(token: str, client_id: str, file, doc_id: str | None = None) -> dict:
     import aiofiles
 
     intake = await intake_repo.find_by_token(token)
     if not intake or intake.get("client_id") != client_id:
         raise NotFoundError("Intake session")
+    # Which suggested document this file is for (2026-12-08), so the checklist
+    # still shows it beside that item after a refresh. Only an id on the
+    # CURRENT list for the saved sub-type is accepted; anything else is refused
+    # rather than stored as a dangling label.
+    if doc_id is not None:
+        doc_id = doc_id.strip() or None
+    doc_for = None
+    if doc_id is not None:
+        s2 = intake.get("step2") or {}
+        # The sub-type the file was attached UNDER. A later switch to another
+        # sub-type must not silently count it as that sub-type's document,
+        # even when the id is the same (a khula nikah nama is not a
+        # maintenance one by default).
+        # No category saved yet ("I'm not sure" before the story): no label to
+        # pin, so the file is linked by its document id alone.
+        doc_for = (f"{s2.get('case_type')}.{s2.get('subtype') or 'other'}"
+                   if s2.get("case_type") else None)
+        allowed = {d["id"]: d for d in intake_forms.documents_for(
+            s2.get("case_type"), s2.get("subtype"), (s2.get("form") or {}).get("answers"))}
+        # The general documents fit every case: the client may still be on
+        # "I'm not sure" in the browser while an older choice is saved.
+        allowed.update({d["id"]: d for d in intake_forms.DOCUMENTS["general"] if d["id"] not in allowed})
+        if doc_id not in allowed:
+            raise AppValidationError("That document is not on this case's list.")
+        if not allowed[doc_id].get("upload", True):
+            raise AppValidationError("This document is not uploaded — show the original to your lawyer.")
     # A converted intake takes no more evidence. `save_step` has always refused
     # a completed intake and this did not, so a file could be attached to a
     # session whose case had already been analysed — arriving too late to be
@@ -2081,6 +2329,25 @@ async def upload_evidence(token: str, client_id: str, file) -> dict:
     if detected_mime not in _ALLOWED_MIME:
         raise AppValidationError("File type not allowed. Accepted: PDF, Word, JPEG, PNG, GIF, WebP")
 
+    # A ZIP is a Word file only if it holds one (2026-12-09): any archive
+    # passed as .docx -- a spreadsheet, an app, a zip bomb.
+    if detected_mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        import io
+        import zipfile
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as z:
+                names = set(z.namelist())
+                if "word/document.xml" not in names or len(names) > 2000:
+                    raise ValueError
+        except Exception:  # noqa: BLE001
+            raise AppValidationError("That file is not a Word document. Accepted: PDF, Word, JPEG, PNG, GIF, WebP")
+    # A cap per CLIENT, not only per intake (2026-12-09): new intakes were
+    # unlimited, so one client could store any amount.
+    used = await intake_repo.client_evidence_bytes(client_id)
+    if used + len(content) > MAX_CLIENT_EVIDENCE_BYTES:
+        raise AppValidationError(
+            "You have reached the storage limit for uploaded files. Delete files from unfinished intakes and try again.")
+
     save_dir = _EVIDENCE_DIR / token
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2094,11 +2361,17 @@ async def upload_evidence(token: str, client_id: str, file) -> dict:
 
     file_meta = {
         "file_id":      file_id,
-        "filename":     file.filename,
+        # Cleaned and capped (2026-12-09): the raw name reached a chat
+        # prompt and had no length limit.
+        "filename":     _clean_filename(file.filename),
         "content_type": detected_mime,
         "size":         len(content),
         "path":         str(save_path),
     }
+    if doc_id:
+        file_meta["doc_id"] = doc_id
+        if doc_for:
+            file_meta["doc_for"] = doc_for
     # PERSISTED, not just returned. The upload response carried this and the
     # stored record did not, so the moment the page reloaded a legacy .doc or an
     # image stopped saying "stored, not analysed" and started saying "could not
@@ -2132,6 +2405,8 @@ async def upload_evidence(token: str, client_id: str, file) -> dict:
         "filename":     file.filename,
         "size":         len(content),
         "content_type": detected_mime,
+        **({"doc_id": doc_id} if doc_id else {}),
+        **({"doc_for": doc_for} if doc_id and doc_for else {}),
     }
 
     # LEGACY .doc IS STORED, NOT ANALYSED — and the client is told so HERE.
@@ -2183,6 +2458,28 @@ _STORAGE_ONLY_NOTICES = {
 }
 
 
+async def unlink_evidence_document(token: str, client_id: str, file_id: str) -> dict:
+    """Keep a file as general evidence: drop which checklist item it was for.
+
+    The client's answer when a file attached under one sub-type is left over
+    after switching to another. The file itself is untouched.
+    """
+    intake = await intake_repo.find_by_token(token)
+    if not intake or intake.get("client_id") != client_id:
+        raise NotFoundError("Intake session")
+    if intake.get("completed"):
+        raise AppValidationError("This intake has already been converted to a case.")
+    if not any(f.get("file_id") == file_id for f in intake.get("evidence_files") or []):
+        raise NotFoundError("Evidence file")
+    await intake_repo.update_one(
+        {"session_token": token, "completed": {"$ne": True},
+         "conversion_claim_owner": {"$exists": False},
+         "evidence_files.file_id": file_id},
+        {"$unset": {"evidence_files.$.doc_id": "", "evidence_files.$.doc_for": ""}},
+    )
+    return {"file_id": file_id, "doc_id": None}
+
+
 async def _find_evidence(token: str, client_id: str, file_id: str) -> tuple[dict, dict]:
     """The intake and the one evidence entry, or raise. Ownership checked here."""
     intake = await intake_repo.find_by_token(token)
@@ -2195,6 +2492,49 @@ async def _find_evidence(token: str, client_id: str, file_id: str) -> tuple[dict
     if entry is None:
         raise NotFoundError("Evidence file")
     return intake, entry
+
+
+async def _intake_for_case_lawyer(case_id: str, lawyer_id: str) -> tuple[dict, dict]:
+    """The case and its intake, for the lawyer ON the case (hired) only.
+    Anyone else reads it as missing (2026-12-09)."""
+    case = await case_repo.find_by_id(case_id)
+    if not case or case.get("lawyer_id") != lawyer_id:
+        raise NotFoundError("Case")
+    intake = None
+    if case.get("intake_id"):
+        intake = await intake_repo.find_one({"_id": case["intake_id"]})
+    if not intake:
+        intake = await intake_repo.find_one({"case_id": case_id})
+    if not intake or intake.get("client_id") != case.get("client_id"):
+        raise NotFoundError("Intake")
+    return case, intake
+
+
+async def case_intake_for_lawyer(case_id: str, lawyer_id: str) -> dict:
+    """What the client's intake produced, for their hired lawyer (2026-12-09):
+    the lawyer saw only a title, and could open none of the client's files."""
+    case, intake = await _intake_for_case_lawyer(case_id, lawyer_id)
+    s1, s5 = intake.get("step1") or {}, intake.get("step5") or {}
+    return {
+        "case_id": case_id,
+        "summary": case.get("ai_summary"),
+        "summary_stale": bool(case.get("ai_summary_stale")),
+        "description": case.get("description"),
+        "subtype": case.get("subtype"),
+        "party_role": s1.get("party_role"),
+        "desired_outcome": s5.get("desired_outcome") or case.get("desired_outcome"),
+        "papers_readiness": case.get("papers_readiness"),
+        "evidence": [
+            {"file_id": f.get("file_id"), "filename": f.get("filename"),
+             "content_type": f.get("content_type"), "size": f.get("size")}
+            for f in intake.get("evidence_files") or [] if f.get("file_id")
+        ],
+    }
+
+
+async def case_evidence_file_for_lawyer(case_id: str, lawyer_id: str, file_id: str):
+    _case, intake = await _intake_for_case_lawyer(case_id, lawyer_id)
+    return await get_evidence_file(intake.get("session_token"), intake.get("client_id"), file_id)
 
 
 async def get_evidence_file(token: str, client_id: str, file_id: str) -> tuple[Path, str, str]:
@@ -2407,6 +2747,10 @@ def _public_evidence(files: list[dict] | None,
             "content_type": f.get("content_type"),
             "size":         f.get("size"),
         }
+        if f.get("doc_id"):
+            entry["doc_id"] = f["doc_id"]
+            if f.get("doc_for"):
+                entry["doc_for"] = f["doc_for"]
         record = by_id.get(str(f.get("file_id")))
         # Derived server-side and returned on EVERY read, not only in the upload
         # response. Without it a reload turned "stored, not analysed" into
@@ -2484,6 +2828,23 @@ async def get_resumable_intake(client_id: str) -> dict | None:
     return await get_intake(chosen["session_token"], client_id)
 
 
+def _live_claim(owner, until) -> bool:
+    if not owner:
+        return False
+    if not isinstance(until, datetime):
+        return True
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > datetime.now(timezone.utc)
+
+
+async def get_intake_for_case(case_id: str, client_id: str) -> dict:
+    row = await intake_repo.find_one({"client_id": client_id, "case_id": case_id})
+    if not row:
+        raise NotFoundError("Intake session")
+    return await get_intake(row["session_token"], client_id)
+
+
 async def get_intake(token: str, client_id: str) -> dict:
     """Everything needed to put the client back where they were.
 
@@ -2543,7 +2904,63 @@ async def get_intake(token: str, client_id: str) -> dict:
             row.get("ocr_review_required") is True
             for row in (intake.get("evidence_review_state") or [])
         ) and not bool(intake.get("completed")),
+        "converting": _live_claim(intake.get("conversion_claim_owner"), intake.get("conversion_claim_expires_at")),
+        "analysis_retrying": _live_claim(intake.get("analysis_retry_owner"), intake.get("analysis_retry_until")),
     }
+
+
+def _validate_step2_form(cleaned: dict) -> dict:
+    """Bind the short form to the chosen category + sub-type (2026-12-08).
+
+    The active `form` must be the one registered for `case_type`/`subtype` and
+    complete; `form_drafts` (other sub-types' answers, kept for switching back)
+    are checked for shape only and must not include the active form.
+    """
+    category, subtype = cleaned.get("case_type"), cleaned.get("subtype")
+    form = cleaned.get("form")
+    for key in ("city", "last_lived_together"):
+        if cleaned.get(key) and intake_forms._CNIC.search(cleaned[key]):
+            raise AppValidationError("Please don't type a CNIC number here — it is not needed.")
+    if subtype and not intake_forms.subtype_entry(category, subtype):
+        raise AppValidationError("This sub-type does not belong to the chosen category.")
+    # A category the client CHOSE is trusted at conversion (the classifier
+    # cannot replace it), so it must arrive complete: its sub-type and that
+    # sub-type's answered form. "I'm not sure" is the general form under
+    # "other". Only an intake with no category_source (older clients) may omit
+    # both (QA, 2026-12-08: a crafted request could drop them).
+    source = cleaned.get("category_source")
+    if source == "user" and (not subtype or form is None):
+        raise AppValidationError("Choose which matter it is and answer its questions.")
+    if source == "ai" and (subtype != "other" or form is None):
+        raise AppValidationError("Answer the general questions first.")
+    if form is not None:
+        if not subtype:
+            raise AppValidationError("Choose a sub-type before filling its form.")
+        try:
+            form["answers"] = intake_forms.validate_answers(
+                category, subtype, form["form_id"], form["form_version"], form.get("answers") or {})
+        except intake_forms.FormError as exc:
+            raise AppValidationError(str(exc)) from exc
+    drafts = cleaned.get("form_drafts") or {}
+    clean_drafts = {}
+    for key, draft in drafts.items():
+        # Key = "<category>.<subtype>" the draft was filled for.
+        cat, _, sub = key.partition(".")
+        entry = intake_forms.subtype_entry(cat, sub)
+        if not entry:
+            raise AppValidationError(f"Unknown saved form: {key}.")
+        if cat == category and sub == subtype:
+            continue  # the active form is `form`, never a draft of itself
+        try:
+            draft["answers"] = intake_forms.validate_answers(
+                cat, sub, draft["form_id"], draft["form_version"], draft.get("answers") or {},
+                partial=True)
+        except intake_forms.FormError as exc:
+            raise AppValidationError(f"Saved answers for {key}: {exc}") from exc
+        clean_drafts[key] = draft
+    if "form_drafts" in cleaned:
+        cleaned["form_drafts"] = clean_drafts
+    return cleaned
 
 
 def _validate_step(step: int, data: dict) -> dict:

@@ -17,7 +17,12 @@ import {
     listEngagements, cancelEngagement, acceptEngagementTerms, declineEngagementTerms,
     completeEngagement, terminateEngagement,
 } from "@/lib/api.js";
-import { onNotification } from "@/lib/notificationTarget.js";
+import { onNotification, broadcastNotification } from "@/lib/notificationTarget.js";
+
+// Tell the rest of the page (status card, lawyer panel, case list, Overview)
+// that a hire request changed HERE (2026-12-09). The server notifies only the
+// other party, so the client's own action left them stale until a reload.
+const announce = (e) => broadcastNotification({ type: "engagement_changed_here", local: true, payload: { case_id: e?.case_id || null, engagement_id: e?.id || null } });
 import { ModalPortal, BACKDROP } from "@/components/client/documents/ui.jsx";
 
 const VISIBLE_ENG = ["requested", "terms_proposed", "accepted"];
@@ -99,6 +104,13 @@ const NOTE_DIALOG = {
         label: "How did the case conclude?", hint: "optional",
         placeholder: "e.g. Settled out of court",
         confirm: "Mark complete", danger: false, required: false,
+    },
+    completeAlone: {
+        title: "Complete without your lawyer?",
+        body: e => `You marked this complete and ${e.lawyer_name || "your lawyer"} hasn't confirmed. Completing it now closes the case; it is recorded as completed by you alone.`,
+        label: "Why are you completing it without them?", hint: "required",
+        placeholder: "e.g. The case is settled and my lawyer is not responding",
+        confirm: "Complete without lawyer", danger: false, required: true,
     },
     confirmComplete: {
         title: "Confirm the work is finished?",
@@ -208,18 +220,27 @@ export default function HireRequests({ caseId = null, focusEngagementId = null }
     }), []);
 
     const withdrawRequest = async (engagementId) => {
+        // One at a time (2026-12-09): a double click sent two cancels, so a
+        // success toast was followed by an error toast.
+        if (engBusy) return;
+        setEngBusy(engagementId);
         const { error } = await cancelEngagement(engagementId);
-        if (error) { toast.show(error.message || "Could not withdraw the request.", "error", 3500); return; }
+        setEngBusy(null);
+        if (error) { toast.show(error.message || "Could not withdraw the request.", "error", 3500); refresh(); return; }
         toast.show("Request withdrawn.", "success", 2500);
         refresh();
+        announce({ id: engagementId, case_id: caseId });
     };
     const acceptTerms = async (e) => {
         setEngBusy(e.id);
         const { error } = await acceptEngagementTerms(e.id);
         setEngBusy(null);
-        if (error) { toast.show(error.message || "Could not accept the terms.", "error", 4000); return; }
+        // A refusal (taken by someone else, withdrawn) re-reads the list, so the
+        // dead "Accept terms" row goes (2026-12-09).
+        if (error) { toast.show(error.message || "Could not accept the terms.", "error", 4000); refresh(); return; }
         toast.show(`${e.lawyer_name || "Your lawyer"} is now engaged on your case.`, "success", 5000);
         refresh();
+        announce(e);
     };
     // Decline / end / complete ask for a note first (NoteDialog). The dialog
     // stays open and busy until the server answers, and closes only on success.
@@ -229,12 +250,15 @@ export default function HireRequests({ caseId = null, focusEngagementId = null }
         let res;
         if (kind === "decline") res = await declineEngagementTerms(e.id, text);
         else if (kind === "end") res = await terminateEngagement(e.id, text);
+        else if (kind === "completeAlone") res = await completeEngagement(e.id, { note: text, one_sided: true });
         else res = await completeEngagement(e.id, { note: text });
         setEngBusy(null);
         const { data, error } = res || {};
         if (error) {
             const what = kind === "decline" ? "decline the terms" : kind === "end" ? "end the engagement" : "mark this complete";
             toast.show(error.message || `Could not ${what}.`, "error", 4000);
+            // Changed meanwhile: show where it stands now (2026-12-09).
+            refresh();
             return;
         }
         setNote(null);
@@ -243,10 +267,12 @@ export default function HireRequests({ caseId = null, focusEngagementId = null }
             : data?.status === "completed" ? "Engagement completed." : "Completion proposed — your lawyer needs to confirm it.",
             "success", 4000);
         refresh();
+        announce(e);
     };
     const declineTerms = e => setNote({ kind: "decline", engagement: e });
     const endEngagement = e => setNote({ kind: "end", engagement: e });
-    const markComplete = e => setNote({ kind: e.completion_proposed_by === "lawyer" ? "confirmComplete" : "complete", engagement: e });
+    const markComplete = e => setNote({ kind: e.completion_proposed_by === "lawyer" ? "confirmComplete"
+        : e.completion_proposed_by === "client" ? "completeAlone" : "complete", engagement: e });
 
     const inScope = caseId ? engagements.filter(e => String(e.case_id || "") === String(caseId)) : engagements;
     const visible = inScope.filter(e => VISIBLE_ENG.includes(e.status));
@@ -329,7 +355,8 @@ export default function HireRequests({ caseId = null, focusEngagementId = null }
                         {e.status === "accepted" && (
                             <>
                                 <button onClick={() => markComplete(e)} disabled={engBusy === e.id} style={engBtn(t)}>
-                                    {e.completion_proposed_by === "lawyer" ? "Confirm complete" : "Mark complete"}
+                                    {e.completion_proposed_by === "lawyer" ? "Confirm complete"
+                                        : e.completion_proposed_by === "client" ? "Complete without lawyer" : "Mark complete"}
                                 </button>
                                 <button onClick={() => endEngagement(e)} disabled={engBusy === e.id} style={engStop(t)}>
                                     End engagement

@@ -1,7 +1,47 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 
-import { listOpenDisputes, resolveDispute } from '@/lib/api.js';
+import { listOpenDisputes, resolveDispute, adminReportedReviews, adminModerateReview } from '@/lib/api.js';
+
+/* Lawyer reviews a lawyer reported (2026-12-09): there was no way to take a
+ * review down -- one naming a client or a CNIC stayed public for ever. */
+function ReportedReviews({ t }) {
+    const [rows, setRows] = useState(null);
+    const [busy, setBusy] = useState(null);
+    const [note, setNote] = useState('');
+    const load = () => Promise.resolve(adminReportedReviews()).then(({ data, error }) => {
+        if (error || !Array.isArray(data)) { setNote('Reported reviews could not be loaded.'); setRows([]); return; }
+        setRows(data);
+    });
+    useEffect(() => { load(); }, []);
+    const decide = async (r, hide) => {
+        setBusy(r.id);
+        const { error } = await adminModerateReview(r.id, hide);
+        setBusy(null);
+        if (error) { setNote(error.message || 'The decision could not be saved.'); return; }
+        setNote(hide ? 'Review hidden; the rating was recalculated.' : 'Review kept.');
+        load();
+    };
+    if (rows === null) return null;
+    return (
+        <div data-reported-reviews style={{ marginTop: 22 }}>
+            <PageHeader title="Reported reviews" sub="A lawyer asked support to look at these. Hide one to remove it from the profile and the rating." />
+            {note && <div role="status" style={{ fontSize: 12, marginBottom: 10 }}>{note}</div>}
+            {rows.length === 0 && <div className="ak-card ak-empty"><b>No reported reviews.</b></div>}
+            {rows.map(r => (
+                <div key={r.id} className="ak-card" style={{ padding: 14, marginBottom: 10 }}>
+                    <div style={{ fontWeight: 700 }}>{'★'.repeat(r.stars || 0)} · about {r.lawyer_name || 'a lawyer'}</div>
+                    {r.comment && <p style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>{r.comment}</p>}
+                    {(r.reports || []).map((x, i) => <div key={i} className="ak-faint" style={{ fontSize: 12 }}>Reported: {x.reason}</div>)}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        <button type="button" className="ak-btn fill sm" disabled={busy === r.id} onClick={() => decide(r, true)}>Hide review</button>
+                        <button type="button" className="ak-btn fill sm" disabled={busy === r.id} onClick={() => decide(r, false)}>Keep it</button>
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
 import { PageHeader, NumberRow } from './adminKit.jsx';
 import { IC } from './icons.js';
 
@@ -39,6 +79,33 @@ const DECISIONS = [
 ];
 
 const PAGE_SIZE = 25;
+
+const CATEGORY_LABEL = {
+    incorrect_no_show: 'Client disputes a no-show',
+    outcome_not_recorded: 'Consultation finished with no outcome recorded',
+    // 2026-12-09: the lawyer's "I couldn't attend" / "It didn't take place".
+    incorrect_outcome: 'Client disputes the outcome the lawyer recorded',
+};
+const OUTCOME_WORDS = { lawyer_no_show: "Lawyer: “I couldn't attend”", did_not_take_place: "Lawyer: “It didn't take place”" };
+const MODE_WORDS = { video: 'Video call', in_person: 'In person', phone: 'Phone' };
+
+/** What the appointment's own record says (2026-12-09): support used to decide
+ *  on the two accounts alone. */
+function Evidence({ ev }) {
+    const when = ev.scheduled_at ? new Date(ev.scheduled_at).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+    const facts = [MODE_WORDS[ev.mode] || ev.mode, when, OUTCOME_WORDS[ev.outcome_code]].filter(Boolean);
+    return (
+        <div data-report-evidence style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--ak-surface2)', fontSize: 13, lineHeight: 1.5 }}>
+            <div className="ak-lbl" style={{ marginTop: 0 }}>What the record shows</div>
+            <div>{facts.join(' · ')}</div>
+            {ev.mode === 'video' && (
+                <div data-video-evidence={ev.video_met ? 'met' : 'none'} style={{ marginTop: 4, fontWeight: 700, color: ev.video_met ? 'var(--ak-brand)' : 'var(--ak-muted)' }}>
+                    {ev.video_met ? 'The in-app video shows both the lawyer and the client in the call.' : 'No in-app video record of both being in the call.'}
+                </div>
+            )}
+        </div>
+    );
+}
 
 export function AppointmentDisputes({ T }) {
     const t = T || {};
@@ -122,7 +189,7 @@ export function AppointmentDisputes({ T }) {
             <NumberRow items={[
                 { label: 'Waiting for a decision', value: total, color: 'var(--ak-gold)', icon: IC.flag },
                 { label: 'No-show disputes (this page)', value: items.filter(d => d.category === 'incorrect_no_show').length, color: 'var(--ak-red)', icon: IC.users },
-                { label: 'No outcome recorded (this page)', value: items.filter(d => d.category !== 'incorrect_no_show').length, color: 'var(--ak-blue)', icon: IC.clock },
+                { label: 'Outcome disputes (this page)', value: items.filter(d => d.category !== 'incorrect_no_show').length, color: 'var(--ak-blue)', icon: IC.clock },
                 { label: 'Oldest waiting', value: oldest(items), color: 'var(--ak-violet)', icon: IC.calendar },
             ]} />
             <div className="ak-faint" style={{ marginBottom: 12 }}>
@@ -155,6 +222,7 @@ export function AppointmentDisputes({ T }) {
                         onClick={() => load(page + 1)}>Next</button>
                 </div>
             )}
+            <ReportedReviews t={t} />
         </div>
     );
 }
@@ -171,10 +239,9 @@ function DisputeCard({ dispute, t, busy, onDecide }) {
         }}>
             <div style={{ minWidth: 0 }}>
             <span className="ak-chip" style={{ '--c': dispute.category === 'incorrect_no_show' ? 'var(--ak-gold)' : 'var(--ak-blue)' }}>
-                {dispute.category === 'incorrect_no_show'
-                    ? 'Client disputes a no-show'
-                    : 'Consultation finished with no outcome recorded'}
+                {CATEGORY_LABEL[dispute.category] || 'Client disputes the record'}
             </span>
+            {dispute.evidence && <Evidence ev={dispute.evidence} />}
             <div className="ak-faint" style={{ marginTop: 8 }}>
                 Appointment {dispute.appointment_id} · report {dispute.id}
             </div>

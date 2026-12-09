@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.user import UserProfileResponse
 
@@ -16,7 +16,12 @@ class ReviewEligibility(BaseModel):
 
 class LawyerReview(BaseModel):
     stars: int  # 1-5
-    comment: str | None = None
+    # Refused past 1000 characters, not cut silently (2026-12-09).
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class ReviewReport(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class LawyerReviewItem(BaseModel):
@@ -65,6 +70,9 @@ class LawyerMatch(UserProfileResponse):
     """
     match_score: float | None = None
     match_reason: str | None = None
+    # Flows the admin turned off for this lawyer (2026-12-08); see
+    # LawyerDirectoryEntry.modules_off.
+    modules_off: list[str] = []
 
 
 class LawyerMatchResponse(BaseModel):

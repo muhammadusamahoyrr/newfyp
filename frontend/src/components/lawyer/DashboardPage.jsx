@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { useTheme, useCase } from "./theme.js";
 import { pktToday, pktDayKey } from "@/lib/bookingTime.js";
 import { useAuth } from "@/context/AuthContext.jsx";
+import { onNotification } from "@/lib/notificationTarget.js";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { ModalPortal } from "./ui.jsx";
 import {
-    listCases, listAppointments, reviewQueueV2, listReviewQueue, errorCode, listTasks, listAgreements,
+    listCases, listAppointments, getLawyerActions, reviewQueueV2, listReviewQueue, errorCode, listTasks, listAgreements,
 } from "@/lib/api.js";
 
 /* ── time ── */
@@ -92,6 +93,13 @@ function Palette({ mode, cases, onClose, onGo, onAsk, onCase }) {
     const listRef = useRef(null);
     // Arrow keys keep the chosen row in view.
     useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
+    // Esc closes it wherever focus is -- not only while the input has it
+    // (clicking a row or the scrollbar used to leave Esc doing nothing).
+    useEffect(() => {
+        const onDocKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+        document.addEventListener("keydown", onDocKey);
+        return () => document.removeEventListener("keydown", onDocKey);
+    }, [onClose]);
     const term = q.trim().toLowerCase();
     const rows = [
         ...PAGES.filter(p => !term || p.label.toLowerCase().includes(term)).map(p => ({ kind: "page", ...p })),
@@ -100,7 +108,7 @@ function Palette({ mode, cases, onClose, onGo, onAsk, onCase }) {
     ];
     const pick = (r) => (r.kind === "ask" ? onAsk(q.trim()) : r.kind === "case" ? onCase(r.raw) : onGo(r.pg));
     const onKey = (e) => {
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape") return;   // handled by the document listener
         else if (e.key === "ArrowDown") { e.preventDefault(); setI(v => Math.min(rows.length - 1, v + 1)); }
         else if (e.key === "ArrowUp") { e.preventDefault(); setI(v => Math.max(0, v - 1)); }
         else if (e.key === "Enter" && rows[i]) pick(rows[i]);
@@ -110,15 +118,19 @@ function Palette({ mode, cases, onClose, onGo, onAsk, onCase }) {
             <div data-dash-ws data-drafting-theme data-mode={mode} style={{ minHeight: 0, padding: 0, background: "none" }}>
                 <div className="db-pal-scrim" data-lenis-prevent onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
                     <div className="db-pal" role="dialog" aria-modal="true" aria-label="Search or jump to">
-                        <label className="db-pal-in">
+                        <div className="db-pal-in">
                             <Svg d={P.search} />
                             <input autoFocus value={q} onChange={e => { setQ(e.target.value); setI(0); }} onKeyDown={onKey}
                                 placeholder="Go to a page or case, or type a question for the AI…" aria-label="Search or jump to" />
-                            <kbd>Esc</kbd>
-                        </label>
+                            <button type="button" className="db-pal-x" data-palette-close onClick={onClose} aria-label="Close (Esc)" title="Close (Esc)">
+                                <kbd>Esc</kbd>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                            </button>
+                        </div>
                         <div className="db-pal-list" role="listbox" data-lenis-prevent ref={listRef}>
                             {rows.map((r, n) => (
                                 <button key={r.kind + (r.pg || r.key || "")} type="button" role="option" aria-selected={n === i}
+                                    data-module-link={r.kind === "page" ? r.pg : r.kind === "case" ? "cases" : "ai-legal"}
                                     className={`db-pal-row${n === i ? " on" : ""}`} onMouseEnter={() => setI(n)} onClick={() => pick(r)}>
                                     <Svg d={r.kind === "ask" ? P.sparkle : r.kind === "case" ? P.search : P.arrow} size={16} />
                                     <span>{r.label}</span>
@@ -152,6 +164,9 @@ const CSS = `[data-dash-ws]{flex:none;min-height:100%;color:var(--ink);font-fami
 [data-dash-ws] .db-pal{width:min(620px,92vw);border-radius:18px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 30px 80px -20px rgba(0,0,0,.8);overflow:hidden;animation:dbUp .16s ease-out}
 [data-dash-ws] .db-pal-in{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line);color:var(--muted)}
 [data-dash-ws] .db-pal-in input{flex:1;border:0;background:none;outline:none;color:var(--ink);font-size:16px}
+[data-dash-ws] .db-pal-x{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 8px 0 4px;border-radius:9px;border:1px solid transparent;background:var(--surface-2);color:var(--muted);cursor:pointer;transition:border-color .15s,color .15s}
+[data-dash-ws] .db-pal-x:hover{border-color:var(--line-strong);color:var(--ink)}
+[data-dash-ws] .db-pal-x kbd{pointer-events:none}
 [data-dash-ws] .db-pal-list{max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:8px;display:grid;gap:2px}
 [data-dash-ws] .db-pal-row{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--ink);font-size:14.5px;text-align:left;cursor:pointer}
 [data-dash-ws] .db-pal-row span{flex:1}
@@ -384,7 +399,11 @@ async function allPages(read, cap = 4) {
 
 function DashboardPage() {
     const { t } = useTheme();
-    const { setActiveCase, setOpenCaseId, setPage } = useCase();
+    const { setActiveCase, setOpenCaseId, setPage: goPage, moduleOn } = useCase();
+    // A module the admin turned off is not opened from here either -- the
+    // Enter key in the palette, a card, "Ask AI" (2026-12-08). The elements
+    // carry data-module-link, so they also look disabled (ModuleLinkGuard).
+    const setPage = (pg) => { if (moduleOn?.[pg] === false) return; goPage(pg); };
     const { user } = useAuth();
     const today = pktToday();
     const [tip, setTip] = useState(null);
@@ -393,8 +412,10 @@ function DashboardPage() {
     const [cases, setCases] = useState({ rows: [], total: null });
     const [caseCount, setCaseCount] = useState({});            // status -> server total
     const [tasks, setTasks] = useState([]);
+    const [tasksPartial, setTasksPartial] = useState(false);   // more working cases than were read (2026-12-09)
     const [appts, setAppts] = useState({ rows: [], total: null, partial: false });
     const [apptCount, setApptCount] = useState({});            // status -> server total
+    const [toAnswer, setToAnswer] = useState(null);           // pending requests still answerable (2026-12-09)
     const [reviews, setReviews] = useState({ counts: null, rows: [], partial: false });
     const [agreements, setAgreements] = useState({ rows: null, partial: false });
 
@@ -406,7 +427,9 @@ function DashboardPage() {
             if (!live || !data?.items) return;
             set(setCases)({ rows: data.items, total: Number.isInteger(data.total) ? data.total : data.items.length });
             // Overdue and coming tasks, from the cases being worked (at most twelve reads).
-            const work = data.items.filter(c => c.status === "in_progress" || c.status === "open").slice(0, 12);
+            const working = data.items.filter(c => c.status === "in_progress" || c.status === "open");
+            set(setTasksPartial)(working.length > 12);
+            const work = working.slice(0, 12);
             const lists = await Promise.all(work.map(c => Promise.resolve(listTasks(c._id)).then(r => (Array.isArray(r?.data) ? r.data : [])).catch(() => [])));
             set(setTasks)(lists.flat().filter(x => !x.done));
         });
@@ -416,6 +439,7 @@ function DashboardPage() {
             res.forEach((r, i) => { out[CASE_STATUSES[i]] = !r?.error && Number.isInteger(r?.data?.total) ? r.data.total : null; });
             set(setCaseCount)(out);
         });
+        getLawyerActions().then(({ data, error }) => set(setToAnswer)(error || !data ? null : Number(data.appointment_requests) || 0)).catch(() => {});
         Promise.all([listAppointments({ page_size: 1 }), ...APPT_STATUSES.map(s => listAppointments({ status: s, page_size: 1 }))]).then(([all, ...res]) => {
             const out = { all: !all?.error && Number.isInteger(all?.data?.total) ? all.data.total : null };
             res.forEach((r, i) => { out[APPT_STATUSES[i]] = !r?.error && Number.isInteger(r?.data?.total) ? r.data.total : null; });
@@ -438,13 +462,24 @@ function DashboardPage() {
                 }
             }
         }).catch(() => {});
-        Promise.resolve(listAgreements({ page_size: 50 })).then(({ data } = {}) => {
-            const rows = data?.items;
-            set(setAgreements)({ rows: Array.isArray(rows) ? rows : null, partial: Number.isInteger(data?.total) && Array.isArray(rows) && data.total > rows.length });
-        }).catch(() => {});
         return () => { live = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    // Agreements are re-read when one moves (2026-12-09); read once, the tiles
+    // stayed wrong after the client signed or declined.
+    const [agrSeq, setAgrSeq] = useState(0);
+    useEffect(() => onNotification(n => {
+        if (String(n?.type || "").startsWith("agreement_")) setAgrSeq(s => s + 1);
+    }), []);
+    useEffect(() => {
+        let live = true;
+        Promise.resolve(listAgreements({ page_size: 50 })).then(({ data } = {}) => {
+            if (!live) return;
+            const rows = data?.items;
+            setAgreements({ rows: Array.isArray(rows) ? rows : null, partial: Number.isInteger(data?.total) && Array.isArray(rows) && data.total > rows.length });
+        }).catch(() => {});
+        return () => { live = false; };
+    }, [agrSeq]);
 
     // Ctrl/Cmd+K: jump anywhere, or ask the AI, from the keyboard.
     useEffect(() => {
@@ -484,7 +519,8 @@ function DashboardPage() {
     const activeClients = clientRows.filter(c => c.active).length;
     const newClients = clientRows.filter(c => c.first && pktDayKey(c.first).slice(0, 7) === today.slice(0, 7)).length;
 
-    const hearings = rawCases.flatMap(c => (c.hearing_dates || []).filter(h => h.date && !h.outcome).map(h => pktDayKey(h.date))).filter(k => k >= today);
+    // Closed / dismissed cases are history, as on the Cases page (2026-12-09).
+    const hearings = rawCases.filter(c => !["closed", "dismissed"].includes(String(c.status || "").toLowerCase())).flatMap(c => (c.hearing_dates || []).filter(h => h.date && !h.outcome).map(h => pktDayKey(h.date))).filter(k => k >= today);
     const weekEnd = addDays(today, 7), monthEnd = addDays(today, 30);
     const taskKeys = tasks.filter(x => x.due).map(x => pktDayKey(x.due));
     const hearingWeeks = Array.from({ length: 8 }, (_, n) => {
@@ -502,7 +538,7 @@ function DashboardPage() {
     const agr = agreements.rows;
     const agrCount = (f) => (agr === null ? null : `${agr.filter(f).length}${agreements.partial ? "+" : ""}`);
     const mine = (a) => (a.parties || []).find(p => p.user_id === myId);
-    const onMe = (a) => a.status === "pending" && mine(a) && !mine(a).signed;
+    const onMe = (a) => a.status === "pending" && !a.expired && mine(a) && !mine(a).signed;
     const num = (v) => (v === null ? 0 : Number(String(v).replace("+", "")) || 0);
 
     const firstName = user?.full_name?.split(" ")[0] || "Counselor";
@@ -535,7 +571,8 @@ function DashboardPage() {
                 <Section n={2} icon="cal" name="Appointments">
                     <div className="ds-row c6">
                         <Metric lead tone="mint" label="Total" value={ac("all")} icon="cal" />
-                        <Metric tone="gold" label="Pending" value={ac("pending")} icon="clock" />
+                        <Metric tone="gold" label="Pending" value={ac("pending")} icon="clock"
+                            note={toAnswer !== null && ac("pending") !== null && toAnswer !== ac("pending") ? `${toAnswer} still to answer` : undefined} />
                         <Metric tone="cyan" label="Confirmed" value={ac("confirmed")} icon="check" />
                         <Metric tone="mint" label="Completed" value={ac("completed")} icon="check" />
                         <Metric tone="red" label="Cancelled" value={ac("cancelled")} icon="alert" />
@@ -593,7 +630,7 @@ function DashboardPage() {
                         <Metric lead tone="sky" label="Upcoming hearings" value={floor(hearings.length)} icon="gavel" />
                         <Metric tone="gold" label="This week" value={floor(hearings.filter(k => k < weekEnd).length)} icon="cal" />
                         <Metric tone="cyan" label="Next 30 days" value={floor(hearings.filter(k => k < monthEnd).length + taskKeys.filter(k => k >= today && k < monthEnd).length)} icon="cal" />
-                        <Metric tone="red" label="Overdue tasks" value={floor(taskKeys.filter(k => k < today).length)} icon="alert" />
+                        <Metric tone="red" label="Overdue tasks" value={(() => { const v = floor(taskKeys.filter(k => k < today).length); return tasksPartial && typeof v === "number" ? `${v}+` : v; })()} icon="alert" />
                     </div>
                     <ChartCard title="Hearings by week" sub="Next 8 weeks"><VBars onTip={setTip} rows={hearingWeeks} width={1000} height={200} /></ChartCard>
                 </Section>

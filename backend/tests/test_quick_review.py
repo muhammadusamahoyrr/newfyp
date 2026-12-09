@@ -58,8 +58,13 @@ async def _world(mongo):
     await wipe()
     await get_users_col().insert_one({**CLIENT, "email": "qr-client@test.invalid"})
     for u, name in ((LAWYER, "Adv. Quick"), (OFF, "Adv. Off")):
+        # Verified, active and complete: the directory's pool, which quick
+        # review now shares (2026-12-08).
         await get_users_col().insert_one({**u, "email": f"{u['_id']}@test.invalid",
-                                          "full_name": name, "lawyer_profile": {}})
+                                          "full_name": name, "is_active": True,
+                                          "lawyer_profile": {"kyc_verified": True, "kyc_status": "approved",
+                                                             "bar_number": f"PBA-{u['_id']}",
+                                                             "specializations": ["civil"]}})
     await qr.set_offer(LAWYER["_id"], enabled=True, fee_pkr=3000, turnaround_hours=48)
     yield
     await wipe()
@@ -91,6 +96,23 @@ async def test_only_lawyers_who_offer_reviews_are_listed():
     assert names == ["Adv. Quick"]
     row = (await qr.list_reviewers(CLIENT["_id"]))[0]
     assert row["fee_pkr"] == 3000 and row["turnaround_hours"] == 48
+
+
+@pytest.mark.parametrize("change", [
+    {"lawyer_profile.kyc_verified": False, "lawyer_profile.kyc_status": "pending"},   # bar number changed
+    {"lawyer_profile.kyc_verified": False, "lawyer_profile.kyc_status": "rejected"},  # KYC rejected
+    {"activation_pending": True},                                                    # admin-made, not activated
+])
+async def test_a_lawyer_who_is_not_verified_is_neither_listed_nor_asked(change):
+    """2026-12-08: a lawyer hidden from the directory (rejected, back to
+    pending after a Bar-number change, not activated) must not keep taking
+    paid reviews here."""
+    await get_users_col().update_one({"_id": LAWYER["_id"]}, {"$set": change})
+    assert await qr.list_reviewers(CLIENT["_id"]) == []
+    doc_id, rev = await _draft()
+    with pytest.raises(ConflictError) as e:
+        await _request(doc_id, rev)
+    assert "can't take review requests" in e.value.detail
 
 
 async def test_offer_is_validated():
@@ -252,3 +274,14 @@ async def test_the_client_can_withdraw_a_waiting_request():
     assert await qr.inbox(LAWYER["_id"]) == []
     mine = await qr.list_for_client(CLIENT["_id"], doc_id)
     assert [r["status"] for r in mine] == ["cancelled"]
+
+
+async def test_a_lawyer_whose_document_review_is_off_is_neither_listed_nor_asked():
+    """2026-12-08: the admin turned the lawyer's Document Review off -- they
+    could never read the request."""
+    await get_users_col().update_one({"_id": LAWYER["_id"]}, {"$set": {"module_overrides.documents": False}})
+    assert await qr.list_reviewers(CLIENT["_id"]) == []
+    doc_id, rev = await _draft()
+    with pytest.raises(ConflictError) as e:
+        await _request(doc_id, rev)
+    assert "can't take review requests" in e.value.detail

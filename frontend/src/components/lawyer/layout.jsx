@@ -93,7 +93,7 @@ function ActiveCaseBanner({ caseId, onClear }) {
             <div style={{ width: 6, height: 6, borderRadius: "50%", background: t.primary, flexShrink: 0 }} />
             <span style={{ fontSize: 11, color: t.primary, fontWeight: 600 }}>Active Case:</span>
             <span className="mono" style={{ fontSize: 11, color: t.primary, fontWeight: 700 }}>{caseId}</span>
-            <button onClick={openWorkspace} style={{ fontSize: 11, color: t.primary, background: "none", border: `1px solid ${t.primary}50`, borderRadius: 6, padding: "3px 10px", cursor: "pointer", flexShrink: 0 }}>Open Workspace</button>
+            <button data-module-link="cases" onClick={openWorkspace} style={{ fontSize: 11, color: t.primary, background: "none", border: `1px solid ${t.primary}50`, borderRadius: 6, padding: "3px 10px", cursor: "pointer", flexShrink: 0 }}>Open Workspace</button>
             <button onClick={onClear} style={{ background: "none", border: "none", color: t.textMuted, cursor: "pointer", display: "flex", flexShrink: 0 }}><Icon d={I.x} size={11} /></button>
         </div>
     );

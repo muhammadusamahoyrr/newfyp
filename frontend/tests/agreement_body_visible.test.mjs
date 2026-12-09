@@ -239,7 +239,7 @@ test("client: a declined agreement says who declined it and why", async () => {
 
     const box = ui.host.querySelector("[data-agreement-declined]");
     assert.ok(box, "no decline note on the declined agreement");
-    assert.match(box.textContent, /Declined by The Client on Nov 25, 2026/);
+    assert.match(box.textContent, /Declined by The Client on 25 Nov 2026/);
     assert.match(box.textContent, /Reason: The fee clause is wrong\./);
 });
 

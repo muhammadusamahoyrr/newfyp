@@ -121,10 +121,27 @@ def build_understanding(*, story: str, story_source: str = "typed_story",
                         clarification_qa: list | None = None,
                         jurisdiction: str = "", desired_outcome: str = "",
                         party_role: str = "", language: str = "",
-                        evidence_files: list | None = None) -> dict:
+                        evidence_files: list | None = None,
+                        form_facts: list | None = None) -> dict:
     """The ledger for one intake. Works on old records (no question ids or
-    fact keys): their answers become labelled statements, never inferred facts."""
+    fact keys): their answers become labelled statements, never inferred facts.
+
+    `form_facts` (intake_forms.form_facts) are the client's own short-form
+    answers, each tied to `form:<form_id>:<question>`. A "don't know" lands in
+    `unknown_facts` with its question; it is never turned into a yes or a no."""
     facts, unknown, statements = [], [], []
+    form_answers = []
+    for ff in form_facts or []:
+        if not isinstance(ff, dict) or not ff.get("question_id"):
+            continue
+        if ff.get("status") == "unknown":
+            unknown.append({"fact_key": None, "question_id": ff["question_id"],
+                            "question": ff.get("question") or "", "source": "intake_form",
+                            "label": ff.get("question") or ""})
+        elif ff.get("answer"):
+            form_answers.append({"question_id": ff["question_id"], "question": ff.get("question") or "",
+                                 "answer": str(ff["answer"]), "kind": ff.get("kind"),
+                                 "source": "intake_form"})
     for n, qa in enumerate(clarification_qa or [], 1):
         q, a = (qa or {}).get("q") or "", (qa or {}).get("a")
         if a is None:
@@ -154,6 +171,7 @@ def build_understanding(*, story: str, story_source: str = "typed_story",
         "facts": facts,
         "unknown_facts": unknown,
         "statements": statements,
+        "form_answers": form_answers,
         "documents": docs,
         "legal_issues": [],               # proposed later; never alters jurisdiction
         "desired_outcome": (desired_outcome or "").strip(),
@@ -174,12 +192,23 @@ def retrieval_text(u: dict) -> str:
     for f in u.get("facts") or []:
         if f.get("status") == "confirmed":
             parts.append(humanize(f["fact_key"]))
+    # Free-text form answers are the client's words. Choice answers are not:
+    # their labels are form vocabulary, and a "No" to "Legal notice sent?" must
+    # not search for legal notices.
+    for a in u.get("form_answers") or []:
+        if a.get("kind") == "text" and a.get("answer"):
+            parts.append(a["answer"])
     return "\n".join(p for p in parts if p and p.strip()).strip()
 
 
 def ledger_sections(u: dict) -> list[str]:
     """The clarification ledger as labelled blocks (no story, no outcome)."""
     out = []
+    stated_form = [a for a in u.get("form_answers") or [] if a.get("answer")]
+    if stated_form:
+        out.append("The client's own answers in the intake form (state them as the client's answers; "
+                   "do not contradict or rewrite them):\n"
+                   + "\n".join(f"- {a['question']}: {a['answer']}" for a in stated_form))
     confirmed = [humanize(f["fact_key"]) for f in u.get("facts") or [] if f.get("status") == "confirmed"]
     negated = [humanize(f["fact_key"]) for f in u.get("facts") or [] if f.get("status") == "negated"]
     if confirmed:
@@ -194,6 +223,10 @@ def ledger_sections(u: dict) -> list[str]:
     # Only KEYED unknowns are listed: an unkeyed one would carry the AI's
     # question text, and "unknown" must not reintroduce its vocabulary.
     unknown = [humanize(s["fact_key"]) for s in u.get("unknown_facts") or [] if s.get("fact_key")]
+    # Form questions are fixed wording written by us, not AI text, so a form
+    # "don't know" is safe to name by its question.
+    unknown += [s["label"] for s in u.get("unknown_facts") or []
+                if not s.get("fact_key") and s.get("source") == "intake_form" and s.get("label")]
     if unknown:
         out.append("Unknown to the client (do not assume either way):\n" + "\n".join(f"- {k}" for k in unknown))
     return out

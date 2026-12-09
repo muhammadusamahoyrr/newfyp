@@ -341,11 +341,16 @@ async def submit(
                 "It cannot be sent for review until that is resolved.")
 
         engaged = str(case.get("lawyer_id") or "")
+        # An ended case's lawyer is kept for the record, not engaged (2026-12-09).
+        from app.core.constants import TERMINAL_CASE_STATUSES
+        if case.get("status") in TERMINAL_CASE_STATUSES:
+            engaged = ""
         if engaged and engaged != str(lawyer_id):
             raise ForbiddenError(
                 "This case is engaged with another lawyer. Documents on a case "
                 "go to the lawyer engaged on it.")
 
+    quick_review_accepting = bool(quick_review_id)
     # D1: the relationship authorises the submission, case or no case.
     # A quick review stands in for the engagement -- but only an ACCEPTED one,
     # by this lawyer, of this document, being accepted right now.
@@ -357,9 +362,18 @@ async def submit(
         if not qr:
             raise ForbiddenError("This review request does not authorise this submission.")
     else:
-        from app.services.document_sharing import require_accepted_engagement
-        await require_accepted_engagement(client_id=actor_id, lawyer_id=lawyer_id,
-                                          case_id=doc.get("case_id"))
+        # Sent back to the lawyer who returned it in a quick review (2026-12-09).
+        resend = None
+        if doc.get("review_status") == "returned":
+            from app.services import quick_review as _qr
+            resend = await _qr.resend_request(doc_id=document_id, client_id=actor_id,
+                                              lawyer_id=str(lawyer_id))
+        if resend:
+            quick_review_id = resend["_id"]
+        else:
+            from app.services.document_sharing import require_accepted_engagement
+            await require_accepted_engagement(client_id=actor_id, lawyer_id=lawyer_id,
+                                              case_id=doc.get("case_id"))
 
     now = _now()
     # If resubmitting after an approval, preserve the old approval in history.
@@ -403,7 +417,12 @@ async def submit(
                    f'A client submitted "{doc.get("title","a document")}" for your review'
                    + (f" ({urgency} priority)." if urgency != "normal" else "."),
                    {"doc_id": document_id})
-    return await _apply(
+    resending = bool(quick_review_id) and not quick_review_accepting
+    if quick_review_id and not resending:
+        # The lawyer accepting a quick review submits it on their own click
+        # (2026-12-09): telling them "a client submitted" was noise.
+        notif = None
+    result = await _apply(
         document_id=document_id, actor_id=actor_id, actor_role="client",
         action="submit", idempotency_key=idempotency_key,
         request_body={"expected_version": expected_version,
@@ -417,6 +436,10 @@ async def submit(
         intent_core={"revision_id": doc["current_revision_id"],
                      "pdf_sha256": expected_pdf_sha256, "note": note},
         notif=notif)
+    if resending:
+        from app.services import quick_review as _qr
+        await _qr.reopen_for_resend(quick_review_id)
+    return result
 
 
 # ── REVIEW: approve / return / reject ─────────────────────────────────────────
@@ -622,7 +645,7 @@ async def review(
                    f'Your lawyer {verb}: "{doc.get("title","document")}".'
                    + (f" Note: {note}" if note else ""),
                    {"doc_id": document_id})
-    return await _apply(
+    result = await _apply(
         document_id=document_id, actor_id=reviewer_id, actor_role="lawyer",
         action=action, idempotency_key=idempotency_key,
         request_body={"expected_version": expected_version,
@@ -634,11 +657,14 @@ async def review(
         intent_core={"revision_id": submitted_rev,
                      "pdf_sha256": expected_pdf_sha256, "note": note},
         notif=notif, appends_cycle=True, extra_conditions=pinned)
+    await _close_quick(document_id, "completed")   # its quick review is done (2026-12-09)
+    return result
 
 
 # ── WITHDRAW ──────────────────────────────────────────────────────────────────
 
-async def withdraw(*, document_id: str, actor_id: str, idempotency_key: str) -> dict:
+async def withdraw(*, document_id: str, actor_id: str, idempotency_key: str,
+                   because_engagement_ended: bool = False) -> dict:
     validate_idempotency_key(idempotency_key)
     doc = await get_documents_col().find_one({"_id": document_id})
     if not doc:
@@ -690,7 +716,15 @@ async def withdraw(*, document_id: str, actor_id: str, idempotency_key: str) -> 
                    "Document withdrawn",
                    f'A client withdrew "{doc.get("title","a document")}" from review.',
                    {"doc_id": document_id})
-    return await _apply(
+    if because_engagement_ended:
+        # The client did not withdraw it, and the departing lawyer can no
+        # longer open it (2026-12-09): the CLIENT is told it is back with them.
+        notif = _notif(doc["client_id"], NotificationType.DOCUMENT_WITHDRAWN,
+                       "Document back with you",
+                       f'"{doc.get("title","Your document")}" came back to you because the '
+                       "engagement with that lawyer ended. You can send it to another lawyer.",
+                       {"doc_id": document_id})
+    result = await _apply(
         document_id=document_id, actor_id=actor_id, actor_role="client",
         action="withdraw", idempotency_key=idempotency_key, request_body={},
         guard={"client_id": actor_id, "review_status": "submitted",
@@ -699,6 +733,51 @@ async def withdraw(*, document_id: str, actor_id: str, idempotency_key: str) -> 
         set_fields=set_fields, new_status=new_status,
         intent_core={"revision_id": submitted_rev, "pdf_sha256": None, "note": None},
         notif=notif)
+    await _close_quick(document_id, "withdrawn")   # (2026-12-09)
+    return result
+
+
+async def _close_quick(document_id: str, outcome: str) -> None:
+    try:
+        from app.services import quick_review
+        await quick_review.close_for_document(document_id, outcome)
+    except Exception:  # noqa: BLE001
+        logger.exception("document %s: closing its quick review failed", document_id)
+
+
+async def end_reviews_for_engagement(*, client_id: str, lawyer_id: str,
+                                     case_id: str | None, engagement_id: str) -> int:
+    """The client's open submissions to a lawyer they no longer work with go
+    back to the client (2026-12-09). Each goes through the client's own
+    withdraw, so the same guards, receipt and notice apply. Only this case's
+    documents when the two still work together on another case.
+
+    Returns how many were withdrawn. Best-effort per document: one that moved
+    meanwhile is left as it is."""
+    from app.core.constants import EngagementStatus
+    from app.db.collections import get_engagements_col
+    query: dict = {"client_id": client_id, "submitted_to": lawyer_id, "review_status": "submitted",
+                   # A quick review is its own arrangement, not this engagement's
+                   # (2026-12-09): it was pulled back too.
+                   "quick_review_id": {"$in": [None, ""]}}
+    still_engaged = await get_engagements_col().find_one(
+        {"client_id": client_id, "lawyer_id": lawyer_id, "_id": {"$ne": engagement_id},
+         "status": EngagementStatus.ACCEPTED.value}, {"_id": 1})
+    if still_engaged:
+        if not case_id:
+            return 0
+        query["case_id"] = case_id
+    done = 0
+    async for doc in get_documents_col().find(query, {"_id": 1}):
+        try:
+            await withdraw(document_id=doc["_id"], actor_id=client_id,
+                           idempotency_key=f"engagement-ended-{engagement_id}-{doc['_id']}"[:200],
+                           because_engagement_ended=True)
+            done += 1
+        except Exception:  # noqa: BLE001 - logged; the engagement has ended either way
+            logger.exception("document %s: could not withdraw it after engagement %s ended",
+                             doc["_id"], engagement_id)
+    return done
 
 
 # ── materialization reconciler ────────────────────────────────────────────────
@@ -1174,6 +1253,12 @@ async def review_queue(lawyer_id: str, *, status: str = "submitted",
     for r in rows:
         r["id"] = r.pop("_id")
     rows = [_project_row(r, lawyer_id, status) for r in rows]
+    # Whether the wording can be edited as text (2026-12-09), so the screen
+    # offers "Edit" only where the server will take it.
+    from app.services import template_registry as _tr
+    for r in rows:
+        t = r.get("template_type")
+        r["text_editable"] = bool(t) and (t in _tr.FREEFORM or t == "edited_document" or _tr.text_editable(t))
 
     await _enrich_queue_page(rows)
     return {

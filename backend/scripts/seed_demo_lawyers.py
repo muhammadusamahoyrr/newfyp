@@ -290,8 +290,8 @@ def _doc(entry: dict, pw_hash: str, now: datetime) -> dict:
             # and carry a null status.
             "kyc_status": "approved",
             "kyc_rejection_reason": None,
-            "rating": entry["rating"],
-            "total_reviews": entry["reviews"],
+            "rating": 0.0,          # a rating needs reviews behind it (2026-12-09)
+            "total_reviews": 0,
             "availability": entry["avail"],
             "bio": entry["bio"],
             "experience_years": entry["exp"],

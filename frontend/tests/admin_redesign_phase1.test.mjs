@@ -52,7 +52,7 @@ const ago = d => new Date(Date.now() - d * DAY).toISOString();
 
 test("the admin shell groups the sidebar, shows gold counts, and remembers light or dark", async () => {
     api.__reset();
-    localStorage.removeItem("aai-admin-theme");
+    localStorage.removeItem("aai-admin-theme-v2");
     api.__respond("adminGetAnalytics", { data: { pending_kyc: 2, total_users: 3, total_cases: 0, total_documents: 0, users_by_role: {}, cases_by_status: {} } });
     api.__respond("listOpenDisputes", { data: { items: [], total: 3, page: 1, page_size: 1, pages: 3 } });
     const { AuthProvider } = await import("../src/context/AuthContext.jsx");
@@ -66,7 +66,8 @@ test("the admin shell groups the sidebar, shows gold counts, and remembers light
     assert.deepEqual([...container.querySelectorAll("[data-nav-group]")].map(g => g.dataset.navGroup), ["Overview", "People", "Activity", "Settings"]);
     assert.equal(container.querySelector('[data-nav-badge="kyc"]')?.textContent, "2");
     assert.equal(container.querySelector('[data-nav-badge="reports"]')?.textContent, "3");
-    assert.equal(app.dataset.mode, "light");
+    // 2026-12-09: a first visit opens in the lawyer apps' look (System).
+    assert.equal(app.dataset.look, "app");
     // Both scrolling areas opt out of the app-wide Lenis wheel capture, or the wheel does nothing.
     assert.ok(container.querySelector(".admin-navlist").hasAttribute("data-lenis-prevent"), "the menu cannot take the mouse wheel");
     assert.ok(container.querySelector("[data-admin-main]").hasAttribute("data-lenis-prevent"), "the page cannot take the mouse wheel");
@@ -75,11 +76,11 @@ test("the admin shell groups the sidebar, shows gold counts, and remembers light
     await click(container.querySelector("[data-admin-me]"));
     assert.ok(container.querySelector("[data-admin-menu] [data-admin-logout]"), "the menu has no Log out");
     assert.deepEqual([...container.querySelectorAll("[data-admin-theme] [data-theme-pref]")].map(b => b.textContent.trim()), ["Light", "System", "Dark"]);
-    assert.equal(container.querySelector('[data-theme-pref="light"]').getAttribute("aria-checked"), "true");
+    assert.equal(container.querySelector('[data-theme-pref="system"]').getAttribute("aria-checked"), "true");
     await click(container.querySelector('[data-theme-pref="dark"]'));
     assert.equal(container.querySelector("[data-admin-app]").dataset.mode, "dark");
     assert.equal(container.querySelector('[data-theme-pref="dark"]').getAttribute("aria-checked"), "true");
-    assert.equal(localStorage.getItem("aai-admin-theme"), "dark");
+    assert.equal(localStorage.getItem("aai-admin-theme-v2"), "dark");
     await act(async () => root.unmount());
     // A new visit starts in the remembered mode.
     const again = createRoot(container);
@@ -88,12 +89,12 @@ test("the admin shell groups the sidebar, shows gold counts, and remembers light
     assert.equal(container.querySelector("[data-admin-app]").dataset.mode, "dark");
     await act(async () => again.unmount());
     container.remove();
-    localStorage.removeItem("aai-admin-theme");
+    localStorage.removeItem("aai-admin-theme-v2");
 });
 
 test("admin theme: System is the client and lawyer apps' own theme (2026-12-06)", async () => {
     api.__reset();
-    localStorage.removeItem("aai-admin-theme");
+    localStorage.removeItem("aai-admin-theme-v2");
     api.__respond("adminGetAnalytics", { data: { pending_kyc: 0, total_users: 0, total_cases: 0, total_documents: 0, users_by_role: {}, cases_by_status: {} } });
     api.__respond("listOpenDisputes", { data: { items: [], total: 0, page: 1, page_size: 1, pages: 0 } });
     const { APP } = await import("../src/components/admin/themes.js");
@@ -112,19 +113,21 @@ test("admin theme: System is the client and lawyer apps' own theme (2026-12-06)"
     await act(async () => { root.render(h(AuthProvider, null, h(AdminApp, { initialSection: "account" }))); });
     await settle(80);
     const app = () => container.querySelector("[data-admin-app]");
-    assert.equal(app().dataset.look, "light");
+    assert.equal(app().dataset.look, "app", "a first visit opens in the app theme (2026-12-09)");
     await click(container.querySelector("[data-admin-me]"));
+    await click(container.querySelector('[data-theme-pref="light"]'));
+    assert.equal(app().dataset.look, "light");
     await click(container.querySelector('[data-theme-pref="system"]'));
     assert.equal(app().dataset.look, "app", "System is not the app theme");
     assert.equal(app().dataset.mode, "dark");
     assert.equal(app().style.background.replace(/\s/g, "").toLowerCase(), "rgb(64,62,66)", "the page is not the app's grey");
     assert.equal(container.querySelector("[data-theme-note]").textContent, "The client and lawyer apps’ theme");
-    assert.equal(localStorage.getItem("aai-admin-theme"), "system");
+    assert.equal(localStorage.getItem("aai-admin-theme-v2"), "system");
     await click(container.querySelector('[data-theme-pref="dark"]'));
     assert.equal(app().dataset.look, "dark", "Dark still shows the app theme");
     await act(async () => root.unmount());
     container.remove();
-    localStorage.removeItem("aai-admin-theme");
+    localStorage.removeItem("aai-admin-theme-v2");
 });
 
 const user = (id, name, role, extra = {}) => ({ _id: id, full_name: name, email: `${id}@x.example`, role, is_active: true, is_closed: false, created_at: ago(5), ...extra });
@@ -294,4 +297,32 @@ test("a case title in Case tracking wraps to two lines instead of 'Rent arrears 
     assert.notEqual(title.style.whiteSpace, "nowrap");
     assert.equal(title.style.webkitLineClamp || title.style.WebkitLineClamp || title.getAttribute("style").match(/line-clamp:\s*(\d)/)?.[1], "2");
     await ui.unmount();
+});
+
+test("sidebar (2026-12-09): numbered like the lawyer's, plain items with no drop-downs", async () => {
+    api.__reset();
+    localStorage.removeItem("aai-admin-theme-v2");
+    api.__respond("adminGetAnalytics", { data: { pending_kyc: 0, total_users: 0, total_cases: 0, total_documents: 0, users_by_role: {}, cases_by_status: {} } });
+    api.__respond("listOpenDisputes", { data: { items: [], total: 0, page: 1, page_size: 1, pages: 0 } });
+    api.__respond("adminListUsers", { data: { items: [], total: 0 } });
+    const { AuthProvider } = await import("../src/context/AuthContext.jsx");
+    const { default: AdminApp } = await import("../src/components/admin/AdminApp.jsx");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(h(AuthProvider, null, h(AdminApp, { initialSection: "account" }))); });
+    await settle(80);
+    const nums = [...container.querySelectorAll("[data-nav-num]")].map(n => n.textContent);
+    assert.deepEqual(nums, ["1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.", "9."]);
+    assert.ok(container.querySelector("[data-admin-me] ~ [data-admin-bell]"), "the bell sits beside the profile");
+    await click(container.querySelector('[data-nav="users"]'));
+    await settle(700);
+    // Users shows its Lawyers / Clients / Admins tabs on the page, so the sidebar has no drop-down.
+    assert.equal(container.querySelector("[data-nav-sub]"), null);
+    assert.equal(container.querySelector('[data-nav="users"]').hasAttribute("aria-expanded"), false);
+    assert.equal(container.querySelector('[data-nav="users"]').getAttribute("aria-current"), "page");
+    assert.ok(container.querySelector('[data-user-tab="client"]'), "the page lost its tabs");
+    await act(async () => root.unmount());
+    container.remove();
+    localStorage.removeItem("aai-admin-theme-v2");
 });

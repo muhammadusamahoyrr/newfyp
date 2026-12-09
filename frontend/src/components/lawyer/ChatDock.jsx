@@ -128,23 +128,36 @@ export function ChatDockProvider({ children }) {
     const onScreenRef = useRef(onScreen);
     onScreenRef.current = onScreen;
 
+    // The newest message each open chat has SHOWN (2026-12-09): the read
+    // mark covers that, not "now", which also covered unseen arrivals.
+    const newest = useRef({});
     const markRead = useCallback(async (id) => {
-        const { error } = await markThreadRead(id);
+        const seen = newest.current[id];
+        if (!seen) return;              // not loaded yet
+        const { error } = await markThreadRead(id, seen === "loaded" ? null : seen);
         if (!error) {
             setUnread(u => ({ ...u, [id]: 0 }));
             setReadTick(n => n + 1);
+            // The bell's rows for this chat clear too (2026-12-09). An event,
+            // not a context: this dock sits OUTSIDE the lawyer app's
+            // notification context, so the earlier context call never ran.
+            try { window.dispatchEvent(new CustomEvent("attorney:thread-read", { detail: id })); } catch { /* no DOM */ }
         }
     }, []);
+    const shown = useCallback((id, at) => {
+        newest.current[id] = at;
+        if (onScreenRef.current.includes(id)) markRead(id);
+    }, [markRead]);
     useEffect(() => { onScreenKey.split(",").filter(Boolean).forEach(markRead); }, [onScreenKey, markRead]);
 
-    // A new message: the chat on screen reads it; any other counts it.
+    // A new message to a chat NOT on screen counts; one on screen is re-read by
+    // its thread, which then reports what it shows.
     useEffect(() => onNotification((n) => {
         if (String(n.type || "") !== "appointment_message") return;
         const id = n.payload?.appointment_id;
         if (!chatsRef.current.some(x => x.id === id)) return;
-        if (onScreenRef.current.includes(id)) markRead(id);
-        else setUnread(u => ({ ...u, [id]: (u[id] || 0) + 1 }));
-    }), [markRead]);
+        if (!onScreenRef.current.includes(id)) setUnread(u => ({ ...u, [id]: (u[id] || 0) + 1 }));
+    }), []);
     // Chats not on screen show the server's count (right after a reload too).
     const offKey = chats.filter(c => !onScreen.includes(c.id)).map(c => c.id).join(",");
     useEffect(() => {
@@ -166,7 +179,7 @@ export function ChatDockProvider({ children }) {
         <div className="cd-body" data-lenis-prevent>
             <AppointmentThread key={c.id} appointmentId={c.id} palette={LAWYER_CHAT_PALETTE}
                 counterpart={first(c.client)} title={`Messages with ${c.client || "the client"}`}
-                compact suggestions={QUICK_REPLIES} />
+                compact suggestions={QUICK_REPLIES} onNewest={(at) => shown(c.id, at)} />
         </div>
     );
     const headerButtons = (c, onMin) => (<>

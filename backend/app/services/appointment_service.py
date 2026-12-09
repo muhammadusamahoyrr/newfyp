@@ -160,6 +160,25 @@ def video_met(appt: dict) -> bool:
     return bool(attended.get("lawyer")) and bool(attended.get("client"))
 
 
+async def _met_in_video(appt: dict) -> bool:
+    """Proof both people were in the in-app video together: the stored record,
+    else Daily asked now (fails closed -- no key, not video, Daily silent ->
+    False, so the lawyer's own record stands). 2026-12-09."""
+    if video_met(appt):
+        return True
+    if str(appt.get("mode")) != "video":
+        return False
+    from app.services import appointment_video
+    try:
+        return await appointment_video.verify_attendance(appt)
+    except Exception:   # evidence is a check, never a new way to fail
+        return False
+
+
+VIDEO_MET_REFUSAL = ("The in-app video shows you and the client met for this "
+                     "appointment. Record that it took place instead.")
+
+
 def _sanitize(appt: dict, *, for_lawyer: bool = False) -> dict:
     """The stored row as a response, for a given viewer.
 
@@ -538,6 +557,21 @@ async def _get_verified_lawyer(lawyer_id: str) -> dict:
     return lawyer
 
 
+async def _has_relationship(client_id: str, lawyer_id: str) -> bool:
+    """Whether this client already works with this lawyer: an appointment
+    that was accepted (confirmed / completed / no-show), or a case they hold.
+
+    A declined, withdrawn or expired request is NOT a relationship
+    (2026-12-09): it let any client who was once turned down keep booking a
+    lawyer who stopped taking new clients."""
+    from app.db.collections import get_cases_col
+    if await appt_repo.col.find_one(
+            {"client_id": client_id, "lawyer_id": lawyer_id,
+             "status": {"$in": ["confirmed", "completed", "no_show"]}}, {"_id": 1}):
+        return True
+    return bool(await get_cases_col().find_one({"client_id": client_id, "lawyer_id": lawyer_id}, {"_id": 1}))
+
+
 async def book_appointment(
     client_id: str,
     lawyer_id: str,
@@ -610,6 +644,18 @@ async def book_appointment(
 
     # Validate lawyer
     lawyer = await _get_verified_lawyer(lawyer_id)
+    # The admin turned this lawyer's Appointments off: they could never see
+    # the request (2026-12-08).
+    from app.services import modules as _modules
+    await _modules.assert_counterpart_on(lawyer, "appointments")
+    # "Not taking new clients" (lawyer_profile.availability False) was only a
+    # disabled button (2026-12-08): a stale tab or a direct call still booked.
+    # It means NEW clients -- one who already has an appointment or a case
+    # with this lawyer can still book a follow-up.
+    if ((lawyer.get("lawyer_profile") or {}).get("availability") is False
+            and not await _has_relationship(client_id, lawyer_id)):
+        raise ConflictError("This lawyer is not taking new clients right now. "
+                            "Choose another lawyer.")
 
     # A friendly early error, NOT the correctness guarantee.
     #
@@ -653,6 +699,14 @@ async def book_appointment(
         # not yet said they want.
         from app.services.case_service import assert_not_draft
         assert_not_draft(case, "have appointments booked against it")
+        # Ended, or already another lawyer's (2026-12-09): the paid meeting
+        # could never become this case's hire, and an ended case gained
+        # upcoming meetings nothing sweeps.
+        from app.core.constants import TERMINAL_CASE_STATUSES
+        if case.get("status") in TERMINAL_CASE_STATUSES:
+            raise ConflictError("This case has ended. Book the consultation without choosing a case, or for another case.")
+        if case.get("lawyer_id") and case.get("lawyer_id") != lawyer_id:
+            raise ConflictError("Another lawyer is already working on this case. Book without choosing this case.")
 
     now = datetime.now(timezone.utc)
     end_at = scheduled_at + timedelta(minutes=duration_minutes)
@@ -873,6 +927,8 @@ async def create_confirmed_from_proposal(
 async def confirm_appointment(
     appt_id: str, lawyer_id: str, *, expected_version: int,
     meeting_link: str | None = None,
+    allow_clash: bool = False,
+    notify: bool = True,
 ) -> dict:
     """Accept a pending request, at the schedule the caller OBSERVED.
 
@@ -914,6 +970,17 @@ async def confirm_appointment(
     if expiry.expiry_enabled() and expiry.stored_has_lapsed(appt):
         raise ConflictError(APPOINTMENT_EXPIRED_MESSAGE)
 
+    # NOT OVER A HEARING OR A DIARY ENTRY unless the lawyer said so (2026-12-09).
+    # The page's own clash check was the only guard and missed the diary in its
+    # default list view, so "Accept all" booked over private meetings. The
+    # lawyer can still accept a clash on purpose ("accept anyway").
+    if not allow_clash and await lawyer_availability_service.court_or_diary_clash(
+            str(appt["lawyer_id"]), _as_utc(appt["scheduled_at"]),
+            appt.get("duration_minutes") or 60):
+        raise ConflictError(
+            "This request clashes with a court hearing or a diary entry. "
+            "Open it to see the clash, and accept it anyway if you still want to.")
+
     if meeting_link:
         _assert_link_allowed(appt)
     # Written in the SAME atomic update as the status. A link attached by a
@@ -929,7 +996,10 @@ async def confirm_appointment(
         lawyer_id, "Lawyer", appt_id=appt_id, transition="confirm")
     slot_str = _slot_text(updated["scheduled_at"])
 
-    await _notify(
+    # `notify=False` only from accept_suggestion, which says it itself
+    # (2026-12-09): "your lawyer confirmed" was wrong for a client who chose.
+    if notify:
+      await _notify(
         appt_id, "confirm",
         user_id=updated["client_id"],
         type=NotificationType.APPOINTMENT_CONFIRMED,
@@ -962,6 +1032,10 @@ async def cancel_appointment(
             raise AppValidationError("That outcome can only be recorded by the lawyer on a confirmed appointment.")
         if datetime.now(timezone.utc) < _as_utc(appt["scheduled_at"]):
             raise AppValidationError("That outcome can only be recorded once the appointment time has started.")
+        # "I couldn't attend" / "It didn't take place" are not true of a
+        # meeting the video shows both joined (2026-12-09).
+        if await _met_in_video(appt):
+            raise AppValidationError(VIDEO_MET_REFUSAL)
 
     # THE CUTOFF PROTECTS A COMMITMENT, AND A PENDING REQUEST IS NOT ONE.
     #
@@ -979,6 +1053,19 @@ async def cancel_appointment(
     # A pending request may therefore be cancelled at any time, INCLUDING after
     # its scheduled start. An unanswered request that has come and gone is
     # exactly the thing a client should be able to clear away.
+    # A LAWYER CANNOT CALL OFF A MEETING THAT HAS ALREADY BEGUN (2026-12-09).
+    # Cancelling a confirmed appointment after its start erased what happened:
+    # no completed row for the client's review, nothing they could dispute, and
+    # a "cancelled" notice for a meeting that may have taken place. From the
+    # start the lawyer records the outcome instead (held, client no-show, "I
+    # couldn't attend", "it didn't take place") — those keep the record honest.
+    if (user_role == "lawyer" and not outcome_code
+            and _current_status(appt) is AppointmentStatus.CONFIRMED
+            and datetime.now(timezone.utc) >= _as_utc(appt["scheduled_at"])):
+        raise AppValidationError(
+            "This appointment has already started, so it can't be cancelled. "
+            "Record what happened instead.")
+
     if user_role == "client" and _current_status(appt) is AppointmentStatus.CONFIRMED:
         # `_as_utc` is what makes this line run at all. `scheduled_at` came back
         # naive from Mongo, so comparing it to an aware `now` raised TypeError
@@ -1018,8 +1105,10 @@ async def cancel_appointment(
         recipients = [updated["client_id"], updated["lawyer_id"]]
 
     slot_str = _slot_text(updated["scheduled_at"])
-    canceller_name = await _name_for_notice(
-        user_id, user_role.title(), appt_id=appt_id, transition="cancel")
+    # An admin acts as the platform (2026-12-09): their personal name was
+    # shown to both parties.
+    canceller_name = ("Support" if user_role == "admin" else await _name_for_notice(
+        user_id, user_role.title(), appt_id=appt_id, transition="cancel"))
 
     for recipient in recipients:
         await _notify(
@@ -1101,6 +1190,11 @@ async def complete_appointment(
 
 async def mark_no_show(appt_id: str, lawyer_id: str) -> dict:
     appt = await _load_for_actor(appt_id, lawyer_id, "lawyer")
+    # Not against the video's own record (2026-12-09): a client Daily saw in
+    # the room with the lawyer did attend. A no-show costs them their review
+    # and their path to hire, so proof that they came wins.
+    if await _met_in_video(appt):
+        raise AppValidationError(VIDEO_MET_REFUSAL)
     updated = await _transition(
         appt, AppointmentStatus.NO_SHOW, lawyer_id, "lawyer")
 
@@ -1131,7 +1225,7 @@ async def mark_no_show(appt_id: str, lawyer_id: str) -> dict:
         body=(f"{lawyer_name} recorded that "
               f"you did not attend the consultation on "
               f"{_slot_text(updated['scheduled_at'])}. If that is wrong, "
-              "contact them directly."),
+              "open the appointment and use Report a problem."),
         payload={"appointment_id": appt_id},
         # Derived from the appointment, so a retry that somehow reached the
         # notification twice cannot produce two.
@@ -1407,8 +1501,8 @@ async def _names(appt: dict) -> tuple[str, str]:
 async def _lawyer_cards_for(appts: list[dict]) -> dict[str, dict]:
     """What a CLIENT is shown about each lawyer on their appointments, in one
     read: practice, experience, rating, office. Public profile facts only --
-    the same the directory shows -- plus the phone number, which
-    `_lawyer_card` releases only for a confirmed phone consultation."""
+    the same the directory shows. Never the lawyer's phone number (2026-12-09):
+    it is their account number, and nothing lets them agree to share it."""
     ids = sorted({str(a["lawyer_id"]) for a in appts if a.get("lawyer_id")})
     if not ids:
         return {}
@@ -1432,7 +1526,6 @@ def _cards_from(users: dict[str, dict]) -> dict[str, dict]:
             "office_address": lp.get("address"),
             "lat": lp.get("lat"), "lng": lp.get("lng"),
             "province": u.get("province"),
-            "_phone": u.get("phone"),
         }
     return out
 
@@ -1441,12 +1534,10 @@ def _lawyer_card(appt: dict, cards: dict[str, dict]) -> dict | None:
     card = cards.get(str(appt.get("lawyer_id") or ""))
     if not card:
         return None
-    card = dict(card)
-    phone = card.pop("_phone", None)
-    # A number is handed over only once the lawyer has agreed to a call.
-    if appt.get("mode") == "phone" and appt.get("status") == "confirmed" and phone:
-        card["phone"] = phone
-    return card
+    # No phone number, even for an old confirmed phone consultation
+    # (2026-12-09): the lawyer never agreed to share their account number.
+    # The client agrees one with them in the appointment's messages.
+    return dict(card)
 
 
 async def mark_case_meetings(rows: list[dict], raws: list[dict]) -> list[dict]:
@@ -1490,8 +1581,15 @@ async def reschedule_appointment(
     client_id: str,
     scheduled_at: datetime,
     expected_version: int | None = None,
+    *,
+    lawyer_offered: bool = False,
+    notify: bool = True,
 ) -> dict:
     """Move a client's own PENDING appointment to a new time.
+
+    `lawyer_offered` is set only by `accept_suggestion`, for a time the lawyer
+    suggested for this very request: the asked-for start having passed does not
+    block it (2026-12-09).
 
     ONLY `scheduled_at` CHANGES. The lawyer, the case, the mode and the
     duration are read from the stored row and left alone — a "reschedule" that
@@ -1546,7 +1644,7 @@ async def reschedule_appointment(
     # `AppointmentRepository.reschedule`.
     old_start = _as_utc(appt["scheduled_at"])
     now = datetime.now(timezone.utc)
-    if now >= old_start:
+    if now >= old_start and not lawyer_offered:
         raise AppValidationError(
             "This request's time has already passed, so it can no longer be "
             "moved. Cancel it and book a new time instead.")
@@ -1602,6 +1700,7 @@ async def reschedule_appointment(
             expires_at=expiry.deadline_for(
                 _as_utc(appt["created_at"]), scheduled_at)
             if isinstance(appt.get("created_at"), datetime) else None,
+            allow_started=lawyer_offered,
         )
     except DuplicateKeyError as exc:
         # The unique slot indexes firing — the guarantee, not `has_conflict`,
@@ -1656,7 +1755,8 @@ async def reschedule_appointment(
     # as failed.
     client_name = await _name_for_notice(
         client_id, "A client", appt_id=appt_id, transition="reschedule")
-    await _notify(
+    if notify:
+      await _notify(
         appt_id, "reschedule",
         user_id=updated["lawyer_id"],
         type=NotificationType.APPOINTMENT_BOOKED,

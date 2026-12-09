@@ -40,3 +40,32 @@ test("the general caution says information only and to contact a lawyer", () => 
     assert.match(src, /unverified: "This is general information for education only, not legal advice\. Please contact a qualified lawyer/);
     assert.doesNotMatch(src, /These steps have not been verified against Pakistani law/);
 });
+
+// 2026-12-08: "family issues, can you help" was typed Civil — the word
+// "family" itself was not on the list.
+test("the word family and its everyday Urdu point to Family", async () => {
+    for (const story of ["family issues something can you help me in this",
+                         "mera gharelu masla hai, khandan mein jhagra",
+                         "domestic dispute with my in-laws"]) {
+        assert.equal(quickClassify(story), "family", story);
+    }
+    assert.equal(quickClassify("my landlord kept my rent deposit"), "civil");
+});
+
+test("outcome suggestions follow the case type", async () => {
+    const { outcomeChoices } = await import("../src/components/client/ModIntake.jsx");
+    const T = (en) => en;
+    assert.ok(!outcomeChoices("family", T).includes("Get my money back"), "a family case was offered 'Get my money back'");
+    assert.ok(outcomeChoices("family", T).some(o => /khula|divorce/i.test(o)));
+    assert.ok(outcomeChoices("criminal", T).some(o => /FIR|bail/i.test(o)));
+    assert.ok(outcomeChoices("civil", T).includes("Get my money back"));
+    for (const t of ["family", "criminal", "civil", "constitutional", ""]) {
+        assert.ok(outcomeChoices(t, T).includes("Just advice"), t);
+    }
+});
+
+test("the chosen province card follows the theme (no fixed near-black)", () => {
+    const src = readFileSync(new URL("../src/components/client/ModIntake.jsx", import.meta.url), "utf8");
+    const rule = src.match(/\[data-intake\] \.in-prov\[aria-checked="true"\]\{[^}]*\}/g).join("\n");
+    assert.doesNotMatch(rule, /#0c1c1f/i);
+});

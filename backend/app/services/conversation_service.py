@@ -379,6 +379,7 @@ _ANSWER_FIELDS = (
     # not in this list and these two are.
     "audit_saved",
     "audit_pending",
+    "document",             # the attached document an answer was read from
 )
 
 

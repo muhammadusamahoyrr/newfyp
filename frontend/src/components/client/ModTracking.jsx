@@ -29,7 +29,7 @@ const isRecentCompleted = (a, now = Date.now()) => a.status === "completed"
 import { confirmedCases, caseStatusLabel, isDraftCase } from "@/lib/caseStatus.js";
 import { deleteCase as apiDeleteCase, updateCase as apiUpdateCase } from "@/lib/api.js";
 import { listAgreements, listCases, getCase, getCaseTimeline, listAppointments, cancelAppointment as apiCancelAppointment, getAppointment as apiGetAppointment, rescheduleAppointment as apiRescheduleAppointment, listMessages as apiListMessages, sendMessage as apiSendMessage, listDocuments as apiListDocuments, downloadDocument as apiDownloadDocument, fetchDocumentPreviewUrl, myDocumentsV2, fetchRevisionPreview, downloadDocumentFile, listPayments, startCheckout, mockPay, downloadReceipt, downloadCaseSummaryPdf, openAppointmentDispute, listAppointmentDisputes, getBookableSlots, listMeetingProposals, acceptMeetingProposal, declineMeetingProposal, listEngagements, listAppointmentFiles as apiListAppointmentFiles, uploadAppointmentFile as apiUploadAppointmentFile, openAppointmentFile as apiOpenAppointmentFile, deleteAppointmentFile as apiDeleteAppointmentFile, acceptAppointmentSuggestion as apiAcceptAppointmentSuggestion, proposeNewTime as apiProposeNewTime, withdrawNewTime as apiWithdrawNewTime, declineNewTime as apiDeclineNewTime, acceptNewTime as apiAcceptNewTime, getSummaryDraft as apiGetSummaryDraft, readSharedSummary as apiReadSharedSummary, shareSummary as apiShareSummary, revokeSummary as apiRevokeSummary } from "@/lib/api.js";
-import { formatPkt, pktToday, pktDayKey, pktHourMinute, pktSlotToUtcISO, isPktSlotPast } from "@/lib/bookingTime.js";
+import { formatPkt, pktToday, pktDayKey, pktHourMinute, pktSlotToUtcISO, isPktSlotPast, pktMaxDate, BOOKING_HORIZON_DAYS } from "@/lib/bookingTime.js";
 import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
 import { useAuth } from "@/context/AuthContext.jsx";
@@ -89,6 +89,7 @@ function mapApiCase(c) {
         judge: ref?.judge || "—",
         lawyer: c.lawyer_id ? c.lawyer_id.slice(-6) : "—",
         lawyerAssigned: !!c.lawyer_id,
+        lawyerId: c.lawyer_id || null,
         progress: completedCount,
         total,
         nextHearing: hearingLabel(next),
@@ -104,8 +105,9 @@ function mapApiMilestone(m, idx) {
         at: new Date(m.date).getTime() || 0,
         status: m.completed ? "done" : "pending",
         event: m.title,
-        date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-        time: date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+        // Pakistan time, like the rest of the case page (2026-12-09).
+        date: date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "Asia/Karachi" }),
+        time: date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }),
         desc: m.description || "",
         tag: m.completed ? "complete" : "pending",
         milestoneId: `m${idx + 1}`,
@@ -559,7 +561,11 @@ function CaseQuickCards({ t, data, engagement, onTab, onAction }) {
     const docs = data.docRows || [];
     const msgs = data.messages.data || [];
     const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
-    const paid = (data.casePayments || []).filter(p => p.status === "paid").reduce((s, p) => s + Number(p.amount || 0), 0);
+    // The same sum as the Payments tab's ring (2026-12-09): professional fees
+    // under the current engagement, not peshi fees or a previous lawyer's.
+    const paid = (data.casePayments || []).filter(p => p.status === "paid" && p.purpose !== "peshi_fee"
+        && (!engagement?.id || !p.engagement_id || String(p.engagement_id) === String(engagement.id)))
+        .reduce((s, p) => s + Number(p.amount || 0), 0);
     const agreed = engagement?.status === "accepted" && engagement.fee_amount && !["hourly", "per_hearing"].includes(engagement.fee_type) ? Number(engagement.fee_amount) : 0;
     const due = (data.casePayments || []).filter(p => PAY_DUE.has(p.status)).length;
     const money = n => `PKR ${Number(n || 0).toLocaleString()}`;
@@ -711,11 +717,15 @@ function CaseUpdates({ t, caseId, groups, messagesState, missing = [], loadingAn
     let left = showAll ? Infinity : LIMIT;
     const shown = groups.map(g => { const items = g.items.slice(0, Math.max(0, left)); left -= items.length; return { ...g, items }; }).filter(g => g.items.length);
     const total = groups.reduce((n, g) => n + g.items.length, 0);
+    const replyKey = useRef(null);
     const send = async () => {
         const body = text.trim();
         if (!body || sending || !caseId) return;
         setSending(true); setSendError(null);
-        const { data, error } = await apiSendMessage(caseId, body);
+        const key = replyKey.current?.text === body ? replyKey.current.key : newMsgKey();
+        replyKey.current = { text: body, key };
+        const { data, error } = await apiSendMessage(caseId, body, key);
+        if (!error && data) replyKey.current = null;
         setSending(false);
         // Nothing was delivered: keep the text and say why.
         if (error || !data) { setSendError(error?.message || "Your message was not sent. Try again."); return; }
@@ -726,7 +736,7 @@ function CaseUpdates({ t, caseId, groups, messagesState, missing = [], loadingAn
         <section aria-label="Updates" data-case-updates={total} style={{ borderRadius: 18, background: t.card, border: `1px solid ${t.border}`, padding: "16px 20px", display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "baseline", marginBottom: 4 }}>
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: t.text }}>Latest on this case</h2>
-                <button type="button" onClick={onOpenMessages} style={{ marginLeft: "auto", background: "none", border: 0, padding: 0, cursor: "pointer", fontSize: 13, fontWeight: 700, color: t.primary }}>All messages</button>
+                <button type="button" onClick={onOpenMessages} data-all-messages style={{ marginLeft: "auto", height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 700, ...TEAL_TONAL }}>All messages</button>
             </div>
             {missing.length > 0 && (
                 <div style={{ margin: "8px 0" }}>
@@ -749,21 +759,21 @@ function CaseUpdates({ t, caseId, groups, messagesState, missing = [], loadingAn
                             </span>
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontSize: 13.5, color: t.text }}><b>{u.who}</b> <span style={{ color: t.textMuted }}>{u.what} · {u.time}</span></div>
-                                {u.body && <div style={{ marginTop: 4, padding: "9px 12px", borderRadius: 12, background: t.cardHi, fontSize: 13.5, color: t.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{u.body}</div>}
+                                {u.body && <div style={{ marginTop: 4, padding: "9px 12px", borderRadius: 12, background: t.cardHi, fontSize: 13.5, color: t.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Linkified text={u.body} /></div>}
                             </div>
                         </div>
                     ))}
                 </div>
             ))}
             {total > LIMIT && (
-                <button type="button" onClick={() => setShowAll(v => !v)} style={{ alignSelf: "flex-start", margin: "2px 0 8px 44px", padding: 0, border: 0, background: "none", cursor: "pointer", fontSize: 13, fontWeight: 700, color: t.textMuted }}>
+                <button type="button" onClick={() => setShowAll(v => !v)} data-show-older style={{ alignSelf: "flex-start", margin: "2px 0 8px 44px", height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 700, ...NEUTRAL_FILL }}>
                     {showAll ? "Show fewer" : `Show ${total - LIMIT} older update${total - LIMIT === 1 ? "" : "s"}`}
                 </button>
             )}
             {canReply ? (
                 <form onSubmit={e => { e.preventDefault(); send(); }} style={{ display: "flex", gap: 8, alignItems: "center", paddingTop: 12, marginTop: 6, borderTop: `1px solid ${t.border}` }}>
                     <label htmlFor="case-reply" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Write to your lawyer</label>
-                    <input id="case-reply" data-case-reply value={text} onChange={e => { setText(e.target.value); setSendError(null); }} disabled={sending}
+                    <input id="case-reply" data-case-reply value={text} maxLength={4000} onChange={e => { setText(e.target.value); setSendError(null); }} disabled={sending}
                         placeholder={`Write to ${lawyerName ? String(lawyerName).replace(/^(adv\.?|advocate)\s+/i, "").split(" ")[0] : "your lawyer"}…`}
                         style={{ flex: 1, height: 42, boxSizing: "border-box", padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 14, outline: "none" }} />
                     <button type="submit" data-case-send disabled={sending || !text.trim()}
@@ -1036,7 +1046,7 @@ const Icon = ({ name, size = 18 }) => (
 // A bare action icon (the reference's Actions column). Faded and explained
 // when the action is not possible yet; never a dead click.
 const DANGER_INK = "var(--danger-ink, #FF8A80)";
-const iconBtnStyle = (t, off, danger = false) => ({ width: 28, height: 28, borderRadius: 7, display: "grid", placeItems: "center", border: 0, background: "transparent", padding: 0,
+const iconBtnStyle = (t, off, danger = false) => ({ width: 28, height: 28, borderRadius: 7, display: "grid", placeItems: "center", border: 0, background: t.inputBg || "var(--surface-2)", padding: 0,
     color: off ? t.textMuted : danger ? (t.mode === "light" ? "#B42318" : DANGER_INK) : t.text, opacity: off ? 0.38 : 1, cursor: off ? "not-allowed" : "pointer", textDecoration: "none" });
 function IconAction({ t, icon, label, off = false, danger = false, href = null, onClick = null, ...data }) {
     if (href && !off) return <a href={href} aria-label={label} title={label} className="mb-ia" style={iconBtnStyle(t, false, danger)} {...data}><Icon name={icon} size={16} /></a>;
@@ -1100,13 +1110,15 @@ function CaseTableRow({ t, r, cols, failed, checking, onOpen, onOpenTab, onEdit,
             <td style={{ ...td, whiteSpace: "nowrap" }}>
                 <div style={{ display: "flex", gap: 2 }}>
                     <IconAction t={t} icon="eye" label="Open case" onClick={() => openRow(r, onOpen)} data-open-matter={c.id} />
-                    <IconAction t={t} icon="msg" label={hasLawyer ? `Message ${lawyer || "your lawyer"}` : "No lawyer yet to message"} off={!hasLawyer || closed}
+                    <IconAction t={t} icon="msg" label={closed ? "Read the messages on this closed case" : hasLawyer ? `Message ${lawyer || "your lawyer"}` : "No lawyer yet to message"} off={!hasLawyer && !closed}
                         onClick={() => onOpenTab(c.id, "messages")} data-case-message={c.id} />
                     <IconAction t={t} icon="cal" label={r.engagement?.lawyer_id && !closed ? `Book a meeting with ${lawyer || "your lawyer"}` : "Book a meeting after choosing a lawyer"}
                         off={!r.engagement?.lawyer_id || closed} data-case-book={c.id}
                         href={r.engagement?.lawyer_id ? lawyerHref({ lawyer_id: r.engagement.lawyer_id, lawyer_name: r.engagement.lawyer_name }, "book") : null} />
                     <IconAction t={t} icon="file" label="Case documents" onClick={() => onOpenTab(c.id, "documents")} data-case-docs={c.id} />
-                    <IconAction t={t} icon="pen" label={closed ? "A closed case can't be edited" : "Edit name and type"} off={closed}
+                    <IconAction t={t} icon="pen" label={closed ? "A closed case can't be edited"
+                        : String(c.status || "") === "pending_lawyer" ? "A lawyer is looking at this case — it can't be edited until they answer or you cancel the request"
+                        : "Edit name and type"} off={closed || String(c.status || "") === "pending_lawyer"}
                         onClick={() => onEdit(r)} data-case-edit={c.id} />
                     <IconAction t={t} icon="trash" danger label={deleteBlock(r, closed) || "Delete case"} off={!!deleteBlock(r, closed)}
                         onClick={() => onDelete({ id: c.id, title: c.title, draft: false })} data-case-delete={c.id} />
@@ -1133,9 +1145,9 @@ function DraftTableRow({ t, d, cols, onDelete }) {
                 <span style={{ display: "block", marginTop: 5, fontSize: 12, color: t.textMuted }}>Stage 1 of 5 · Describing</span></td>}
             {cols.next && <td style={{ ...td, fontSize: 12.5 }}>
                 <span style={{ display: "block", color: t.textMuted, lineHeight: 1.4 }}><b style={{ color: t.text }}>Not submitted yet.</b> Confirm it in Legal Intake to open it as a case</span></td>}
-            {cols.action && <td style={td}><a href="/intake" data-continue-intake style={{ ...boardBtn, ...MINT_BTN }}>Continue intake</a></td>}
+            {cols.action && <td style={td}><a href={`/intake?case=${encodeURIComponent(d.id)}`} data-continue-intake style={{ ...boardBtn, ...MINT_BTN }}>Continue intake</a></td>}
             <td style={td}><div style={{ display: "flex", gap: 2 }}>
-                <IconAction t={t} icon="pen" label="Edit draft in Legal Intake" href="/intake" data-edit-draft={d.id} />
+                <IconAction t={t} icon="pen" label="Edit draft in Legal Intake" href={`/intake?case=${encodeURIComponent(d.id)}`} data-edit-draft={d.id} />
                 <IconAction t={t} icon="trash" danger label="Delete draft" onClick={() => onDelete({ id: d.id, title: d.title, draft: true })} data-case-delete={d.id} />
             </div></td>
         </tr>
@@ -1481,12 +1493,12 @@ function MattersBoard({ t, ordered, closedRows, drafts, casesState, otherActions
 }
 
 // ─── PAGE: OVERVIEW ───────────────────────────────────────────────────────────
-const _fmtHearingDate = (d) => d ? new Date(d).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const _fmtHearingDate = (d) => d ? new Date(d).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" }) : "—";
 
 // WhatsApp-shareable peshi card: the family group chat is where hearing news
 // actually travels — build the update as plain text and hand it to wa.me.
 const _fmtShareDate = (d, urdu) => d
-    ? new Date(d).toLocaleDateString(urdu ? "ur-PK" : "en-PK", { day: "numeric", month: "long", year: "numeric" })
+    ? new Date(d).toLocaleDateString(urdu ? "ur-PK" : "en-PK", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Karachi" })
     : "";
 
 function _buildPeshiMessage(h, { caseTitle, court, nextUp, urdu }) {
@@ -1974,7 +1986,7 @@ function MatterAgreements({ caseId, focusAgreementId = null }) {
                     Agreements{src.state === "ready" ? ` \u00b7 ${rows.length}` : ""}</h2>
                 {hired?.lawyer_name && <span style={{ marginLeft: "auto", fontSize: 13, color: t.textMuted }}>With {hired.lawyer_name}, your lawyer on this case</span>}
                 {AGREEMENT_FROM_MATTER && builderOn === true && hired && (
-                    <button type="button" data-new-matter-agreement onClick={() => router.push(`/agreements?case=${encodeURIComponent(caseId)}`)}
+                    <button data-module-link="agreements" type="button" data-new-matter-agreement onClick={() => router.push(`/agreements?case=${encodeURIComponent(caseId)}`)}
                         style={{ ...pill, ...MINT_TONAL, width: "auto", padding: "0 16px", marginLeft: hired?.lawyer_name ? 0 : "auto" }}>
                         + New agreement</button>
                 )}
@@ -1997,7 +2009,7 @@ function MatterAgreements({ caseId, focusAgreementId = null }) {
                     </span>
                     <span>
                     {noLawyer
-                        ? <>Agreements on a case need a lawyer on it. <button type="button" onClick={() => router.push("/lawyers")}
+                        ? <>Agreements on a case need a lawyer on it. <button data-module-link="lawyers" type="button" onClick={() => router.push("/lawyers")}
                             style={{ border: 0, background: "none", padding: 0, cursor: "pointer", color: t.primary, fontWeight: 700, fontSize: 13.5, fontFamily: "inherit" }}>Find a lawyer →</button></>
                         : `No agreements on this case yet.${hired?.lawyer_name ? ` An agreement you send ${hired.lawyer_name} to sign shows here.` : ""}`}</span>
                 </div>
@@ -2174,7 +2186,7 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                 {fileIcon(t.primary, "var(--brand-soft, rgba(62,224,161,.13))")}
                 <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: t.text }}>No documents on this case yet</h2>
                 <p style={{ margin: 0, fontSize: 14.5, color: t.textMuted, maxWidth: 520 }}>Documents you draft and link to this case, and the copies your lawyer sends back, are listed here to open or download.</p>
-                <button type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, alignSelf: "flex-start", marginTop: 4 }}>Draft a document</button>
+                <button data-module-link="documents" type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, alignSelf: "flex-start", marginTop: 4 }}>Draft a document</button>
             </div>
             <ol style={{ listStyle: "none", margin: 0, padding: "20px 22px", borderRadius: 16, background: "var(--brand-soft, rgba(62,224,161,.10))", border: `1px solid ${t.primary}4D`, display: "flex", flexDirection: "column", gap: 14 }}>
                 {["Draft from a template in Documents", "Send it to your lawyer for review", "Drafts linked to this case appear here"].map((s, i) => (
@@ -2209,8 +2221,8 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                         <b style={{ display: "block", fontSize: 15, color: t.text }}>Add a file to this case</b>
                         <span style={{ fontSize: 13, color: t.textMuted }}>Upload a PDF or photo in your Vault and link it here, or draft a new document. Your lawyer sees it on this case.</span>
                     </div>
-                    <button type="button" data-open-vault onClick={openVault} style={{ ...pill("brand", false), ...TEAL_SOLID, minWidth: 0, height: 38 }}>Open Vault</button>
-                    <button type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, height: 38, fontSize: 13.5 }}>+ Draft a document</button>
+                    <button data-module-link="documents" type="button" data-open-vault onClick={openVault} style={{ ...pill("brand", false), ...TEAL_SOLID, minWidth: 0, height: 38 }}>Open Vault</button>
+                    <button data-module-link="documents" type="button" data-draft-document onClick={() => router.push("/documents")} style={{ ...solid, height: 38, fontSize: 13.5 }}>+ Draft a document</button>
                 </section>
                 {needsYou.length > 0 && (
                     <section aria-label="Needs you" data-docs-needs-you style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -2229,7 +2241,7 @@ function PageDocuments({ activeCaseId, focusDocumentId = null, focusAgreementId 
                                             </span>
                                         </div>
                                         {recovery
-                                            ? <button type="button" onClick={() => router.push("/documents")} style={solid}>Open in Documents</button>
+                                            ? <button data-module-link="documents" type="button" onClick={() => router.push("/documents")} style={solid}>Open in Documents</button>
                                             : <button type="button" onClick={() => openDoc(doc)} disabled={!!busy || doc.downloadable === false} style={solid}>
                                                 {busy === `${doc.id}:open` ? "Opening…" : "Open"}</button>}
                                     </div>
@@ -2387,7 +2399,11 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
             const res = await mockPay(p.id);          // dev/test: settle immediately
             if (res?.error) setPayError(m => ({ ...m, [p.id]: res.error.message || T("Payment did not go through.", "ادائیگی مکمل نہیں ہوئی۔") }));
         } else if (data?.checkout_url) {
-            window.open(data.checkout_url, "_blank", "noopener");
+            // Detectable (2026-12-09): with "noopener" window.open always
+            // returns null, so a blocked tab looked like nothing happened.
+            const w = window.open(data.checkout_url, "_blank");
+            if (w) { try { w.opener = null; } catch { /* cross-origin already */ } }
+            else setPayError(m => ({ ...m, [p.id]: { blocked: data.checkout_url } }));
         }
         await load();
         setPayingId(null);
@@ -2408,24 +2424,44 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
 
     // The agreed fee, only where it means something.
     const fixedFee = engagement && engagement.fee_amount && !["hourly", "per_hearing"].includes(engagement.fee_type);
-    const proPaid = shown.filter(p => p.status === "paid" && p.purpose !== "peshi_fee").reduce((s, p) => s + Number(p.amount || 0), 0);
+    // Professional fees paid under THIS engagement (2026-12-09): a previous
+    // lawyer's fees counted toward the new lawyer's agreed fee.
+    const proPaid = shown.filter(p => p.status === "paid" && p.purpose !== "peshi_fee"
+        && (!engagement?.id || !p.engagement_id || String(p.engagement_id) === String(engagement.id)))
+        .reduce((s, p) => s + Number(p.amount || 0), 0);
 
     const dueNote = p => (p.status === "failed" ? T("Last attempt did not go through — try again", "پچھلی کوشش مکمل نہیں ہوئی — دوبارہ کوشش کریں")
         : p.status === "pending" ? T("Payment started, not finished", "ادائیگی شروع ہوئی، مکمل نہیں")
         : p.expires_at ? `${T("Pay by", "ادائیگی کی آخری تاریخ")} ${day(p.expires_at)}` : T("Due now", "ابھی واجب"));
     const byLine = p => [feeName(p), p.payee_snapshot?.name ? `${T("requested by", "مانگی")} ${p.payee_snapshot.name}${p.created_at ? ` ${T("on", "")} ${day(p.created_at)}` : ""}` : null,
         !caseId && p.case_snapshot?.title ? p.case_snapshot.title : null].filter(Boolean).join(" · ");
-    const payLabel = p => (payingId === p.id ? T("Processing…", "زیرِ عمل…") : `${p.status === "failed" ? T("Try again", "دوبارہ کوشش") + " · " : ""}${T("Pay", "ادا کریں")} ${money(p.amount)}`);
+    // A checkout already open is CONTINUED (2026-12-09): the server returns the
+    // same page for 30 minutes, and the label says so -- "Pay" again read as a
+    // second payment.
+    const payLabel = p => (payingId === p.id ? T("Processing…", "زیرِ عمل…")
+        : p.status === "pending" ? `${T("Continue payment", "ادائیگی جاری رکھیں")} · ${money(p.amount)}`
+        : `${p.status === "failed" ? T("Try again", "دوبارہ کوشش") + " · " : ""}${T("Pay", "ادا کریں")} ${money(p.amount)}`);
     const payBtn = (p, big) => (
         <button type="button" onClick={() => pay(p)} disabled={payingId === p.id}
             style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: big ? 220 : 170, height: big ? 48 : 40, padding: "0 20px", borderRadius: 999, border: "none",
                 background: "var(--brand-solid, linear-gradient(135deg,#3EE0A1,#2EC4D6))", color: "var(--on-brand, #04212A)", fontSize: big ? 15 : 13.5, fontWeight: 800,
                 cursor: payingId === p.id ? "default" : "pointer", fontFamily: "inherit", opacity: payingId === p.id ? .7 : 1 }}>{payLabel(p)}</button>
     );
-    const payErr = p => payError[p.id] && <div role="alert" style={{ fontSize: 12.5, color: t.danger || "#B42318", marginTop: 6 }}>{payError[p.id]}</div>;
+    const payErr = p => {
+        const e = payError[p.id];
+        if (!e) return null;
+        if (e.blocked) return (
+            <div role="alert" style={{ fontSize: 12.5, color: t.danger || "#B42318", marginTop: 6 }}>
+                {T("Your browser blocked the payment tab. ", "براؤزر نے ادائیگی کا ٹیب روک دیا۔ ")}
+                <a href={e.blocked} target="_blank" rel="noopener noreferrer" style={{ color: t.primary, fontWeight: 700 }}>{T("Open the payment page", "ادائیگی کا صفحہ کھولیں")}</a>
+            </div>
+        );
+        return <div role="alert" style={{ fontSize: 12.5, color: t.danger || "#B42318", marginTop: 6 }}>{e}</div>;
+    };
     const finishedStatus = p => (p.status === "paid" ? [`${T("Paid", "ادا شدہ")}${day(p.paid_at || p.updated_at) ? ` ${day(p.paid_at || p.updated_at)}` : ""}`, t.primary]
         : p.status === "expired" ? [T("Expired", "میعاد ختم"), t.textMuted]
-        : p.status === "cancelled" ? [T("Cancelled", "منسوخ"), t.textMuted] : [p.status, t.textMuted]);
+        : p.status === "cancelled" ? [T("Cancelled", "منسوخ"), t.textMuted]
+        : p.status === "refunded" ? [T("Refunded", "واپس کر دیا گیا"), t.textMuted] : [p.status, t.textMuted]);
     const th = { padding: "10px 12px", fontWeight: 700, fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: t.textMuted, borderTop: `1px solid ${t.border}`, textAlign: "left" };
     const td = { padding: "14px 12px", borderTop: `1px solid ${t.border}`, verticalAlign: "middle" };
 
@@ -2582,9 +2618,14 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                                             </td>
                                             <td style={{ ...td, textAlign: "right", paddingRight: 22, whiteSpace: "nowrap" }}>
                                                 {p.status === "paid"
-                                                    ? <button type="button" onClick={() => downloadReceipt(p.id, `receipt-${p.id}.pdf`)}
+                                                    ? <button type="button" data-receipt={p.id} onClick={async () => {
+                                                        // Said, not swallowed (2026-12-09).
+                                                        const res = await downloadReceipt(p.id, `receipt-${p.id}.pdf`);
+                                                        setPayError(m => ({ ...m, [p.id]: res?.error ? (typeof res.error === "string" ? res.error : (res.error.message || "Could not download the receipt. Try again.")) : null }));
+                                                    }}
                                                         style={{ border: 0, background: "none", padding: 0, cursor: "pointer", color: t.primary, fontSize: 13.5, fontWeight: 700, fontFamily: "inherit" }}>{T("Receipt", "رسید")} ↓</button>
                                                     : <span style={{ color: t.textMuted }}>—</span>}
+                                                {payErr(p)}
                                             </td>
                                         </tr>
                                     );
@@ -2623,6 +2664,16 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
 // count, two invented questions, milestone notes and "tag lawyer" that lived
 // only in this browser (the lawyer never saw them), and a document picker that
 // read a variable that did not exist and crashed the page.
+/* Plain text with its web links made clickable (2026-12-09). Only http(s)
+ * links become anchors, opened apart; everything else stays React text. */
+export function Linkified({ text }) {
+    const parts = String(text || "").split(/(https?:\/\/[^\s<>"]+)/g);
+    return parts.map((p, i) => (/^https?:\/\//.test(p)
+        ? <a key={i} href={p} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>{p}</a>
+        : <span key={i}>{p}</span>));
+}
+const newMsgKey = () => `cm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 function PageCommunication({ caseId, activeCase }) {
     const t = useT();
     const [msgs, setMsgs] = useState([]);
@@ -2631,42 +2682,72 @@ function PageCommunication({ caseId, activeCase }) {
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState(null);
     const [input, setInput] = useState("");
-    const endRef = useRef(null);
-    useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: "smooth" }); }, [msgs]);
+    const listRef = useRef(null);
+    const pendingKey = useRef(null);
+    // Scroll the LIST, not the page, and only when the reader is at the
+    // bottom or just sent (2026-12-09): opening the tab scrolled the whole
+    // page, and every refresh pulled a reader of older messages down.
+    const stick = useRef(true);
+    useEffect(() => {
+        const el = listRef.current;
+        if (el && stick.current) el.scrollTop = el.scrollHeight;
+    }, [msgs]);
+    const onListScroll = () => {
+        const el = listRef.current;
+        if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    };
+    // Reading the thread reads its notices (2026-12-09): the badge and bell
+    // kept counting messages already read here.
+    const { notifications = [], markNotificationDone } = useCase();
+    useEffect(() => {
+        if (!caseId || !markNotificationDone) return;
+        notifications.filter(n => !n.done && !n.local && n.rawType === "case_message" && n.payload?.case_id === caseId)
+            .forEach(n => markNotificationDone(n.id));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [caseId, notifications.length, msgs.length]);
 
     const toMsg = (m) => ({
         id: m._id,
         from: m.sender_role === "lawyer" ? "lawyer" : "client",
         name: m.sender_name || "",
         text: m.text,
+        lawyerId: m.lawyer_id ?? null,
         at: m.created_at || null,
         time: m.created_at ? formatPkt(m.created_at, { hour: "numeric", minute: "2-digit" }) : "",
         date: m.created_at ? new Date(m.created_at).toLocaleString("en-US", { timeZone: "Asia/Karachi", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—",
     });
 
+    // Only the newest read writes; a failed refresh keeps what is on screen;
+    // rows merge by id so a just-sent message neither vanishes nor doubles
+    // (2026-12-09). "Loading" shows only before the first answer.
+    const gen = useRef(0);
     const load = useCallback(() => {
         if (!caseId) { setLoading(false); setMsgs([]); return () => {}; }
-        let off = false;
-        setLoading(true);
+        const mine = ++gen.current;
         apiListMessages(caseId).then(({ data, error }) => {
-            if (off) return;
+            if (mine !== gen.current) return;
             if (error || !Array.isArray(data)) {
                 // Not "no messages": the read failed, and saying so matters.
                 setLoadError(error?.message || "Could not load messages.");
-                setMsgs([]);
             } else {
                 setLoadError(null);
-                setMsgs(data.map(toMsg));
+                setMsgs(prev => {
+                    const server = data.map(toMsg);
+                    const ids = new Set(server.map(m => m.id));
+                    const kept = prev.filter(m => m.justSent && !ids.has(m.id));
+                    return [...server, ...kept].sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
+                });
             }
             setLoading(false);
         });
-        return () => { off = true; };
+        return () => { gen.current += 1; };
     }, [caseId]);
-    useEffect(() => load(), [load]);
+    useEffect(() => { setLoading(true); setMsgs([]); return load(); }, [load]);
 
-    // The lawyer replies while this page is open: show it.
+    // The lawyer replies while this page is open, or the live connection came
+    // back (2026-12-09): read again.
     useEffect(() => onNotification((n) => {
-        if (n.type === "case_message" && n.payload?.case_id === caseId) load();
+        if (n.type === "live_reconnected" || (n.type === "case_message" && n.payload?.case_id === caseId)) load();
     }), [caseId, load]);
 
     const send = async () => {
@@ -2674,31 +2755,50 @@ function PageCommunication({ caseId, activeCase }) {
         if (!text || sending || !caseId) return;
         setSending(true);
         setSendError(null);
-        const { data, error } = await apiSendMessage(caseId, text);
+        // The same words after a lost reply keep their key, so the server
+        // returns the stored message instead of a second one (2026-12-09).
+        const key = pendingKey.current?.text === text ? pendingKey.current.key : newMsgKey();
+        pendingKey.current = { text, key };
+        const { data, error } = await apiSendMessage(caseId, text, key);
         setSending(false);
         if (error || !data) {
             // Nothing was delivered: keep the text and say why.
             setSendError(error?.message || "Your message was not sent. Try again.");
             return;
         }
-        setMsgs(p => [...p, toMsg(data)]);
+        pendingKey.current = null;
+        stick.current = true;
+        setMsgs(p => [...p.filter(m => m.id !== data._id), { ...toMsg(data), justSent: true }]);
         setInput("");
     };
 
-    const lawyerName = [...msgs].reverse().find(m => m.from === "lawyer" && m.name)?.name;
+    // The CURRENT lawyer, by the case's lawyer (2026-12-09): the last lawyer
+    // who wrote could be one who has since left.
+    const currentLawyer = activeCase?.lawyerId || null;
+    const lawyerName = [...msgs].reverse().find(m => m.from === "lawyer" && m.name
+        && (!currentLawyer || m.lawyerId === currentLawyer || m.lawyerId === null))?.name;
     const hasLawyer = !!activeCase?.lawyerAssigned;
     const closed = ["closed", "dismissed"].includes(activeCase?.status);
     // Client messages after the lawyer's last reply: what is still waiting.
     const lastLawyer = msgs.map(m => m.from).lastIndexOf("lawyer");
-    const waiting = msgs.slice(lastLawyer + 1).filter(m => m.from === "client");
+    // Only what is waiting for the CURRENT lawyer counts (2026-12-09).
+    const waiting = msgs.slice(lastLawyer + 1).filter(m => m.from === "client"
+        && (!currentLawyer || !m.lawyerId || m.lawyerId === currentLawyer));
     const QUICK = ["Thank you", "When is the next hearing?", "I have uploaded the file"];
     // Date separators: one per PKT day.
     let lastDay = null;
+    let lastOwner;
     const rows = msgs.map(m => {
         const day = m.at ? formatPkt(m.at, { day: "numeric", month: "short", year: "numeric" }) : null;
         const sep = day && day !== lastDay ? day : null;
         if (day) lastDay = day;
-        return { m, sep };
+        // Who the conversation was with (2026-12-09): a previous lawyer's
+        // messages sat in one stream with the current one's, unmarked.
+        const owner = m.lawyerId && currentLawyer && m.lawyerId !== currentLawyer ? "previous" : "current";
+        const who = owner !== lastOwner && (owner === "previous" || lastOwner === "previous")
+            ? (owner === "previous" ? "Earlier messages, with a previous lawyer" : "With your current lawyer") : null;
+        lastOwner = owner;
+        return { m, sep, who };
     });
     const mine = { background: "color-mix(in srgb, var(--brand-text, #5EE6B0) 18%, var(--surface-2, #0F2429))", border: "1px solid color-mix(in srgb, var(--brand-text, #5EE6B0) 35%, transparent)" };
     const theirs = { background: "var(--surface-2, #0F2429)", border: `1px solid ${t.border}` };
@@ -2715,9 +2815,13 @@ function PageCommunication({ caseId, activeCase }) {
                 </div>
                 {waiting.length > 0 && <CaseBadge b={{ icon: "●", text: `${waiting.length} awaiting reply`, color: t.warn }} />}
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "18px 22px", minHeight: 320, maxHeight: 520, overflowY: "auto" }}>
+            <div ref={listRef} onScroll={onListScroll} data-chat-list style={{ display: "flex", flexDirection: "column", gap: 10, padding: "18px 22px", minHeight: 320, maxHeight: 520, overflowY: "auto" }}>
                 {loading && <div style={{ fontSize: 13, color: t.textMuted }}>Loading messages…</div>}
-                {!loading && loadError && (
+                {!loading && loadError && msgs.length > 0 && (
+                    <div role="status" style={{ fontSize: 12.5, color: t.textMuted }}>Could not refresh — these messages may be out of date.
+                        <button type="button" onClick={load} style={{ marginLeft: 8, height: 28, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontWeight: 700, ...TEAL_TONAL }}>Retry</button></div>
+                )}
+                {!loading && loadError && msgs.length === 0 && (
                     <div role="alert" style={{ fontSize: 13, color: t.danger || "#e8526a" }}>
                         {loadError} <button type="button" onClick={load} style={{ marginLeft: 8, height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontWeight: 700, ...TEAL_TONAL }}>Retry</button>
                     </div>
@@ -2730,18 +2834,18 @@ function PageCommunication({ caseId, activeCase }) {
                         {hasLawyer ? "Ask your lawyer anything about this case." : "You can message once a lawyer has taken your case."}
                     </div>
                 )}
-                {rows.map(({ m, sep }) => (
+                {rows.map(({ m, sep, who }) => (
                     <div key={m.id} style={{ display: "contents" }}>
+                        {who && <span data-chat-owner style={{ alignSelf: "center", margin: "8px 0 2px", fontSize: 12, fontWeight: 700, color: t.textMuted }}>{who}</span>}
                         {sep && <span style={{ alignSelf: "center", margin: "6px 0", padding: "3px 12px", borderRadius: 999, fontSize: 11.5, fontWeight: 700, color: t.textMuted, ...NEUTRAL_FILL }}>{sep}</span>}
                         <div data-chat-msg={m.from} style={{ alignSelf: m.from === "client" ? "flex-end" : "flex-start", maxWidth: "72%" }}>
                             <div style={{ padding: "10px 14px", borderRadius: 16, borderBottomRightRadius: m.from === "client" ? 4 : 16, borderBottomLeftRadius: m.from === "client" ? 16 : 4,
-                                ...(m.from === "client" ? mine : theirs), color: t.text, fontSize: 14, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.text}</div>
+                                ...(m.from === "client" ? mine : theirs), color: t.text, fontSize: 14, lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Linkified text={m.text} /></div>
                             <div style={{ fontSize: 11.5, color: t.textMuted, marginTop: 4, textAlign: m.from === "client" ? "right" : "left" }}>
                                 {m.from === "lawyer" ? (m.name || "Your lawyer") : "You"} · {m.time || m.date}</div>
                         </div>
                     </div>
                 ))}
-                <div ref={endRef} />
             </div>
             <div style={{ padding: "12px 20px 14px", borderTop: `1px solid ${t.border}` }}>
                 {closed ? (
@@ -2753,9 +2857,12 @@ function PageCommunication({ caseId, activeCase }) {
                         {QUICK.map(q => <button key={q} type="button" data-quick-reply onClick={() => { setInput(q); setSendError(null); }}
                             style={{ height: 30, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 600, ...NEUTRAL_FILL }}>{q}</button>)}
                     </div>
-                    <form onSubmit={e => { e.preventDefault(); send(); }} style={{ display: "flex", gap: 8 }}>
-                        <input value={input} onChange={e => { setInput(e.target.value); setSendError(null); }} placeholder={`Ask your lawyer a question…`} aria-label="Write a message"
-                            style={{ flex: 1, height: 44, boxSizing: "border-box", padding: "0 16px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.inputBg || "var(--surface-2, #0F2429)", color: t.text, fontSize: 14, outline: "none" }} />
+                    <form onSubmit={e => { e.preventDefault(); send(); }} style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                        {/* Several lines (2026-12-09): Enter sends, Shift+Enter is a new line. */}
+                        <textarea value={input} maxLength={4000} rows={2} onChange={e => { setInput(e.target.value); setSendError(null); }}
+                            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+                            placeholder={`Ask your lawyer a question… (Shift+Enter for a new line)`} aria-label="Write a message"
+                            style={{ flex: 1, minHeight: 44, maxHeight: 160, boxSizing: "border-box", padding: "10px 16px", borderRadius: 18, border: `1px solid ${t.border}`, background: t.inputBg || "var(--surface-2, #0F2429)", color: t.text, fontSize: 14, outline: "none", resize: "vertical", fontFamily: "inherit" }} />
                         <button type="submit" disabled={!input.trim() || sending}
                             style={{ ...boardBtn, height: 44, padding: "0 20px", ...MINT_BTN, opacity: !input.trim() || sending ? .6 : 1, cursor: !input.trim() || sending ? "default" : "pointer" }}>
                             <Icon name="send" size={16} /><span data-send-message>{sending ? "Sending…" : "Send"}</span></button>
@@ -2774,6 +2881,7 @@ function PageCommunication({ caseId, activeCase }) {
 // One page of appointments. The list pages now, so a first screen arrives
 // quickly and the rest is a click away rather than a silent truncation at 50.
 const APPT_PAGE_SIZE = 25;
+const APPT_AUTO_PAGES = 8;
 
 const CLIENT_CANCELLABLE = new Set(["pending", "confirmed"]);
 
@@ -2783,7 +2891,10 @@ const CLIENT_CANCELLABLE = new Set(["pending", "confirmed"]);
 const CANCEL_CUTOFF_HOURS = 2;
 // Times a client may ASK for when the lawyer has published no hours and the
 // server does not enforce hours -- the same grid the booking dialog offers.
-const REQUEST_DAY_TIMES = Array.from({ length: 24 }, (_, i) => {
+// 09:00-20:00 starts (2026-12-08): the server books a lawyer with no
+// published hours only between 9:00 and 21:00 PKT, and a 60-minute
+// meeting must END by 21:00 -- a 20:30 start was offered and refused.
+const REQUEST_DAY_TIMES = Array.from({ length: 23 }, (_, i) => {
     const m = 9 * 60 + i * 30;
     return `${String(Math.floor(m / 60)).padStart(2, "0")}:${m % 60 ? "30" : "00"}`;
 });
@@ -2828,6 +2939,12 @@ function ApptSuggestion({ appt, t, onReload, first }) {
     const [busy, setBusy] = useState(null);
     const [error, setError] = useState(null);
     if (appt.status !== "pending" || !s?.options?.length) return null;
+    // A suggested time that has passed can't be taken (2026-12-09); the asked-for
+    // time having passed no longer blocks the others — the server allows it.
+    const nowMs = Date.now();
+    const passed = o => new Date(o).getTime() <= nowMs;
+    const anyOpen = s.options.some(o => !passed(o));
+    const askedPassed = appt.scheduled_at && new Date(appt.scheduled_at).getTime() <= nowMs;
     const pick = async (when) => {
         if (busy) return;
         setBusy(when); setError(null);
@@ -2855,13 +2972,18 @@ function ApptSuggestion({ appt, t, onReload, first }) {
             {s.note && <div style={{ fontSize: 13, color: t.text, fontStyle: "italic", padding: "8px 12px", borderRadius: 10, background: t.inputBg }}>“{s.note}”</div>}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {s.options.map(o => (
-                    <button key={o} type="button" data-suggested-time={o} disabled={Boolean(busy)} onClick={() => pick(o)}
-                        style={{ ...hubBtn("ghost", t), borderColor: tint(t.primary, 55), opacity: busy && busy !== o ? 0.5 : 1 }}>
+                    <button key={o} type="button" data-suggested-time={o} data-passed={passed(o) || undefined} disabled={Boolean(busy) || passed(o)} onClick={() => pick(o)}
+                        title={passed(o) ? "This time has passed" : undefined}
+                        style={{ ...hubBtn("ghost", t), borderColor: tint(t.primary, 55), opacity: passed(o) || (busy && busy !== o) ? 0.5 : 1, textDecoration: passed(o) ? "line-through" : undefined }}>
                         {busy === o ? "Booking…" : formatPkt(o, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
                     </button>
                 ))}
             </div>
-            <div style={{ fontSize: 12, color: t.textMuted }}>None of these work? Keep your time and wait, change it below, or cancel the request.</div>
+            <div style={{ fontSize: 12, color: t.textMuted }} data-suggestion-hint>{!anyOpen
+                ? "All the suggested times have passed. Cancel this request and book a new time."
+                : askedPassed
+                    ? "The time you asked for has passed. Pick one of these, or cancel the request."
+                    : "None of these work? Keep your time and wait, change it below, or cancel the request."}</div>
             {error && <div role="alert" style={{ fontSize: 12.5, color: t.danger }}>{error}</div>}
         </section>
     );
@@ -2892,7 +3014,9 @@ function ApptMoveProposal({ appt, t, onReload, first }) {
         setOpen(false); setDate(""); setNote("");
         if (onReload) await onReload();
     };
-    const slots = Array.from({ length: 28 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+    // Same 09:00-20:00 starts as booking (2026-12-08): the server now applies
+    // the booking rule to a proposed move, so 08:00 / 20:30+ were dead options.
+    const slots = REQUEST_DAY_TIMES;
     const field = { height: 40, width: "100%", boxSizing: "border-box", padding: "0 10px", borderRadius: 9, border: "1px solid " + t.border, background: t.inputBg, color: t.text, fontSize: 13, fontFamily: "inherit" };
     if (p) return (
         <div data-move-proposal={p.by} style={{ marginTop: 10, padding: "12px 14px", borderRadius: 12, border: `1px solid ${t.primary}55`, background: `${t.primary}12`, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -2920,7 +3044,7 @@ function ApptMoveProposal({ appt, t, onReload, first }) {
             <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}>Propose a new time</div>
             <div style={{ fontSize: 12, color: t.textMuted, lineHeight: 1.5 }}>{first} accepts or declines. Until then your appointment stays at its current time.</div>
             <div style={{ display: "flex", gap: 8 }}>
-                <input type="date" aria-label="New date (PKT)" value={date} min={pktToday()} onChange={e => setDate(e.target.value)} style={field} />
+                <input type="date" aria-label="New date (PKT)" value={date} min={pktToday()} max={pktMaxDate(BOOKING_HORIZON_DAYS)} onChange={e => setDate(e.target.value)} style={field} />
                 <select aria-label="New time (PKT)" value={time} onChange={e => setTime(e.target.value)} style={{ ...field, width: 110 }}>
                     {slots.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
@@ -2964,7 +3088,11 @@ function RescheduleAppointment({ appt, t, onReload, error, setError }) {
                     // declines, exactly as when booking. Enforced, or not said,
                     // there is no time to offer.
                     if (data.enforced === false) {
-                        setSlots({ state: "ready", requestable: true, times: REQUEST_DAY_TIMES.filter(x => !isPktSlotPast(date, x)) });
+                        // The server's free times for the day when it sent them
+                        // (appointments, hearings, diary taken out), else the grid.
+                        const rt = (data.days.find(d => d.date === date) || data.days[0] || {}).request_times;
+                        const base = Array.isArray(rt) ? rt : REQUEST_DAY_TIMES;
+                        setSlots({ state: "ready", requestable: true, times: base.filter(x => !isPktSlotPast(date, x)) });
                     } else {
                         setSlots({ state: "unconfigured", times: [] });
                     }
@@ -2991,6 +3119,8 @@ function RescheduleAppointment({ appt, t, onReload, error, setError }) {
     }, [slots]);
 
     if (!CLIENT_RESCHEDULABLE.has(appt.status)) return null;
+    // The server refuses to move a request once its time has come (2026-12-09).
+    if (appt.scheduled_at && new Date(appt.scheduled_at).getTime() <= Date.now()) return null;
 
     const begin = () => {
         setError(appt.id, null);
@@ -3145,8 +3275,8 @@ function RescheduleAppointment({ appt, t, onReload, error, setError }) {
             <div style={{ fontSize: 12, color: t.textMuted, lineHeight: 1.5, marginBottom: 10 }}>
                 Times are Pakistan Standard Time, on the hour or half hour. Your
                 lawyer has not accepted this request yet, so moving it does not
-                need their approval — but it can only be changed up to{" "}
-                {CANCEL_CUTOFF_HOURS} hours before the current time.
+                need their approval. It can be changed until the requested time
+                begins.
             </div>
             {error && (
                 <div role="alert" style={{ marginBottom: 10, fontSize: 12, color: t.danger, fontWeight: 600 }}>
@@ -3156,7 +3286,7 @@ function RescheduleAppointment({ appt, t, onReload, error, setError }) {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
                 <label style={{ flex: "1 1 150px", display: "flex", flexDirection: "column", gap: 4 }}>
                     <span style={{ fontSize: 11, color: t.textMuted, fontWeight: 600 }}>Date (PKT)</span>
-                    <input type="date" value={date} min={pktToday()}
+                    <input type="date" value={date} min={pktToday()} max={pktMaxDate(BOOKING_HORIZON_DAYS)}
                         onChange={e => setDate(e.target.value)}
                         disabled={busy} style={field} />
                 </label>
@@ -3256,6 +3386,10 @@ const OUTCOME_GRACE_HOURS = 2;
 
 function reportableCategory(appt) {
     if (appt.status === "no_show") return "incorrect_no_show";
+    // The lawyer said they couldn't attend / it didn't take place (2026-12-09).
+    if (appt.status === "cancelled" && ["lawyer_no_show", "did_not_take_place"].includes(appt.outcome_code)) {
+        return "incorrect_outcome";
+    }
     if (appt.status === "confirmed" && appt.end_at) {
         const ended = new Date(appt.end_at);
         if (Number.isFinite(ended.getTime())
@@ -3272,6 +3406,9 @@ const CATEGORY_PROMPT = {
     outcome_not_recorded:
         "Tell us what happened. This consultation has finished and no outcome "
         + "has been recorded.",
+    incorrect_outcome:
+        "Tell us what happened. Your lawyer recorded that the consultation "
+        + "did not take place.",
 };
 
 const MAX_STATEMENT = 2000;
@@ -3725,10 +3862,20 @@ function CancellationDetail({ appt, t }) {
 const clientThreadPalette = (t) => ({
     text: t.text, muted: t.textMuted, faint: t.textFaint, border: t.border, surface: t.card,
     input: t.inputBg, primary: t.primary, onPrimary: "#06211a", danger: t.danger, mine: `${t.primary}22`,
+    // Filled secondary buttons on the client (2026-12-09).
+    quiet: t.inputBg,
 });
 function ApptMessages({ appt, t, open, onOpenChange }) {
     const name = appt.lawyer_name || "your lawyer";
     const first = String(name).split(" ")[0];
+    // An open thread reads its notices (2026-12-09).
+    const { notifications = [], markNotificationDone } = useCase();
+    useEffect(() => {
+        if (!open || !markNotificationDone) return;
+        notifications.filter(n => !n.done && !n.local && n.rawType === "appointment_message" && n.payload?.appointment_id === appt.id)
+            .forEach(n => markNotificationDone(n.id));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, appt.id, notifications.length]);
     if (appt.status === "pending") {
         return (
             <div data-thread-pending style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.5 }}>
@@ -3740,7 +3887,7 @@ function ApptMessages({ appt, t, open, onOpenChange }) {
         return (
             <button type="button" data-open-thread onClick={() => onOpenChange(true)}
                 style={{ alignSelf: "flex-start", minHeight: 40, padding: "0 16px", borderRadius: 10, cursor: "pointer",
-                    border: `1px solid ${t.border}`, background: "transparent", color: t.text,
+                    border: `1px solid ${t.border}`, background: t.inputBg, color: t.text,
                     fontSize: 13, fontWeight: 700, fontFamily: "inherit" }}>
                 {appt.status === "confirmed" ? `Message ${first}` : "View messages"}
             </button>
@@ -3748,7 +3895,7 @@ function ApptMessages({ appt, t, open, onOpenChange }) {
     }
     return (
         <AppointmentThread appointmentId={appt.id} palette={clientThreadPalette(t)} counterpart={first}
-            title={`Messages with ${name}`} onClose={() => onOpenChange(false)} />
+            title={`Messages with ${name}`} onClose={() => onOpenChange(false)} refreshKey={appt.status} />
     );
 }
 
@@ -3928,7 +4075,7 @@ function CancelAppointment({ appt, t, onReload, error, setError, onMessage = nul
                 {onMessage && (
                     <button type="button" data-cutoff-message onClick={onMessage}
                         style={{ marginTop: 8, minHeight: 40, padding: "0 16px", borderRadius: 10, cursor: "pointer",
-                            border: `1px solid ${t.primary}66`, background: "transparent", color: t.primary,
+                            border: `1px solid ${t.primary}66`, background: `${t.primary}1F`, color: t.primary,
                             fontSize: 13, fontWeight: 700, fontFamily: "inherit" }}>
                         Message lawyer
                     </button>
@@ -4041,7 +4188,16 @@ function useHireRequests(dep) {
         const load = () => Promise.resolve().then(() => listEngagements()).then(res => {
             if (off || !res || res.error || !Array.isArray(res.data)) return;
             const map = {};
-            for (const e of res.data) if (e.appointment_id) map[e.appointment_id] = e;
+            for (const e of res.data) {
+                if (e.appointment_id) map[e.appointment_id] = e;
+                // A case meeting with the case's own lawyer (2026-12-09) is
+                // never the hire's consultation: keyed by case + lawyer so it
+                // shows "Open case" instead of a "Hire" the server refuses.
+                if (e.case_id && e.lawyer_id) {
+                    const k = `case:${e.case_id}:${e.lawyer_id}`;
+                    if (!map[k] || e.status === "accepted" || e.status === "completed") map[k] = e;
+                }
+            }
             setByAppt(map);
         }).catch(() => {});
         load();
@@ -4130,7 +4286,7 @@ function ClientJoinVideo({ appt, t, onMessage = null }) {
     const now = Date.now();
     const live = +start <= now && now < +end;
     return (<>
-        <VideoJoin apptId={appt._id || appt.id} status={appt.status} mode={appt.mode} accent="#13806b" muted={t.textMuted} danger={t.danger}
+        <VideoJoin apptId={appt._id || appt.id} status={appt.status} mode={appt.mode} scheduledAt={appt.scheduled_at} accent="#13806b" muted={t.textMuted} danger={t.danger}
             dark={t.mode !== "light"} otherName={first} onPreJoin={() => setOpen(true)} />
         {open && (
             <PreJoinModal
@@ -4376,6 +4532,33 @@ function AppointmentsHub(props) {
     const [openId, setOpenId] = useState(focusId);
     // A new ?appointment= (another booking, a notification) opens that one.
     useEffect(() => { if (focusId) setOpenId(focusId); }, [focusId]);
+    // Times on this page move with the clock (2026-12-09): countdowns, which
+    // tab a meeting is under, and the two-hour cancel cutoff froze at render.
+    const [, setClock] = useState(0);
+    useEffect(() => {
+        const id = setInterval(() => setClock(c => c + 1), 30000);
+        return () => clearInterval(id);
+    }, []);
+    // An appointment that is not in the loaded page -- an older one from a
+    // notification or a link, or one reached by "Load more" before a reload
+    // reset the list -- is read on its own (2026-12-09) rather than the page
+    // silently falling back to the list.
+    const [single, setSingle] = useState(null);   // { id, appt } | { id, missing: true }
+    const inList = openId ? appointments.some(a => a.id === openId) : false;
+    // Re-read whenever the list is re-read (an action on it reloads the list),
+    // keeping the old copy on screen meanwhile so nothing flickers.
+    const readFor = useRef(null);
+    useEffect(() => {
+        if (!openId || inList || loading) return undefined;
+        if (single?.id === openId && readFor.current === appointments) return undefined;
+        readFor.current = appointments;
+        let off = false;
+        apiGetAppointment(openId).then(({ data, error }) => {
+            if (off) return;
+            setSingle(error || !data ? { id: openId, missing: true } : { id: openId, appt: { ...data, id: data.id || data._id || openId } });
+        });
+        return () => { off = true; };
+    }, [openId, inList, loading, appointments, single?.id]);
     const [tab, setTab] = useState("upcoming");
     const [q, setQ] = useState("");
     const [fStatus, setFStatus] = useState("all");
@@ -4396,6 +4579,8 @@ function AppointmentsHub(props) {
     // consultation shows where its request stands instead of offering "Hire"
     // again, which the server would refuse (one attempt per consultation).
     const engByAppt = useHireRequests(`${appointments.length}:${hireVersion}`);
+    const engFor = a => (a && (engByAppt[a.id]
+        || (a.case_meeting && a.case_id ? engByAppt[`case:${a.case_id}:${a.lawyer_id}`] : null))) || null;
     // Lawyers this client has already reviewed: their front card drops the
     // Review button. Unknown (not asked yet, or the check failed) keeps it --
     // the dialog itself then says "already reviewed".
@@ -4414,13 +4599,25 @@ function AppointmentsHub(props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [reviewKey]);
     const hireDialog = hireFor && (
-        <HireDialog appt={hireFor} engagement={engByAppt[hireFor.id] || null} t={t}
+        <HireDialog appt={hireFor} engagement={engFor(hireFor)} t={t}
             onClose={() => setHireFor(null)} onChanged={() => setHireVersion(v => v + 1)} />
     );
-    const opened = openId ? appointments.find(a => a.id === openId) : null;
+    const opened = openId ? (appointments.find(a => a.id === openId)
+        || (single?.id === openId && single.appt ? single.appt : null)) : null;
+    const back = () => {
+        setOpenId(null); setThreadFor(null);
+        // Drop ?appointment= / ?thread= so the same link or notice opens it again.
+        try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("appointment") || url.searchParams.has("thread")) {
+                url.searchParams.delete("appointment"); url.searchParams.delete("thread");
+                window.history.replaceState(window.history.state, "", url.pathname + (url.search || ""));
+            }
+        } catch { /* no URL to tidy */ }
+    };
     if (opened) return (<>
-        <AppointmentDetail {...props} appt={opened} engagement={engByAppt[opened.id] || null}
-            openThread={props.openThreadId === opened.id || threadFor === opened.id} onBack={() => { setOpenId(null); setThreadFor(null); }} onHire={a => setHireFor(a)} />
+        <AppointmentDetail {...props} appt={opened} engagement={engFor(opened)}
+            openThread={props.openThreadId === opened.id || threadFor === opened.id} onBack={back} onHire={a => setHireFor(a)} />
         {hireDialog}
     </>);
 
@@ -4472,7 +4669,7 @@ function AppointmentsHub(props) {
     // terms to answer. "Hire request sent" waits on the lawyer, so it stays in
     // Past (its row button opens the request), not here.
     const nextSteps = past.filter(a => isRecentCompleted(a)
-        && NEXT_STEP_STATES.has(engByAppt[a.id]?.status || "none")).slice(0, 2);
+        && NEXT_STEP_STATES.has(engFor(a)?.status || "none")).slice(0, 2);
 
     const PAST_BLUE = CASE_MEETING_BLUE;
     const ico = d => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
@@ -4484,7 +4681,7 @@ function AppointmentsHub(props) {
         cancelled: <><circle cx="12" cy="12" r="8.5" /><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" /></>,
     };
     const stats = [
-        ["total", "Total", t.textMuted, appointments.length, null],
+        ["total", "Total", t.textMuted, Number.isInteger(total) ? total : appointments.length, null],
         ["upcoming", "Upcoming", t.primary, upcoming.length, "upcoming"],
         ["waiting", "Waiting for lawyer", t.warn, waiting.length, "waiting"],
         ["past", "Past", PAST_BLUE, past.length, "past"],
@@ -4535,7 +4732,7 @@ function AppointmentsHub(props) {
             {nextSteps.length > 0 && (
                 <section aria-label="After your consultation" data-next-steps style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {nextSteps.map(appt => {
-                        const e = engByAppt[appt.id] || null;
+                        const e = engFor(appt);
                         const [title, sub, href, cta, kind] = hireAction(appt, e);
                         const first = String(appt.lawyer_name || "your lawyer").split(" ")[0];
                         return (
@@ -4655,7 +4852,7 @@ function AppointmentsHub(props) {
                                     const videoJoinable = !joinable && video && appt.status === "confirmed" && appt.mode === "video" && !apptEnded(appt);
                                     const end = appt.end_at || new Date(at(appt) + (appt.duration_minutes || 60) * 60000).toISOString();
                                     const line = lawyerLine(appt);
-                                    const eng = engByAppt[appt.id] || null;
+                                    const eng = engFor(appt);
                                     const rebook = appt.status === "cancelled" || appt.status === "expired" || (appt.status === "pending" && apptEnded(appt));
                                     return (
                                         <tr key={appt.id} data-hub-row={appt.id} data-case-meeting={appt.case_meeting || undefined} className="hub-tr" title="Open appointment"
@@ -4966,7 +5163,7 @@ function AppointmentDetail({ appt, t, onBack, onReload, cancelErrors, setCancelE
                     {live && appt.mode === "phone" && (
                         <section aria-label="Phone" data-mode-panel="phone" style={{ ...box, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 16, borderColor: upcomingConfirmed ? tint("#6ADDEB", 40) : t.border }}>
                             {panelHead("phone", upcomingConfirmed ? `Phone consultation · starts ${untilWords(appt.scheduled_at)}` : "Phone consultation",
-                                upcomingConfirmed ? `${first} will call you at the scheduled time. Keep your phone free.` : "The lawyer's number appears here once they confirm.", "#6ADDEB")}
+                                upcomingConfirmed ? `${first} will call you at the scheduled time. Keep your phone free.` : "Agree the number with your lawyer in the messages once they confirm.", "#6ADDEB")}
                             {upcomingConfirmed && (c.phone ? (<>
                                 {field("phone", "Lawyer's number", c.phone, "phone",
                                     <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} style={{ ...hubBtn("prim", t), height: 36 }}>Call</a>)}
@@ -5150,7 +5347,11 @@ const AppointmentsPage = ({ standalone, ...props }) => <AppointmentsHub {...prop
 export default function Module7({ isDark, standalone = null }) {
     const t = clientThemeOnTokens(isDark ? DARK : LIGHT);
     const isMobile = useIsMobile();
-    const { appointmentMilestones } = useCase();
+    const { appointmentMilestones, refreshAppointments } = useCase();
+    // The client's own cancel / move / accepted new time sends them no
+    // notice, so Overview's "Next appointment" stayed old (2026-12-09).
+    const refreshShared = useRef(refreshAppointments);
+    refreshShared.current = refreshAppointments;
     const [page, setPage] = useState(standalone || "overview");
     // Opened on one appointment (?appointment=<id>, after booking). Read
     // through the router: after router.push from the booking dialog,
@@ -5370,12 +5571,25 @@ export default function Module7({ isDark, standalone = null }) {
                 return false;
             }
 
-            setApiAppointments(items);
+            // The hub's Upcoming / Past / Cancelled counts and empty states
+            // were worked out from the first page only (2026-12-09): read the
+            // rest too, up to APPT_AUTO_PAGES pages. Load more covers beyond.
+            let all = items, lastPage = 1;
+            const pages = Number.isInteger(data?.pages) ? data.pages : 1;
+            for (let p = 2; p <= Math.min(pages, APPT_AUTO_PAGES); p++) {
+                const more = await listAppointments({ page: p, page_size: APPT_PAGE_SIZE });
+                if (more.error || !Array.isArray(more.data?.items)) break;
+                const seen = new Set(all.map(a => a?.id));
+                all = [...all, ...more.data.items.filter(a => a?.id === undefined || !seen.has(a.id))];
+                lastPage = p;
+            }
+            setApiAppointments(all);
+            Promise.resolve().then(() => refreshShared.current?.()).catch(() => {});
             // PAGING METADATA, recorded from the response rather than guessed.
             // `pages` is the server's own count; a short page is NOT treated as
             // the end, because rows can be removed between requests and "that
             // is everything" would then be a claim the server never made.
-            setApptPage(1);
+            setApptPage(lastPage);
             setApptPages(Number.isInteger(data?.pages) ? data.pages : null);
             setApptTotal(Number.isInteger(data?.total) ? data.total : null);
             setApptRefreshError(null);
@@ -5639,7 +5853,6 @@ export default function Module7({ isDark, standalone = null }) {
         ::-webkit-scrollbar{width:4px;height:4px;}
         ::-webkit-scrollbar-track{background:transparent;}
         ::-webkit-scrollbar-thumb{background:${t.accent};border-radius:2px;}
-        input[type=date],input[type=time]{color-scheme:${t.mode};}
         textarea::placeholder,input::placeholder{color:${t.textFaint};}
         @media (max-width:768px){
           .tracking-root [style*="grid-template-columns"]{grid-template-columns:1fr !important;}

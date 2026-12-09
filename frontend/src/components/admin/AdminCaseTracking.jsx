@@ -40,6 +40,9 @@ export const CaseTracking = ({ T, args }) => {
   const [view, setView]       = useState("table");
   // The dashboard opens "not moving" or "waiting for a lawyer" already filtered.
   const [stale, setStale]     = useState(Boolean(args?.stale));
+  // Opened from a lawyer's details: only that lawyer's cases (2026-12-09).
+  const [lawyerF, setLawyerF] = useState(args?.lawyerId ? { kind: "Lawyer", id: args.lawyerId, name: args.lawyerName || "this lawyer" }
+    : args?.clientId ? { kind: "Client", id: args.clientId, name: args.clientName || "this client" } : null);
   const [open, setOpen]       = useState(null);
   const [cases, setCases]     = useState([]);
   const [total, setTotal]     = useState(0);
@@ -57,13 +60,13 @@ export const CaseTracking = ({ T, args }) => {
   const fetchCases = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const { data, error } = await adminListCases({ page, pageSize: view === "board" ? 100 : perPage, status: sf !== "all" ? sf : undefined, search: search || undefined, stale });
+    const { data, error } = await adminListCases({ page, pageSize: view === "board" ? 100 : perPage, status: sf !== "all" ? sf : undefined, search: search || undefined, stale, lawyerId: lawyerF?.kind === "Lawyer" ? lawyerF.id : undefined, clientId: lawyerF?.kind === "Client" ? lawyerF.id : undefined });
     if (!error && data) { setCases(data.items || []); setTotal(data.total || 0); }
     else setLoadError(error?.message || "Could not load cases.");   // a failed load is not "no cases"
     setLoading(false);
-  }, [page, perPage, sf, search, view, stale]);
+  }, [page, perPage, sf, search, view, stale, lawyerF]);
   useEffect(() => { fetchCases(); }, [fetchCases]);
-  useEffect(() => { setPage(1); }, [sf, search, view, stale]);
+  useEffect(() => { setPage(1); }, [sf, search, view, stale, lawyerF]);
 
   // Exact counts per status (one small read each) for the pills and cards.
   const loadCounts = useCallback(async () => {
@@ -108,7 +111,9 @@ export const CaseTracking = ({ T, args }) => {
     const old = STALE_STATUSES.has(c.status) && d >= STALE_DAYS;
     return <span className="ak-chip" style={{ "--c": old ? "var(--ak-gold)" : "var(--ak-faint)" }} title="Days since the last update">{old ? "⏱ " : ""}{d} day{d === 1 ? "" : "s"}</span>;
   };
-  const grid = "124px minmax(150px,1.4fr) minmax(160px,1.3fr) 76px 100px 132px 84px";
+  // Like the Payments table (2026-12-09): 13.5px rows, a wide Client → Lawyer
+  // column, and a sideways scroll on a narrow window instead of cut names.
+  const grid = "112px minmax(166px,1.2fr) minmax(220px,1.7fr) 66px 96px 124px 84px";
   const pillItems = [["all", "All", counts.all, "#5B6B70"], ...ALL_STATUSES.map(s => [s, STATUS_META[s].label, counts[s], STATUS_META[s].color])];
 
   return (
@@ -125,14 +130,22 @@ export const CaseTracking = ({ T, args }) => {
         selects={[{ label: "Type", value: type, onChange: setType, options: [["all", "All types"], ...types.map(t => [t, t])] }]}
         onClear={() => { setSearch(""); setType("all"); setStale(false); setSf("all"); }} />
       <StatusPills value={sf} onChange={setSf} items={pillItems}
-        right={<>
-          <button type="button" className="ak-btn teal sm" onClick={downloadCsv} data-download><Ic d={IC.download} size={14} />Download</button>
-          <div role="group" aria-label="View" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--ak-card)", border: "1px solid var(--ak-line)" }}>
-            {[["table", "Table"], ["board", "Board"]].map(([k, l]) => (
-              <button key={k} type="button" aria-pressed={view === k} data-view={k} onClick={() => setView(k)} className={`ak-btn sm ${view === k ? "mint" : "fill"}`}>{l}</button>
-            ))}
+        right={(
+          // Download on the left, Table / Board on the right of their own line (2026-12-09).
+          <div style={{ flex: "1 1 100%", display: "flex", alignItems: "center", gap: 10 }}>
+            <button type="button" className="ak-btn teal sm" onClick={downloadCsv} data-download><Ic d={IC.download} size={14} />Download</button>
+            {lawyerF && (
+              <button type="button" className="ak-btn fill sm" data-lawyer-filter onClick={() => setLawyerF(null)} title="Show every case">
+                {lawyerF.kind}: {lawyerF.name} <Ic d={IC.x} size={13} />
+              </button>
+            )}
+            <div role="group" aria-label="View" style={{ marginLeft: "auto", display: "flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--ak-card)", border: "1px solid var(--ak-line)" }}>
+              {[["table", "Table"], ["board", "Board"]].map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={view === k} data-view={k} onClick={() => setView(k)} className={`ak-btn sm ${view === k ? "mint" : "fill"}`}>{l}</button>
+              ))}
+            </div>
           </div>
-        </>} />
+        )} />
 
       {loading ? <div className="ak-card ak-empty">Loading cases…</div>
         : loadError ? <div role="alert" className="ak-card ak-empty"><b style={{ color: "var(--ak-red)" }}>{loadError}</b><button className="ak-btn fill sm" onClick={fetchCases}>Retry</button></div>
@@ -159,13 +172,13 @@ export const CaseTracking = ({ T, args }) => {
             })}
           </div>
         ) : (
-          <section className="ak-tbl" data-cases-table>
-            <div className="ak-tr ak-th" style={{ "--g": grid }}><span>Case no.</span><span>Title</span><span>Client → Lawyer</span><span>Type</span><span>Last update</span><span>Status</span><span /></div>
+          <section className="ak-tbl" data-cases-table style={{ "--mw": "980px", fontSize: 13.5 }}>
+            <div className="ak-tr ak-th" style={{ "--g": grid }}><span>Case no.</span><span>Title</span><span>Client → Lawyer</span><span>Type</span><span>Last update</span><span>Status</span><span>Actions</span></div>
             {rows.map(c => (
               <div key={c._id} className="ak-tr" style={{ "--g": grid }} data-case-row={c._id}>
                 <span className="ak-mono" style={{ color: "var(--ak-teal-ink)" }}>{c.case_number || "—"}</span>
                 <span style={{ minWidth: 0 }}><b data-case-title title={c.title || ""} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", lineHeight: 1.3, overflowWrap: "anywhere" }}>{c.title || "Untitled case"}</b><span className="ak-faint">Filed {fmtDay(c.created_at)}</span></span>
-                <span style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.client_name || "—"} <span className="ak-faint">→</span> {c.lawyer_name || <span className="ak-faint">Not hired yet</span>}</span>
+                <span data-case-parties title={`${c.client_name || "—"} → ${c.lawyer_name || "Not hired yet"}`} style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.client_name || "—"} <span className="ak-faint">→</span> {c.lawyer_name || <span className="ak-faint">Not hired yet</span>}</span>
                 <span className="ak-faint">{c.case_type || "—"}</span>
                 <span>{age(c)}</span>
                 <span><span className="ak-chip" style={{ "--c": sm(c.status).color }}>{sm(c.status).label}</span></span>

@@ -11,13 +11,14 @@ import Ic from "./Ic.jsx";
 import { readProblem, PROBLEM_MAX_LENGTH } from "@/lib/problemFilters";
 import { DOCS_FONT } from "./documents/ui.jsx";
 import { Card, BtnPrimary, BtnOutline, ThemedInput, Badge } from "@/components/shared/shared.jsx";
+import { deleteMyReview } from "@/lib/api.js";
 import { searchLawyers, lawyerDirectoryCounts, matchLawyers, submitReview, getLawyerReviews, getReviewEligibility, bookAppointment, getBookableSlots, listCases, listHireConsultations, listEngagements, requestEngagement, createCase, confirmCase } from "@/lib/api.js";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { hireableCases as hireable, isDraftCase } from "@/lib/caseStatus.js";
 import { onNotification } from "@/lib/notificationTarget.js";
 import { listAllCases } from "@/lib/allCases.js";
 import { readIntakeValue, clearIntakeValue } from "@/lib/intakeStorage.js";
-import { pktToday, pktSlotToUtcISO, isPktSlotPast } from "@/lib/bookingTime.js";
+import { pktToday, pktSlotToUtcISO, isPktSlotPast, pktMaxDate, BOOKING_HORIZON_DAYS } from "@/lib/bookingTime.js";
 import { createBookingKeyHolder } from "@/lib/bookingIdempotency.js";
 
 const LeafletMap = dynamic(() => import("./LeafletMap"), {
@@ -434,13 +435,19 @@ const MAP_OPEN_CSS = `[data-map-open]{position:relative;display:inline-flex;alig
 
 /* Times a client may REQUEST from a lawyer with no published hours, while the
  * server does not enforce hours (it then accepts any 30-minute-aligned future
- * time and the lawyer confirms or declines). 09:00-20:30 PKT. */
+ * time and the lawyer confirms or declines). 09:00-20:00 PKT starts. */
 // The hire form's new-matter fields, matching the server's enums.
 const NEW_MATTER = "__new__";
 const MATTER_TYPES = [["civil", "Civil"], ["family", "Family"], ["criminal", "Criminal"], ["constitutional", "Constitutional"]];
 const MATTER_PROVINCES = [["punjab", "Punjab"], ["sindh", "Sindh"], ["kpk", "KPK"], ["balochistan", "Balochistan"], ["federal", "Islamabad (Federal)"]];
 
-const REQUEST_TIMES = Array.from({ length: 24 }, (_, i) => {
+// 09:00-20:00 starts (2026-12-08): the server books a lawyer with no
+// published hours only between 9:00 and 21:00 PKT, and a 60-minute
+// meeting must END by 21:00 -- a 20:30 start was offered and refused.
+// Shown on "Book" when the admin turned this lawyer's Appointments off.
+const APPT_OFF_TIP = "This lawyer isn't taking appointments in the app right now.";
+
+const REQUEST_TIMES = Array.from({ length: 23 }, (_, i) => {
     const m = 9 * 60 + i * 30;
     return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 });
@@ -452,9 +459,9 @@ const MLP_CSS = `.mlp-btn{height:42px;padding:0 18px;border-radius:12px;font:inh
 .mlp-btn:disabled{opacity:.55;cursor:not-allowed}
 .mlp-primary{border:0;color:var(--on-brand,#04212A);background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6));box-shadow:0 10px 22px -14px rgba(46,196,214,.8)}
 .mlp-primary:hover:not(:disabled){filter:brightness(1.1)}
-.mlp-outline{border:1px solid var(--mlp-line);background:transparent;color:var(--mlp-ink)}
+.mlp-outline{border:1px solid var(--mlp-line);background:color-mix(in srgb,var(--mlp-ink) 8%,transparent);color:var(--mlp-ink)}
 .mlp-outline:hover:not(:disabled){border-color:var(--mlp-accent);color:var(--mlp-accent);background:color-mix(in srgb,var(--mlp-accent) 8%,transparent)}
-.mlp-cancel{border:1px solid var(--mlp-line);background:transparent;color:var(--mlp-ink)}
+.mlp-cancel{border:1px solid var(--mlp-line);background:color-mix(in srgb,var(--mlp-ink) 8%,transparent);color:var(--mlp-ink)}
 .mlp-cancel:hover:not(:disabled){border-color:rgba(255,138,128,.55);color:#FF8A80;background:rgba(255,138,128,.08)}
 .mlp-full{width:100%}`;
 
@@ -514,6 +521,10 @@ const ModLawyers = () => {
     const [slots, setSlots] = useState([]);
     const [slotNotice, setSlotNotice] = useState("");
     const [slotsEnforced, setSlotsEnforced] = useState(false);
+    // A lawyer without published hours: the server's free request times for
+    // the day (their appointments, hearings and diary taken out). null = the
+    // server did not compute them, so the fixed grid is used (2026-12-08).
+    const [requestTimes, setRequestTimes] = useState(null);
     const [sortBy, setSortBy] = useState("Rating: High to Low");
     const [filters, setFilters] = useState({
         specialization: "All",
@@ -549,7 +560,9 @@ const ModLawyers = () => {
     // automatic match on page load does not keep asking for it.
     const [dismissedCaseId, setDismissedCaseId] = useState(null);
     const [showReviewForm, setShowReviewForm] = useState(false);
-    const [reviewStars, setReviewStars] = useState(5);
+    // No stars until the client picks some (2026-12-09): starting at 5 posted
+    // a 5-star rating for anyone who only typed a comment.
+    const [reviewStars, setReviewStars] = useState(0);
     const [reviewComment, setReviewComment] = useState("");
     const [reviewSubmitting, setReviewSubmitting] = useState(false);
     // Engagement (hire a lawyer) state
@@ -654,6 +667,9 @@ const ModLawyers = () => {
             fee: lp.hourly_rate || null,          // null = not set
             rating: lp.rating || 0,
             avail: !!lp.availability,
+            // The admin turned this lawyer's Appointments off (2026-12-08): the
+            // server refuses a booking, so "Book" is disabled with the reason.
+            apptOff: Array.isArray(raw.modules_off) && raw.modules_off.includes("appointments"),
             reviews: lp.total_reviews || 0,
             // null, never a generated placeholder. This field is displayed as a
             // BAR COUNCIL REGISTRATION NUMBER for a real, KYC-verified advocate,
@@ -832,7 +848,7 @@ const ModLawyers = () => {
         reviewOpenFor.current = null;
         setShowReviewForm(asked);
         setReviewComment("");
-        setReviewStars(5);
+        setReviewStars(0);
     }, [selectedLawyer]);
     useEffect(() => {
         const id = selectedLawyer?._id;
@@ -858,22 +874,27 @@ const ModLawyers = () => {
     // is what lets the profile distinguish "not loaded" from "none", rather
     // than telling a client that a lawyer with five reviews has none.
     const [reviews, setReviews] = useState(null);
+    // A review row for the profile; the date is Pakistan's (2026-12-09).
+    const toReviewRow = (r) => ({
+        user: r.reviewer,
+        rating: r.stars,
+        text: r.comment || "",
+        date: r.created_at ? new Date(r.created_at).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" }) : "",
+    });
     useEffect(() => {
         const id = selectedLawyer?._id;
         if (!id) { setReviews(null); return; }
         let cancelled = false;
         setReviews(null);
+        setReviewsMore(null);
         getLawyerReviews(id).then(({ data, error }) => {
             if (cancelled) return;
             // On error `reviews` stays null, so the profile says the text is
             // unavailable rather than claiming there are none.
             if (!error && data) {
-                setReviews((data.items || []).map(r => ({
-                    user: r.reviewer,
-                    rating: r.stars,
-                    text: r.comment || "",
-                    date: r.created_at ? String(r.created_at).slice(0, 10) : "",
-                })));
+                setReviews((data.items || []).map(toReviewRow));
+                // More pages exist (2026-12-09): only the first ten were ever shown.
+                setReviewsMore((data.pages || 1) > 1 ? { next: 2, pages: data.pages } : null);
             }
         });
         return () => { cancelled = true; };
@@ -887,7 +908,7 @@ const ModLawyers = () => {
             return () => { cancelled = true; };
         }
         // A new day means a new set of times: the old pick is not one of them.
-        setSlotState("loading"); setSlots([]); setApptTime("");
+        setSlotState("loading"); setSlots([]); setApptTime(""); setRequestTimes(null);
         getBookableSlots(apptLawyer._id, { from: apptDate, duration_minutes: 60 })
             .then(({ data, error }) => {
                 if (cancelled) return;
@@ -903,6 +924,8 @@ const ModLawyers = () => {
                 setSlotsEnforced(Boolean(data.enforced));
                 setSlotNotice(data.message || "");
                 if (!data.configured) {
+                    const rt = ((data.days || [])[0] || {}).request_times;
+                    setRequestTimes(Array.isArray(rt) ? rt : null);
                     setSlotState("unconfigured");
                     setSlots([]);
                     return;
@@ -1141,7 +1164,7 @@ const ModLawyers = () => {
             if (linkAction === "review") reviewOpenFor.current = found._id;
             setSelectedLawyer(found);
             setActiveView("profile");
-            if (linkAction === "book" && found.avail) openBooking(found);
+            if (linkAction === "book" && found.avail && !found.apptOff) openBooking(found);
             if (linkAction === "review") {
                 setTimeout(() => {
                     try { document.querySelector("[data-review-form]")?.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* not in a browser */ }
@@ -1286,7 +1309,27 @@ const ModLawyers = () => {
     );
 
     // ── REVIEW SUBMISSION ─────────────────────────────────────────
+    const [reviewsMore, setReviewsMore] = useState(null);
+    const loadMoreReviews = async () => {
+        const id = selectedLawyer?._id;
+        if (!id || !reviewsMore) return;
+        const { data } = await getLawyerReviews(id, { page: reviewsMore.next });
+        if (!data) return;
+        setReviews(prev => [...(prev || []), ...(data.items || []).map(toReviewRow)]);
+        setReviewsMore(reviewsMore.next < (data.pages || 1) ? { next: reviewsMore.next + 1, pages: data.pages } : null);
+    };
+    // The client withdraws their own review (2026-12-09).
+    const removeMyReview = async (lawyerId) => {
+        if (!window.confirm("Remove your review of this lawyer? It will no longer count towards their rating.")) return;
+        const { error } = await deleteMyReview(lawyerId);
+        if (error) { toast.show(error.message || "Could not remove your review.", "error", 3500); return; }
+        toast.show("Your review was removed.", "success", 3000);
+        setReviewElig({ state: "ready", data: { can_review: true, already_reviewed: false, reason: null } });
+        setReviews(prev => prev);
+        setReviewEligSeq(n => n + 1);
+    };
     const submitUserReview = async (lawyerId) => {
+        if (reviewStars < 1) { toast.show("Pick a star rating first.", "warn", 2500); return; }
         if (!lawyerId || lawyerId.startsWith("api-")) {
             toast.show("Reviews can only be submitted for listed lawyers.", "warn", 3000);
             return;
@@ -1301,7 +1344,7 @@ const ModLawyers = () => {
             setReviewElig({ state: "ready", data: { can_review: false, already_reviewed: true, reason: "already_reviewed" } });
             setShowReviewForm(false);
             setReviewComment("");
-            setReviewStars(5);
+            setReviewStars(0);
         }
     };
 
@@ -1362,7 +1405,7 @@ const ModLawyers = () => {
             }
             // Only a time offered for this day. A default or a stale pick
             // would book a time the client never chose.
-            const offered = requestable ? REQUEST_TIMES : slots.map(s => s.local_time);
+            const offered = requestable ? (requestTimes || REQUEST_TIMES) : slots.map(s => s.local_time);
             if (!apptTime || !(slotState === "ready" || requestable) || !offered.includes(apptTime)) {
                 toast.show("Please choose one of the available times.", "warn", 3500);
                 return;
@@ -1542,8 +1585,8 @@ const ModLawyers = () => {
     };
 
     const consultLabel = (a) => {
-        const when = a.scheduled_at ? new Date(a.scheduled_at).toLocaleString(undefined,
-            { dateStyle: "medium", timeStyle: "short" }) : "Unknown date";
+        const when = a.scheduled_at ? new Date(a.scheduled_at).toLocaleString("en-GB",
+            { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" }) + " PKT" : "Unknown date";
         const forCase = a.case_id ? myCases.find(c => c._id === a.case_id) : null;
         return forCase ? `${when} — about ${forCase.title}` : when;
     };
@@ -1583,6 +1626,12 @@ const ModLawyers = () => {
             refreshHiring();
         } else if (caseId.startsWith("draft:")) {
             caseId = caseId.slice("draft:".length);
+            // Confirming here skips Legal Intake's last step -- the client's
+            // own category and name (2026-12-09): said, and asked, first.
+            if (!window.confirm("Hiring opens your draft case as it is now, with the category and name the analysis chose. To review them first, cancel and open it in Legal Intake. Continue?")) {
+                
+                return;
+            }
             setHireSubmitting(true);
             const { error } = await confirmCase(caseId);
             if (error) {
@@ -1764,7 +1813,7 @@ const ModLawyers = () => {
         if (!apptLawyer || typeof document === "undefined") return null;
         const requestable = slotState === "unconfigured" && !slotsEnforced;
         const times = requestable
-            ? REQUEST_TIMES.filter(tm => !isPktSlotPast(apptDate, tm))
+            ? (requestTimes || REQUEST_TIMES).filter(tm => !isPktSlotPast(apptDate, tm))
             : slots.map(sl => sl.local_time);
         const showTimes = (slotState === "ready" && slots.length > 0) || (requestable && times.length > 0);
         const initials = apptLawyer.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
@@ -1807,7 +1856,7 @@ const ModLawyers = () => {
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                         <button type="button" className="bk-cancel" onClick={() => setShowApptModal(false)}
                             style={{ height: 42, borderRadius: 12, border: `1px solid ${t.border}`, background: "transparent", color: t.text, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Back to lawyers</button>
-                        <button type="button" className="bk-send" data-view-appointment
+                        <button data-module-link="appointments" type="button" className="bk-send" data-view-appointment
                             onClick={() => { setShowApptModal(false); router.push(`/appointments${apptSent.id ? `?appointment=${encodeURIComponent(apptSent.id)}` : ""}`); }}
                             style={{ height: 42, borderRadius: 12, border: "none", background: "linear-gradient(135deg,#12897f,#1c9c66)", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>View my appointment</button>
                     </div>
@@ -1823,8 +1872,7 @@ const ModLawyers = () => {
 [data-booking-dialog] .bk-send:hover:not(:disabled){filter:brightness(1.1)}
 [data-booking-dialog] .bk-send:active:not(:disabled){transform:scale(.97)}
 [data-booking-dialog] .bk-x:hover{background:rgba(255,255,255,.08)!important;color:#fff!important}
-[data-booking-dialog] .bk-date::-webkit-calendar-picker-indicator{cursor:pointer;padding:4px;border-radius:6px;opacity:1;filter:invert(1) sepia(1) saturate(4) hue-rotate(95deg) brightness(1.05)}
-[data-booking-dialog] .bk-date::-webkit-calendar-picker-indicator:hover{background-color:rgba(255,255,255,.12)}`}</style>
+[data-booking-dialog] .bk-date::-webkit-calendar-picker-indicator{cursor:pointer;padding:4px;border-radius:6px;opacity:1}`}</style>
                     {/* Header */}
                     <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "18px 22px", borderBottom: `1px solid ${t.border}` }}>
                         <div aria-hidden="true" style={{ width: 44, height: 44, borderRadius: "50%", background: "linear-gradient(135deg,#12897f,#1c9c66)", display: "grid", placeItems: "center", fontSize: 15, fontWeight: 800, color: "#fff", flexShrink: 0 }}>{initials}</div>
@@ -1841,7 +1889,7 @@ const ModLawyers = () => {
                     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr)", gap: 0 }}>
                         <div style={{ padding: "18px 22px", borderRight: `1px solid ${t.border}` }}>
                             <label htmlFor="appt-date" style={lbl}>{step(1)}Date</label>
-                            <input id="appt-date" className="bk-date" type="date" value={apptDate} min={pktToday()} onChange={e => setApptDate(e.target.value)}
+                            <input id="appt-date" className="bk-date" type="date" value={apptDate} min={pktToday()} max={pktMaxDate(BOOKING_HORIZON_DAYS)} onChange={e => setApptDate(e.target.value)}
                                 style={{ width: "100%", height: 42, padding: "0 12px", borderRadius: 10, border: `1.5px solid ${apptDate ? t.primary : t.border}`, background: t.inputBg, color: t.text, fontSize: 13.5, outline: "none", boxSizing: "border-box", fontFamily: "inherit" }} />
 
                             {/* Time — whatever the SERVER says is bookable, never a
@@ -1884,7 +1932,13 @@ const ModLawyers = () => {
                                 <div style={{ fontSize: 12.5, color: t.textMuted }}>No times are available on this date. Try another day.</div>
                             )}
                             {requestable && times.length === 0 && (
-                                <div style={{ fontSize: 12.5, color: t.textMuted }}>No times are left today. Try another day.</div>
+                                <div data-no-times-today style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: t.textMuted }}>
+                                    <span style={{ flex: 1 }}>No times are left on this day (bookings run 9:00 AM – 9:00 PM). Pick another date.</span>
+                                    <button type="button" data-next-day onClick={() => {
+                                        const next = new Date(Date.parse(`${apptDate}T12:00:00+05:00`) + 86400000).toISOString().slice(0, 10);
+                                        setApptTime(""); setApptError(null); setApptDate(next);
+                                    }} style={{ height: 30, padding: "0 12px", borderRadius: 8, border: 0, background: t.primaryGlow, color: t.primary, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Next day →</button>
+                                </div>
                             )}
                             {showTimes && (
                                 <div role="group" aria-labelledby="appt-time-label"
@@ -1926,7 +1980,7 @@ const ModLawyers = () => {
                             </select>
 
                             <label htmlFor="appt-notes" style={{ ...lbl, marginTop: 16 }}>{step(5)}Notes <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 600 }}>(optional)</span></label>
-                            <textarea id="appt-notes" rows={2} value={apptDetails} onChange={e => setApptDetails(e.target.value)}
+                            <textarea id="appt-notes" rows={2} maxLength={1000} value={apptDetails} onChange={e => setApptDetails(e.target.value)}
                                 placeholder={`What should ${apptLawyer.name.split(" ")[0]} know before the call?`}
                                 style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1.5px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 13, outline: "none", resize: "none", boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.5 }} />
 
@@ -2032,7 +2086,7 @@ const ModLawyers = () => {
                     const sample = l._id?.startsWith("api-");
                     const book = (
                         <button type="button" className={`mlp-btn ${engState ? "mlp-primary" : "mlp-outline"}`} style={mlpVars}
-                            disabled={!l.avail || sample} onClick={() => openBooking(l)}>
+                            disabled={!l.avail || l.apptOff || sample} title={l.apptOff ? APPT_OFF_TIP : undefined} onClick={() => openBooking(l)}>
                             <Ic n="clock" s={15} c="currentColor" />Book Appointment
                         </button>
                     );
@@ -2048,11 +2102,11 @@ const ModLawyers = () => {
                                 <span style={{ fontSize: 13.5, color: t.textMuted, flex: "1 1 200px", minWidth: 0 }}>Book a consultation first, or ask {String(l.name || "this lawyer").split(" ")[0]} to take your case.</span>
                             )}
                             {engState === "accepted" && caseQ && (
-                                <button type="button" data-lawyer-message className="mlp-btn mlp-outline" style={mlpVars}
+                                <button data-module-link="tracking" type="button" data-lawyer-message className="mlp-btn mlp-outline" style={mlpVars}
                                     onClick={() => router.push(`/tracking?${caseQ}&tab=messages`)}>Message</button>
                             )}
                             {engState === "terms_proposed" && caseQ ? (
-                                <button type="button" data-lawyer-review-terms className="mlp-btn mlp-primary"
+                                <button data-module-link="tracking" type="button" data-lawyer-review-terms className="mlp-btn mlp-primary"
                                     onClick={() => router.push(`/tracking?${caseQ}&engagement=${encodeURIComponent(eng.id)}`)}>Review terms</button>
                             ) : book}
                             {!engState && (
@@ -2136,6 +2190,11 @@ const ModLawyers = () => {
                                     <p style={{ fontSize: 12, color: t.textDim, margin: 0, lineHeight: 1.6 }}>{r.text}</p>
                                 </div>
                             ))}
+                            {reviewsMore && (
+                                <button type="button" className="mlp-btn mlp-outline mlp-full" data-more-reviews style={{ ...mlpVars, marginBottom: 10 }} onClick={loadMoreReviews}>
+                                    Show more reviews
+                                </button>
+                            )}
 
                             {/* Write a Review */}
                             <div data-review-form data-review-state={reviewElig.state === "ready" ? (reviewElig.data.can_review ? "can" : reviewElig.data.already_reviewed ? "done" : "not-eligible") : reviewElig.state}
@@ -2148,7 +2207,10 @@ const ModLawyers = () => {
                                         <button type="button" className="mlp-btn mlp-outline" style={{ ...mlpVars, height: 34 }} onClick={() => setReviewEligSeq(n => n + 1)}>Retry</button>
                                     </div>
                                 ) : reviewElig.data.already_reviewed ? (
-                                    <div style={{ fontSize: 13, color: t.text, fontWeight: 700 }}>✓ Review submitted — thank you.</div>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: t.text, fontWeight: 700 }}>
+                                        <span style={{ flex: 1 }}>✓ Review submitted — thank you.</span>
+                                        <button type="button" className="mlp-btn mlp-outline" data-remove-review style={{ ...mlpVars, height: 34 }} onClick={() => removeMyReview(l._id)}>Remove my review</button>
+                                    </div>
                                 ) : !reviewElig.data.can_review ? (
                                     <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.5 }}>
                                         You can review {String(l.name || "this lawyer").split(" ")[0]} after a completed consultation with them, or once they have taken your case.
@@ -2171,16 +2233,20 @@ const ModLawyers = () => {
                                                     </svg>
                                                 </button>
                                             ))}
-                                            <span style={{ fontSize: 12, color: t.textMuted, marginLeft: 4 }}>{reviewStars} / 5</span>
+                                            <span style={{ fontSize: 12, color: t.textMuted, marginLeft: 4 }}>{reviewStars ? `${reviewStars} / 5` : "Pick a rating"}</span>
                                         </div>
-                                        <textarea value={reviewComment} onChange={e => setReviewComment(e.target.value)}
+                                        {/* What is public, said before writing (2026-12-09). */}
+                                        <div data-review-privacy style={{ fontSize: 12, color: t.textMuted, marginBottom: 6, lineHeight: 1.5 }}>
+                                            Your first name, surname initial, rating and comment are shown to everyone signed in. Keep it about the service — no case details, names or ID numbers.
+                                        </div>
+                                        <textarea value={reviewComment} onChange={e => setReviewComment(e.target.value)} maxLength={1000}
                                             placeholder="Share your experience with this lawyer…"
                                             style={{ width: "100%", minHeight: 72, padding: "8px 12px", borderRadius: 10, border: `1.5px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }} />
                                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
                                             <button type="button" className="mlp-btn mlp-cancel" style={mlpVars} onClick={() => setShowReviewForm(false)}>
                                                 Cancel
                                             </button>
-                                            <button type="button" className="mlp-btn mlp-primary" onClick={() => submitUserReview(l._id)} disabled={reviewSubmitting}>
+                                            <button type="button" className="mlp-btn mlp-primary" onClick={() => submitUserReview(l._id)} disabled={reviewSubmitting || reviewStars < 1}>
                                                 {reviewSubmitting ? "Submitting…" : "Submit Review"}
                                             </button>
                                         </div>
@@ -2336,7 +2402,7 @@ const ModLawyers = () => {
                         <label className="lm-search">
                             <Ic n="search" s={15} c="var(--faint)" />
                             <span style={{ position: "absolute", left: -9999 }}>Search lawyers</span>
-                            <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search lawyers…" tabIndex={mapPanelOpen ? 0 : -1} />
+                            <input type="search" maxLength={100} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search lawyers…" tabIndex={mapPanelOpen ? 0 : -1} />
                         </label>
                         <div role="group" aria-label="Layout" className="lm-seg">
                             <button type="button" aria-pressed={!grid} aria-label="List" title="List" onClick={() => setMapLayout("list")}>
@@ -2413,9 +2479,9 @@ const ModLawyers = () => {
                                     </a>
                                 )}
                             </div>
-                            <button type="button" className="lm-btn" style={{ flex: "none", width: "100%" }} disabled={!picked.avail}
-                                title={picked.avail ? undefined : "This lawyer is not taking new requests"}
-                                onClick={() => picked.avail && openBooking(picked)}>Book consultation</button>
+                            <button type="button" className="lm-btn" style={{ flex: "none", width: "100%" }} disabled={!picked.avail || picked.apptOff}
+                                title={picked.apptOff ? APPT_OFF_TIP : picked.avail ? undefined : "This lawyer is not taking new requests"}
+                                onClick={() => picked.avail && !picked.apptOff && openBooking(picked)}>Book consultation</button>
                         </div>
                     </div>
                 )}
@@ -2536,7 +2602,7 @@ const ModLawyers = () => {
                         </p>
                         <div className="lh-ai-row">
                             {!aiMatch && (!getCaseId() || matchKind === "case_draft") ? (
-                                <button type="button" className="lh-ai-btn" data-match-next={matchKind === "case_draft" ? "finish-intake" : "start-intake"}
+                                <button data-module-link="intake" type="button" className="lh-ai-btn" data-match-next={matchKind === "case_draft" ? "finish-intake" : "start-intake"}
                                     onClick={() => router.push("/intake")}>
                                     {matchKind === "case_draft" ? "Finish intake" : "Start intake (2 min)"}
                                     <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -2703,7 +2769,7 @@ const ModLawyers = () => {
                 <label className="lt-search">
                     <Ic n="search" s={17} c="var(--faint)" />
                     <span style={{ position: "absolute", left: -9999 }}>Search lawyers</span>
-                    <input ref={searchRef} type="search" value={query} onChange={e => setQuery(e.target.value)}
+                    <input ref={searchRef} type="search" maxLength={100} value={query} onChange={e => setQuery(e.target.value)}
                         placeholder="Search by name, specialization or city" />
                     {query
                         ? <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="lt-clear">×</button>
@@ -2896,9 +2962,9 @@ const ModLawyers = () => {
                             </div>
 
                             <div className="lc-actions" onClick={e => e.stopPropagation()}>
-                                <button type="button" className="lc-book" disabled={!l.avail}
-                                    title={l.avail ? undefined : "This lawyer is not taking new requests"}
-                                    onClick={() => { if (l.avail) openBooking(l); }}>
+                                <button type="button" className="lc-book" disabled={!l.avail || l.apptOff}
+                                    title={l.apptOff ? APPT_OFF_TIP : l.avail ? undefined : "This lawyer is not taking new requests"}
+                                    onClick={() => { if (l.avail && !l.apptOff) openBooking(l); }}>
                                     <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 11h18" /></svg>
                                     Book consultation
                                 </button>

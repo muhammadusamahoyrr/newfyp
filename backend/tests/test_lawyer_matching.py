@@ -1426,3 +1426,15 @@ async def test_an_unindexable_lawyer_has_no_fingerprint(pool):
     await get_users_col().update_one(
         {"_id": "LM-CRIM"}, {"$set": {"lawyer_profile.kyc_verified": False}})
     assert await profile_fingerprint("LM-CRIM") is None
+
+
+async def test_a_lawyer_not_taking_new_clients_is_not_matched(pool, monkeypatch):
+    """2026-12-08: "Not accepting" was only a disabled button; intake matching
+    still suggested the lawyer for a new case."""
+    from app.db.collections import get_users_col
+    from app.services import lawyer_service
+
+    _fake_hits(monkeypatch, [])
+    await get_users_col().update_one({"_id": "LM-CRIM"}, {"$set": {"lawyer_profile.availability": False}})
+    ids = {r["_id"] for r in (await lawyer_service.match_lawyers_for_case("LM-CASE"))["matches"]}
+    assert "LM-CRIM" not in ids

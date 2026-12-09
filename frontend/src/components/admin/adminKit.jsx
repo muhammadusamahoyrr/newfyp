@@ -92,8 +92,9 @@ button.ak-stat{cursor:pointer}button.ak-stat:hover{border-color:color-mix(in srg
 .ak-tog{width:38px;height:22px;border-radius:999px;border:0;padding:2px;background:var(--ak-fill);cursor:pointer;display:inline-flex;align-items:center;justify-content:flex-start;transition:background .2s}
 .ak-tog[aria-checked="true"]{background:var(--ak-brand);justify-content:flex-end}
 .ak-tog::after{content:"";width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
-.ak-scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:80}
-.ak-drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100%);background:var(--ak-pop);border-left:1px solid var(--ak-line-hi);box-shadow:-20px 0 40px -20px rgba(0,0,0,.6);padding:20px;overflow:auto;z-index:81;color:var(--ak-ink)}
+.ak-scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:990}
+/* 2026-12-09: a centred form, like Add user, not a right-side drawer. */
+.ak-drawer{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 40px));max-height:88vh;background:var(--ak-pop);border:1px solid var(--ak-line-hi);border-radius:18px;box-shadow:0 30px 80px -24px rgba(5,30,30,.55);padding:24px;overflow:auto;z-index:991;color:var(--ak-ink);box-sizing:border-box}
 .ak-drawer h2{margin:6px 0 8px;font-size:20px}
 .ak-kv{display:grid;grid-template-columns:140px 1fr;gap:9px 14px;margin:14px 0;font-size:13.5px}
 .ak-kv dt{color:var(--ak-faint)}.ak-kv dd{margin:0;font-weight:600}
@@ -187,7 +188,8 @@ export const StatusPills = ({ items, value, onChange, right, left }) => (
   </div>
 );
 
-/** Right-side drawer; Escape closes it. */
+/** A details form in the middle of the screen (2026-12-09; was a right-side
+ *  drawer). Escape or a click outside closes it. */
 export const Drawer = ({ open, onClose, children, label }) => {
   useEffect(() => {
     if (!open) return;

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Civil · Property form</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&amp;family=Literata:opsz,wght@7..72,500;7..72,600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E7A55}a:hover{color:#0B6447}
+.pg{width:1280px;box-sizing:border-box;padding:28px 40px;background:#EEF2F1;font-family:'Hanken Grotesk',system-ui,sans-serif;color:#1E2A2A}
+.card{box-sizing:border-box;padding:24px 30px;border-radius:24px;background:#FFFFFF;border:1px solid #DCE3E1;box-shadow:0 10px 30px -22px rgba(15,76,74,.35)}
+.lbl{font-size:12px;font-weight:800;letter-spacing:.08em;color:#4F5B59}
+.req{color:#C2410C}
+.opt{font-weight:500;color:#7A8583}
+.muted{color:#4F5B59}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{height:38px;padding:0 15px;border-radius:999px;border:0;background:#E6ECEA;color:#1E2A2A;font:600 13.5px 'Hanken Grotesk',sans-serif}
+.chip.on{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;font-weight:700}
+.inp{display:block;width:100%;box-sizing:border-box;height:44px;margin-top:8px;padding:0 12px;border-radius:12px;border:1px solid #C9D2CF;background:#FFFFFF;color:#1E2A2A;font:400 15px 'Hanken Grotesk',sans-serif}
+.q{font-size:14px;font-weight:700}
+.hint{font-size:12.5px;color:#4F5B59;margin-top:6px}
+.form{margin-top:14px;padding:18px;border-radius:18px;background:#FFFFFF;border:1.5px solid #CDEBDD;box-shadow:0 8px 22px -18px rgba(15,76,74,.4)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;margin-top:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 18px;margin-top:12px}
+.full{grid-column:1/-1}
+.cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:10px}
+.cat{position:relative;text-align:left;padding:12px 14px;border-radius:16px;border:1px solid #DCE3E1;background:#FFFFFF;font:inherit;color:#1E2A2A}
+.cat b{display:block;font-size:15px}
+.cat span{display:block;margin-top:2px;font-size:12.5px;color:#4F5B59}
+.cat.on{border:1.5px solid #3EC79A;background:linear-gradient(160deg,#DDF7EC,#F3FCF8)}
+.cat.on:after{content:'✓';position:absolute;top:10px;right:12px;width:20px;height:20px;border-radius:50%;background:#1c9c66;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center}
+.subs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border-radius:16px;background:#F3FAF7;border:1px solid #D5EDE3}
+.subs .chip{height:34px;font-size:13px}
+.tag{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#EEF2F1;color:#4F5B59;font-size:12px;font-weight:700}
+.tag.g{background:#E7F6EF;color:#0E7A55}
+.tag.ai{background:#EDE9FB;color:#4B3A8F}
+.btn{height:42px;padding:0 18px;border-radius:999px;border:0;background:#E6ECEA;color:#1E2A2A;font:700 14px 'Hanken Grotesk',sans-serif}
+.btn.pri{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 10px 22px -12px rgba(28,156,102,.9)}
+.btn.teal{background:#0B7A8C;color:#fff}
+.foot{display:flex;align-items:center;gap:14px;margin-top:22px;padding-top:18px;border-top:1px solid #E3E8E6}
+.foot .t{flex:1;font-size:14px;color:#4F5B59}
+.note{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:12px;background:#F6F8F7;font-size:13px;color:#4F5B59;line-height:1.5}
+.seg{display:inline-flex;gap:4px;padding:3px;border-radius:12px;background:#F1F4F3;margin-top:8px}
+.seg button{height:34px;padding:0 13px;border:0;border-radius:9px;background:#E6ECEA;color:#1E2A2A;font:600 13px 'Hanken Grotesk',sans-serif}
+.seg button.on{background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;font-weight:800}
+dl.facts{display:grid;grid-template-columns:200px 1fr auto;gap:0;margin:10px 0 0;font-size:14px;border:1px solid #E3E8E6;border-radius:14px;overflow:hidden}
+dl.facts dt,dl.facts dd{margin:0;padding:9px 12px;border-top:1px solid #E3E8E6}
+dl.facts dt{color:#4F5B59}
+dl.facts .first{border-top:0}
+.doc{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0}
+</style>
+</helmet>
+<div class="pg" style="height:1160px">
+<div style="display:flex;align-items:center;gap:10px"><h1 style="margin:0;flex:1;font:600 32px/1.15 Literata,Georgia,serif">Legal Intake</h1></div>
+<nav aria-label="Intake steps" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));max-width:960px;margin:14px auto 18px"><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:linear-gradient(135deg,#12897f,#1c9c66);color:#fff;box-shadow:0 0 0 6px rgba(28,156,102,.18)">1</span><b style="font-size:14px;color:#0E7A55">About you</b><span style="font-size:12.5px;color:#4F5B59">Case type, a short form</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#fff;border:2px solid #C9D2CF;color:#4F5B59">2</span><b style="font-size:14px;font-weight:600">Your story</b><span style="font-size:12.5px;color:#4F5B59">Story, documents, readiness</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#fff;border:2px solid #C9D2CF;color:#4F5B59">3</span><b style="font-size:14px;font-weight:600">A few questions</b><span style="font-size:12.5px;color:#4F5B59">Up to 4, from the AI</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#fff;border:2px solid #C9D2CF;color:#4F5B59">4</span><b style="font-size:14px;font-weight:600">Review</b><span style="font-size:12.5px;color:#4F5B59">Your structured case</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#fff;border:2px solid #C9D2CF;color:#4F5B59">5</span><b style="font-size:14px;font-weight:600">Confirm</b><span style="font-size:12.5px;color:#4F5B59">Name it, then a lawyer</span></div></nav><section class="card"><div class="lbl">WHAT IS YOUR CASE ABOUT? <span class="req">*</span></div><div class="cats" role="radiogroup" aria-label="Case category"><button type="button" role="radio" aria-checked="false" class="cat"><b>Family</b><span>Khula, custody, maintenance</span></button><button type="button" role="radio" aria-checked="true" class="cat on"><b>Civil</b><span>Property, rent, money owed</span></button><button type="button" role="radio" aria-checked="false" class="cat"><b>Criminal</b><span>FIR, bail, cheque bounce</span></button><button type="button" role="radio" aria-checked="false" class="cat"><b>Constitutional</b><span>Writ against a government body</span></button><button type="button" role="radio" aria-checked="false" class="cat"><b>I'm not sure</b><span>The AI suggests one after your story</span></button></div><div class="subs"><span style="font-size:13.5px;font-weight:700;color:#0E7A55">Which civil matter?</span><button type="button" aria-pressed="true" class="chip on">Property / qabza</button><button type="button" aria-pressed="false" class="chip">Rent / tenant</button><button type="button" aria-pressed="false" class="chip">Money owed / business deal</button><button type="button" aria-pressed="false" class="chip">Something else</button></div><div class="form">
+  <div style="display:flex;align-items:baseline;gap:10px"><h3 style="margin:0;flex:1;font-size:17px;font-weight:700">Property / qabza — 6 quick questions</h3><span class="tag">form: civil.property v1</span><span style="font-size:13px;font-weight:700;color:#0E7A55">6 of 6 done</span></div>
+  <div style="margin-top:2px;font-size:13.5px;color:#4F5B59">These questions belong to this sub-type only. Choose “Don't know” when you don't — the AI never fills a gap for you.</div>
+  <div class="grid2"><div class=""><span class="q">What kind of property? <span class="req">*</span></span><div class="chips" role="group" aria-label="Property kind"><button type="button" aria-pressed="false" class="chip">House</button><button type="button" aria-pressed="true" class="chip on">Plot</button><button type="button" aria-pressed="false" class="chip">Shop</button><button type="button" aria-pressed="false" class="chip">Agricultural land</button><button type="button" aria-pressed="false" class="chip">Don't know</button></div></div><div class=""><span class="q">Where is it? <span class="req">*</span></span><input class="inp" aria-label="Property location" value="Gulshan-e-Iqbal, Karachi"></div><div class=""><span class="q">Who holds it now? <span class="req">*</span></span><div class="chips" role="group" aria-label="Possession"><button type="button" aria-pressed="false" class="chip">I do</button><button type="button" aria-pressed="true" class="chip on">The other side</button><button type="button" aria-pressed="false" class="chip">Someone else</button><button type="button" aria-pressed="false" class="chip">Don't know</button></div></div><div class=""><span class="q">The dispute is with… <span class="req">*</span></span><div class="chips" role="group" aria-label="Other side"><button type="button" aria-pressed="false" class="chip">Family member</button><button type="button" aria-pressed="false" class="chip">Buyer / seller</button><button type="button" aria-pressed="false" class="chip">Tenant</button><button type="button" aria-pressed="true" class="chip on">Neighbour / occupier</button><button type="button" aria-pressed="false" class="chip">Government</button></div></div><div class="full"><span class="q">Which papers do you have? <span class="req">*</span></span><div class="chips" role="group" aria-label="Papers"><button type="button" aria-pressed="true" class="chip on">Registry / sale deed</button><button type="button" aria-pressed="false" class="chip">Fard / intiqal</button><button type="button" aria-pressed="true" class="chip on">Stamp-paper agreement</button><button type="button" aria-pressed="false" class="chip">None yet</button><button type="button" aria-pressed="false" class="chip">Don't know</button></div><div class="hint">Choose all that apply. You attach them in step 2 — nothing is uploaded here.</div></div><div class="full"><span class="q">What do you want? <span class="req">*</span></span><div class="chips" role="group" aria-label="Wanted outcome"><button type="button" aria-pressed="true" class="chip on">Get possession back</button><button type="button" aria-pressed="true" class="chip on">Stop construction</button><button type="button" aria-pressed="false" class="chip">Partition</button><button type="button" aria-pressed="false" class="chip">Payment / compensation</button></div><div class="hint">Choose all that apply.</div></div></div>
+</div><div class="grid2" style="margin-top:18px">
+  <div class=""><span class="q">Your role <span class="req">*</span></span><div class="seg" role="radiogroup" aria-label="Your role"><button type="button" role="radio" aria-checked="true" class="on">I'm taking action</button><button type="button" role="radio" aria-checked="false" class="">Someone acted against me</button></div></div>
+  <div class=""><span class="q">Which city or district do you live in now? <span class="req">*</span></span><input class="inp" aria-label="City" value="Karachi East"></div>
+</div><footer class="foot"><span class="t">Next: your story, and the documents usually asked for in a property case.</span><button type="button" class="btn pri">Continue →</button></footer></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

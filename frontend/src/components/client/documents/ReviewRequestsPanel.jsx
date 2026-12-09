@@ -36,6 +36,7 @@ export default function ReviewRequestsPanel({ reloadSignal = 0, focusId = null, 
     // the same calm "not found", with no detail about why.
     const [focused, setFocused] = useState(null);
     const [focusMissing, setFocusMissing] = useState(false);
+    const [focusSeq, setFocusSeq] = useState(0);
     useEffect(() => {
         if (focusInvalid || (focusId && !isRequestId(focusId))) { setFocusMissing(true); return undefined; }
         if (!focusId) return undefined;
@@ -47,7 +48,12 @@ export default function ReviewRequestsPanel({ reloadSignal = 0, focusId = null, 
             setFocused(res.data);
         })();
         return () => { alive = false; };
-    }, [focusId, focusInvalid]);
+    }, [focusId, focusInvalid, focusSeq]);
+    // After an action on it (2026-12-09): it kept "Sent" and Cancel.
+    const refocus = (request, deleted) => {
+        if (!focused || focused.id !== request.id) return;
+        if (deleted) setFocused(null); else setFocusSeq(n => n + 1);
+    };
     useEffect(() => {
         if (!focused || typeof document === "undefined") return;
         document.querySelector(`[data-review-request="${focused.id}"]`)?.scrollIntoView?.({ block: "center" });
@@ -90,11 +96,12 @@ export default function ReviewRequestsPanel({ reloadSignal = 0, focusId = null, 
         setConfirm(null);
         if (res?.error) {
             toast.show(requestErrorMessage(res.error.code, res.error.message), "danger", 4500);
-            if (res.error.code === "stale_state" || res.error.code === "request_accepted") load();
+            if (res.error.code === "stale_state" || res.error.code === "request_accepted") { load(); refocus(request, false); }
             return;
         }
         toast.show(kind === "cancel" ? "Request cancelled. Your lawyer can no longer open it." : "Draft deleted.", "success", 3000);
         load();
+        refocus(request, kind === "delete");
         onChanged?.();
     };
 

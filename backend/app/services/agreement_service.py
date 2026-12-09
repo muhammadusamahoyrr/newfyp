@@ -14,6 +14,7 @@ from app.core.constants import (
     EngagementStatus,
     NotificationType,
     SignatureMethod,
+    TERMINAL_CASE_STATUSES,
 )
 from app.core.exceptions import (
     AppValidationError,
@@ -406,7 +407,89 @@ async def _require_case_relationship(case_id: str, lawyer_id: str,
             "That person is not the client on this case. An agreement can only "
             "be sent to the client of the case it is attached to."
         )
+    _refuse_closed_case(case)
     return case
+
+
+def _refuse_closed_case(case: dict) -> None:
+    """A closed or dismissed case takes no new agreements (2026-12-09): it is
+    a record of a matter that ended, not a place to start a binding one."""
+    if case.get("status") in TERMINAL_CASE_STATUSES:
+        raise AppValidationError(
+            "This case is closed, so no agreement can be attached to it or "
+            "signed on it.")
+
+
+async def _refuse_if_relationship_ended(agreement: dict) -> None:
+    """An agreement on a case is signable only while that case is open and
+    every lawyer on the agreement is still the case's lawyer (2026-12-09).
+
+    Ending a hire cancels the pending ones (`cancel_pending_for_relationship`);
+    this is the guarantee for anything that slipped past it -- a case closed
+    through another path, or a lawyer replaced -- so a client can no longer
+    execute a retainer with a lawyer who has left the case."""
+    case_id = agreement.get("case_id")
+    if not case_id:
+        return
+    from app.db.collections import get_cases_col, get_users_col
+    case = await get_cases_col().find_one(
+        {"_id": case_id}, {"status": 1, "lawyer_id": 1})
+    if not case:
+        raise AppValidationError(
+            "The case this agreement belongs to no longer exists, so it can "
+            "no longer be signed.")
+    _refuse_closed_case(case)
+    ids = [p.get("user_id") for p in agreement.get("parties") or [] if p.get("user_id")]
+    lawyers = await get_users_col().find(
+        {"_id": {"$in": ids}, "role": "lawyer"}, {"_id": 1}).to_list(length=20)
+    if any(l["_id"] != case.get("lawyer_id") for l in lawyers):
+        raise AppValidationError(
+            "The lawyer on this agreement is no longer on its case, so it can "
+            "no longer be signed. Ask for a new agreement if you still need one.")
+
+
+async def cancel_pending_for_relationship(session, *, case_id: str | None,
+                                          client_id: str, lawyer_id: str,
+                                          actor_id: str, reason: str,
+                                          source: str, now: datetime,
+                                          engagement_id: str | None = None) -> int:
+    """Cancel the pending agreements between this client and lawyer on this
+    case, inside the caller's transaction (2026-12-09).
+
+    Ending a hire used to cancel only a legacy engagement letter, so a
+    retainer sent on the case stayed signable by both sides. Executed
+    agreements are untouched -- a formed instrument is not unmade by the
+    relationship ending -- and so are drafts, which can no longer be sent
+    because the case no longer names this lawyer."""
+    if not case_id:
+        return 0
+    col = get_agreements_col()
+    rows = await col.find(
+        {"case_id": case_id, "status": AgreementStatus.PENDING.value,
+         "parties.user_id": {"$all": [client_id, lawyer_id]},
+         # A letter tied to ANOTHER engagement is that relationship's, not
+         # this one's: left alone (the superseded-letter rule).
+         "$or": [{"engagement_id": None}, {"engagement_id": {"$exists": False}},
+                 {"engagement_id": engagement_id}]},
+        {"_id": 1, "body_sha256": 1, "body_html": 1}, session=session,
+    ).to_list(length=200)
+    done = 0
+    for row in rows:
+        digest = row.get("body_sha256") or body_digest(row.get("body_html", ""))
+        res = await col.update_one(
+            {"_id": row["_id"], "status": AgreementStatus.PENDING.value},
+            {"$set": {"status": AgreementStatus.CANCELLED.value,
+                      "cancellation_source": source,
+                      "cancellation_reason": reason,
+                      "cancelled_at": now, "cancelled_by": actor_id,
+                      "updated_at": now},
+             "$push": {"audit_log": {
+                 "action": "cancelled", "actor_id": actor_id,
+                 "timestamp": now, "ip_address": None, "reason": reason,
+                 "note": "engagement terminated", "body_sha256": digest}}},
+            session=session)
+        done += res.modified_count
+    return done
 
 
 async def _authorise_case_link(case_id: str, creator_id: str,
@@ -423,6 +506,7 @@ async def _authorise_case_link(case_id: str, creator_id: str,
     if not case:
         raise NotFoundError("Case")
 
+    _refuse_closed_case(case)
     on_case = {case.get("client_id"), case.get("lawyer_id")} - {None}
     if creator_id not in on_case:
         raise ForbiddenError(
@@ -710,6 +794,12 @@ async def sign_and_send_draft(*, agreement_id: str, creator_id: str,
     # D2 AT SEND. The relationship that authorised drafting may have ended.
     await _require_case_relationship(
         current.get("case_id"), lawyer_id=creator_id, client_id=counterparty)
+    # The client's Agreements module must be on, as on create-and-send
+    # (2026-12-09): this path skipped it, so a client with it off received an
+    # agreement they could not open.
+    if counterparty and current.get("status") == AgreementStatus.DRAFT.value:
+        from app.services import modules as _modules
+        await _modules.assert_counterpart_on(counterparty, "agreements")
 
     if current.get("status") != AgreementStatus.DRAFT.value:
         # Idempotent replay: the same key against an already-sent agreement is
@@ -770,6 +860,9 @@ async def sign_and_send_draft(*, agreement_id: str, creator_id: str,
                 # digest is stored: what was signed, fixed at send.
                 "body_sha256": digest,
                 "sent_at": now,
+                # It expires like every other sent agreement (2026-12-09);
+                # without this a draft-sent one stayed signable for ever.
+                "expires_at": now + timedelta(days=AGREEMENT_TTL_DAYS),
                 "parties.$.signed": True,
                 "parties.$.signed_at": now,
                 "parties.$.signature_method": method,
@@ -999,6 +1092,7 @@ async def create_and_send_agreement(
     ip_address: str | None = None,
     ip_verifiable: bool = False,
     body_format: str = BODY_FORMAT_PLAIN_TEXT,
+    derived_from: dict | None = None,
 ) -> dict:
     """Create, sign as the creator, and send -- ONE transaction, or nothing.
 
@@ -1067,6 +1161,14 @@ async def create_and_send_agreement(
 
     if body_format not in BODY_FORMATS:
         raise AppValidationError("Unknown body format.")
+    source = None
+    if derived_from:
+        source = await agreement_repo.find_by_id(derived_from["agreement_id"])
+        if not source:
+            raise NotFoundError("Agreement")
+        _refuse_draft_action(source, creator_id)
+        await _check_followup_allowed(source, creator_id, derived_from["kind"])
+        _refuse_other_parties(source, party_ids, external_specs, user_map, case_id)
     body = normalise_body(body_html)
     if body_format == BODY_FORMAT_HTML:
         body = canonical_html_or_refuse(body)
@@ -1144,12 +1246,33 @@ async def create_and_send_agreement(
         "created_at": now,
         "updated_at": now,
     }
+    if source is not None:
+        doc["derived_from"] = {"agreement_id": source["_id"], "kind": derived_from["kind"],
+                               "title": source.get("title"), "at": now}
 
     async def _txn(session):
         from app.db.collections import get_agreements_col
         from app.services import event_outbox
 
         await get_agreements_col().insert_one(doc, session=session)
+        if source is not None:
+            # The source keeps its text, signatures and status; it only learns
+            # what came after it (and an amendment answers its open requests).
+            link = {"agreement_id": agreement_id, "kind": derived_from["kind"],
+                    "title": title, "at": now}
+            await get_agreements_col().update_one(
+                {"_id": source["_id"]},
+                {"$push": {"followups": link}, "$set": {"updated_at": now}},
+                session=session)
+            if derived_from["kind"] == "amend":
+                # Only when there ARE requests (2026-12-09): an array filter
+                # on a missing field is a write error, so amending an agreement
+                # nobody asked to amend failed the whole send.
+                await get_agreements_col().update_one(
+                    {"_id": source["_id"], "amendment_requests": {"$type": "array"}},
+                    {"$set": {"amendment_requests.$[r].status": "answered",
+                              "amendment_requests.$[r].answered_by": agreement_id}},
+                    array_filters=[{"r.status": "open"}], session=session)
         for uid in party_ids:
             if uid == creator_id:
                 continue
@@ -1255,10 +1378,15 @@ async def _email_account_parties(party_ids: list[str], user_map: dict, *,
             continue
         user = user_map.get(uid) or {}
         address = user.get("email")
+        typed = uid in invited_by_email
+        # Only what the sender already knew comes back (2026-12-09): for an
+        # address they TYPED, that address and nothing else -- not the
+        # account's id or name; for a person they PICKED, the name, not the
+        # email on that account.
         entry = {
-            "user_id": uid,
-            "email": address,
-            "full_name": user.get("full_name"),
+            "user_id": "" if typed else uid,
+            "email": address if typed else None,
+            "full_name": None if typed else user.get("full_name"),
             "in_app": True,
             "emailed": False,
             "reason": None,
@@ -1431,10 +1559,14 @@ def _replayed_or_conflict(agreement: dict, token: str, fingerprint: str) -> dict
         # re-attached -- they exist only in the original response, and a replay
         # that re-issued them would mean a retry could recover signing
         # credentials from a row that stores only their hashes.
-        return with_derived(agreement)
+        out = with_derived(agreement)
+        # Said, so the screen can explain why no signing links came back
+        # (2026-12-09).
+        out["replayed"] = True
+        return out
     raise ConflictError(
-        "This Idempotency-Key was already used for a different agreement. "
-        "Use a new key, or resend the original request unchanged."
+        "This agreement was already sent by your earlier attempt, and it has "
+        "changed since. Open your agreements to see the one that was sent."
     )
 
 
@@ -1598,7 +1730,8 @@ def decline_record(agreement: dict) -> dict | None:
     if agreement.get("status") != AgreementStatus.CANCELLED.value:
         return None
     entry = next((e for e in reversed(agreement.get("audit_log") or [])
-                  if isinstance(e, dict) and e.get("action") == "declined"), None)
+                  if isinstance(e, dict)
+                  and e.get("action") in ("declined", "changes_requested")), None)
     if not entry:
         return None
     actor = entry.get("actor_id")
@@ -1607,7 +1740,9 @@ def decline_record(agreement: dict) -> dict | None:
                  if (actor and p.get("user_id") == actor)
                  or (party_ref and p.get("party_id") == party_ref)), None)
     return {"by_user_id": actor, "by_name": name or "A party",
-            "at": entry.get("timestamp"), "reason": entry.get("reason") or None}
+            "at": entry.get("timestamp"), "reason": entry.get("reason") or None,
+            "kind": entry.get("action"),
+            "changes": [c for c in entry.get("changes") or [] if isinstance(c, dict)]}
 
 
 def with_derived(agreement: dict | None) -> dict | None:
@@ -1616,8 +1751,219 @@ def with_derived(agreement: dict | None) -> dict | None:
         return agreement
     out = dict(agreement)
     out.update(signing_progress(agreement))
+    out["expired"] = is_expired(agreement)
     out["declined"] = decline_record(agreement)
+    out["followups"] = list(agreement.get("followups") or [])
+    out["amendment_requests"] = list(agreement.get("amendment_requests") or [])
     return out
+
+
+# ── Request changes / amendments (2026-12-08) ───────────────────────────────
+#
+# SIGNED TEXT IS NEVER EDITED. A party who wants different wording either
+#   * asks for changes on a PENDING agreement -- it ends, like a decline, and
+#     the author gets the list and can send a revised agreement; or
+#   * asks for an amendment of an EXECUTED one -- nothing moves; the author
+#     sends a separate "Amendment to ..." agreement that everyone signs.
+# The new agreement records `derived_from`; the source records `followups`.
+# Who writes the new wording (2026-12-09): the author; and because lawyer
+# authoring stays off, a party may revise a LAWYER's agreement, and any party
+# may amend. Either way it goes to exactly the original parties, on the same
+# case (`_refuse_other_parties`).
+
+_MAX_OPEN_AMENDMENT_REQUESTS = 5
+
+
+def _clean_changes(changes) -> list[dict]:
+    out = []
+    for c in changes or []:
+        c = c if isinstance(c, dict) else c.model_dump()
+        req = (c.get("request") or "").strip()
+        if not req:
+            continue
+        out.append({"clause": (c.get("clause") or "").strip() or None, "request": req})
+    return out
+
+
+def _changes_text(changes: list[dict]) -> str:
+    return "; ".join(f"{c['clause']}: {c['request']}" if c.get("clause") else c["request"]
+                     for c in changes)
+
+
+async def request_amendment(*, agreement_id: str, user_id: str,
+                            changes, note: str | None) -> dict:
+    """A party asks the author to amend an EXECUTED agreement. Nothing moves."""
+    agreement = await agreement_repo.find_by_id(agreement_id)
+    if not agreement:
+        raise NotFoundError("Agreement")
+    _refuse_draft_action(agreement, user_id)
+    parties = agreement.get("parties") or []
+    if user_id not in {p.get("user_id") for p in parties}:
+        raise ForbiddenError("You are not a party to this agreement")
+    if agreement.get("status") != AgreementStatus.EXECUTED.value:
+        raise AppValidationError(
+            "Only a fully signed agreement can be amended. Ask for changes on a "
+            "pending one instead.")
+    if agreement.get("created_by") == user_id:
+        raise AppValidationError(
+            "You wrote this agreement - prepare the amendment yourself.")
+    items = _clean_changes(changes)
+    if not items:
+        raise AppValidationError("Say what should change.")
+    open_count = sum(1 for r in agreement.get("amendment_requests") or []
+                     if r.get("status") == "open")
+    if open_count >= _MAX_OPEN_AMENDMENT_REQUESTS:
+        raise AppValidationError(
+            "There are already several open amendment requests on this agreement.")
+    now = datetime.now(timezone.utc)
+    name = next((p.get("full_name") for p in parties
+                 if p.get("user_id") == user_id), None) or "A party"
+    entry = {"id": secrets.token_urlsafe(8), "by_user_id": user_id, "by_name": name,
+             "at": now, "changes": items, "note": (note or "").strip() or None,
+             "status": "open", "answered_by": None}
+    await get_agreements_col().update_one(
+        {"_id": agreement_id, "status": AgreementStatus.EXECUTED.value},
+        {"$push": {"amendment_requests": entry,
+                   "audit_log": {"action": "amendment_requested", "actor_id": user_id,
+                                 "timestamp": now, "ip_address": None,
+                                 "body_sha256": agreement.get("body_sha256")}},
+         "$set": {"updated_at": now}})
+    author = agreement.get("created_by")
+    if author and author != user_id:
+        title = agreement.get("title", "Agreement")
+        # A lawyer cannot write one in the app (2026-12-09): the party who
+        # asked prepares it instead, and the lawyer is told so.
+        tail = (" They can prepare the amendment and send it to you to sign."
+                if await _author_is_lawyer(agreement) else "")
+        await _notify(author, NotificationType.AGREEMENT_AMENDMENT_REQUESTED,
+                      "Amendment requested",
+                      f'{name} asked to amend "{title}": {_changes_text(items)[:300]}' + tail,
+                      {"agreement_id": agreement_id})
+    return await get_agreement(agreement_id, user_id)
+
+
+def _amend_preface(agreement: dict, body_format: str) -> str:
+    signed = agreement.get("executed_at") or agreement.get("updated_at")
+    # Pakistan's date, not UTC's (2026-12-09): signed at 02:00 PKT read as
+    # the day before.
+    when = ""
+    if hasattr(signed, "strftime"):
+        from app.core.pkt import PKT
+        if signed.tzinfo is None:
+            signed = signed.replace(tzinfo=timezone.utc)
+        when = signed.astimezone(PKT).strftime("%d %b %Y")
+    title = agreement.get("title", "the agreement")
+    text = (f'This agreement amends "{title}"'
+            + (f", signed on {when}" if when else "")
+            + ". Every term not changed below stays as agreed.")
+    if body_format == BODY_FORMAT_HTML:
+        from html import escape
+        return f"<p><strong>{escape(text)}</strong></p>"
+    return text + "\n\n"
+
+
+async def _author_is_lawyer(agreement: dict) -> bool:
+    author = agreement.get("created_by")
+    row = await user_repo.find_by_id(author) if author else None
+    return bool(row and row.get("role") == "lawyer")
+
+
+def _refuse_other_parties(source: dict, party_ids: list[str], external_specs: list,
+                          user_map: dict, case_id: str | None) -> None:
+    """A revision or amendment goes to exactly the people on the original,
+    on the same case (2026-12-09).
+
+    Any party could amend, and the amendment closed every party's open
+    requests, so one party could send "Amendment to X" to themselves and a
+    stranger and mark the others' requests answered."""
+    want = set()
+    for p in source.get("parties") or []:
+        if p.get("user_id"):
+            want.add(p["user_id"])
+        elif p.get("email"):
+            want.add("email:" + p["email"].strip().lower())
+    got = set(party_ids) | {"email:" + (e.get("email") or "").strip().lower()
+                            for e in external_specs}
+    if got != want:
+        # An invited email that has since become an account counts as itself.
+        moved = {uid for uid in got
+                 if not uid.startswith("email:")
+                 and "email:" + ((user_map.get(uid) or {}).get("email") or "").lower() in want}
+        got = (got - moved) | {"email:" + (user_map[uid].get("email") or "").lower()
+                               for uid in moved}
+    if got != want:
+        raise AppValidationError(
+            "A revision or amendment goes to the same people as the original "
+            "agreement. Keep the same parties.")
+    if (source.get("case_id") or None) != (case_id or None):
+        raise AppValidationError(
+            "A revision or amendment stays on the same case as the original "
+            "agreement.")
+
+
+async def _check_followup_allowed(agreement: dict, user_id: str, mode: str) -> None:
+    status = agreement.get("status")
+    is_author = agreement.get("created_by") == user_id
+    is_party = user_id in {p.get("user_id") for p in agreement.get("parties") or []}
+    if mode == "revise":
+        # Lawyers cannot author in the app, so "Request changes" on a lawyer's
+        # agreement had nobody to answer it (2026-12-09): a party may send the
+        # revised one instead -- to the same people (`_refuse_other_parties`).
+        if not (is_author or (is_party and await _author_is_lawyer(agreement))):
+            raise ForbiddenError("Only the person who sent this agreement can revise it.")
+        if status != AgreementStatus.CANCELLED.value:
+            raise AppValidationError("Only a declined agreement can be revised and sent again.")
+    elif mode == "amend":
+        if not (is_author or is_party):
+            raise ForbiddenError("Access denied to this agreement")
+        if status != AgreementStatus.EXECUTED.value:
+            raise AppValidationError("Only a fully signed agreement can be amended.")
+    else:
+        raise AppValidationError("Unknown follow-up.")
+
+
+async def prefill_followup(*, agreement_id: str, user_id: str, mode: str) -> dict:
+    """What the builder needs to start a revision (after "Request changes")
+    or an amendment. Only the author revises; the author or a party amends."""
+    agreement = await agreement_repo.find_by_id(agreement_id)
+    if not agreement:
+        raise NotFoundError("Agreement")
+    _refuse_draft_action(agreement, user_id)
+    await _check_followup_allowed(agreement, user_id, mode)
+    fmt = agreement.get("body_format") or BODY_FORMAT_PLAIN_TEXT
+    body = agreement.get("body_html") or ""
+    title = agreement.get("title") or "Agreement"
+    if mode == "amend":
+        body = _amend_preface(agreement, fmt) + body
+        title = f"Amendment to {title}"[:300]
+        changes = [c for r in agreement.get("amendment_requests") or []
+                   if r.get("status") == "open" for c in r.get("changes") or []]
+    else:
+        changes = (decline_record(agreement) or {}).get("changes") or []
+    parties = []
+    for p in agreement.get("parties") or []:
+        if p.get("user_id") == user_id:
+            continue
+        if p.get("user_id"):
+            parties.append({"user_id": p["user_id"], "full_name": p.get("full_name")})
+        elif p.get("email"):
+            parties.append({"email": p["email"], "full_name": p.get("full_name")})
+    return {"mode": mode, "source_id": agreement_id, "title": title, "body_html": body,
+            "body_format": fmt, "case_id": agreement.get("case_id"),
+            "parties": parties, "changes": changes}
+
+
+def is_expired(agreement: dict) -> bool:
+    """A PENDING agreement past its `expires_at`. Nothing sweeps them, so
+    this is what lists and screens read (2026-12-09)."""
+    if agreement.get("status") != AgreementStatus.PENDING.value:
+        return False
+    expiry = agreement.get("expires_at")
+    if not isinstance(expiry, datetime):
+        return False
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    return expiry <= datetime.now(timezone.utc)
 
 
 def _refuse_if_expired(agreement: dict) -> None:
@@ -1635,9 +1981,17 @@ def _refuse_if_expired(agreement: dict) -> None:
     if expiry <= datetime.now(timezone.utc):
         raise AppValidationError(
             "This agreement expired on "
-            f"{expiry.strftime('%Y-%m-%d')} and can no longer be signed. "
+            f"{_pkt_day(expiry)} and can no longer be signed. "
             "Ask the sender to issue a new one."
         )
+
+
+def _pkt_day(at: datetime) -> str:
+    """A date as Pakistan reads it (2026-12-09); UTC's could be a day off."""
+    from app.core.pkt import PKT
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(PKT).strftime("%d %b %Y")
 
 
 async def _resolve_parties(parties: list[dict],
@@ -1726,6 +2080,20 @@ async def _resolve_parties(parties: list[dict],
             f"An agreement has at most {MAX_PARTIES} parties: you and up to "
             f"{MAX_PARTIES - 1} counterparties."
         )
+    # A signer whose Agreements the admin turned off could never open or sign
+    # it (2026-12-08): refused here, so the builder and create-and-send agree.
+    from app.services import modules as _modules
+    for uid in party_ids:
+        if uid != creator_id:
+            await _modules.assert_counterpart_on(uid, "agreements")
+            # A lawyer who is not verified cannot be asked to sign either
+            # (2026-12-09): they could not sign it (`submit_signature`).
+            row = user_map.get(uid) or await user_repo.find_by_id(uid)
+            if row and row.get("role") == "lawyer" and not (
+                    row.get("lawyer_profile") or {}).get("kyc_verified"):
+                raise AppValidationError(
+                    "That lawyer's profile is not verified yet, so they cannot "
+                    "sign agreements. Choose another lawyer or try later.")
     return party_ids, user_map, externals, resolved_to_accounts
 
 
@@ -1854,6 +2222,9 @@ def _list_row(a: dict) -> dict:
     """
     row = dict(a)
     row.update(signing_progress(a))
+    # Screens said "Review & sign" on an expired one and the server refused at
+    # the last click (2026-12-09): the list now says so itself.
+    row["expired"] = is_expired(a)
     # Read from the audit log BEFORE it is dropped; carries no IP.
     row["declined"] = decline_record(a)
     row["id"] = row.pop("_id")
@@ -2024,7 +2395,7 @@ def _refuse_draft_action(agreement: dict, user_id: str) -> None:
 # user-based check.
 
 
-async def _party_for_token(token: str) -> tuple[dict, dict]:
+async def _party_for_token(token: str, *, signed_may_read: bool = False) -> tuple[dict, dict]:
     """The agreement and the party this token signs for.
 
     THE LOOKUP IS BY HASH, so a stolen database yields no usable token, and the
@@ -2054,6 +2425,13 @@ async def _party_for_token(token: str) -> tuple[dict, dict]:
         if not inv.matches(token, invite.get("token_hash", "")):
             continue
         state = inv.invitation_state(invite)
+        # Someone who SIGNED keeps reading their own agreement, and downloading
+        # it once executed, after the link's signing window (2026-12-09): they
+        # had no account, no PDF and no way back in after 7 days. Reading
+        # only -- signing and declining still need a usable link -- and a
+        # revoked link stays revoked.
+        if state == "expired" and signed_may_read and party.get("signed"):
+            return agreement, party
         if state != "usable":
             raise ForbiddenError(_INVITATION_REFUSAL[state])
         return agreement, party
@@ -2076,9 +2454,12 @@ async def agreement_by_invitation(token: str) -> dict:
     internal ids are all withheld: holding an invitation is authority to sign
     one slot, not to read everything about the people on the other side.
     """
-    agreement, party = await _party_for_token(token)
+    agreement, party = await _party_for_token(token, signed_may_read=True)
     return {
         "id": agreement["_id"],
+        # The executed copy is theirs too (2026-12-09).
+        "can_download": (agreement.get("status") == AgreementStatus.EXECUTED.value
+                         and bool(party.get("signed"))),
         "title": agreement.get("title"),
         "body_html": agreement.get("body_html"),
         # Old rows carry no format: they are plain text.
@@ -2109,6 +2490,55 @@ async def agreement_by_invitation(token: str) -> dict:
                                else None),
         "declined": _public_decline(agreement),
     }
+
+
+async def executed_pdf_by_invitation(token: str, *, ip_address: str | None = None,
+                                     ip_verifiable: bool = False) -> tuple[bytes, str]:
+    """The executed copy for an invited signer who signed (2026-12-09).
+
+    The account route needs a `user_id`, which an invited signer never has, so
+    they could sign a contract and never hold a copy of it."""
+    from app.db.collections import get_agreement_downloads_col
+    from app.services import agreement_pdf
+
+    agreement, party = await _party_for_token(token, signed_may_read=True)
+    if agreement.get("status") != AgreementStatus.EXECUTED.value or not party.get("signed"):
+        raise AppValidationError(
+            "This agreement has not been fully signed yet, so there is no "
+            "executed copy to download.")
+    pdf = agreement_pdf.build_executed_pdf(agreement)
+    await get_agreement_downloads_col().insert_one({
+        "agreement_id": agreement["_id"],
+        "user_id": None,
+        "party_id": party.get("party_id"),
+        "downloaded_at": datetime.now(timezone.utc),
+        "ip_address": ip_address if ip_verifiable else None,
+        "bytes": len(pdf),
+    })
+    return pdf, f"agreement-{agreement['_id']}.pdf"
+
+
+async def _email_invited_on_execution(agreement_id: str) -> None:
+    """Tell invited (no-account) signers that the agreement is complete and
+    where their copy is (2026-12-09). Best effort, after commit: they got no
+    in-app notice, so this was the only way they could learn of it."""
+    try:
+        row = await agreement_repo.find_by_id(agreement_id)
+        if not row or row.get("status") != AgreementStatus.EXECUTED.value:
+            return
+        from app.utils.email import send_agreement_executed_email
+        for p in row.get("parties") or []:
+            if p.get("user_id") or not p.get("email"):
+                continue
+            try:
+                await send_agreement_executed_email(
+                    p["email"], title=row.get("title") or "Agreement",
+                    signer_name=p.get("full_name"))
+            except Exception:  # noqa: BLE001
+                logger.warning("agreement %s: executed email to an invited signer failed",
+                               agreement_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("agreement %s: executed emails failed", agreement_id)
 
 
 _UNREVIEWED_REFUSAL_SIGNER = (
@@ -2244,6 +2674,7 @@ async def sign_by_invitation(*, token: str, method: str, signature_data: str,
     if party.get("signed"):
         raise AppValidationError("You have already signed this agreement.")
     _refuse_if_expired(agreement)
+    await _refuse_if_relationship_ended(agreement)
     if is_unreviewed_template(agreement.get("body_html", "")):
         raise AppValidationError(_UNREVIEWED_REFUSAL)
 
@@ -2317,11 +2748,28 @@ async def sign_by_invitation(*, token: str, method: str, signature_data: str,
                     session, logical_id, "notifications",
                     {"logical_event_id": logical_id,
                      "recipient_id": other["user_id"],
-                     "ntype": NotificationType.AGREEMENT_SIGNED.value,
+                     # EXECUTED, as on the account path (2026-12-09).
+                     "ntype": NotificationType.AGREEMENT_EXECUTED.value,
                      "title": "Agreement fully executed",
                      "body": f'"{agreement.get("title")}" has been signed by '
                              "all parties and is now executed.",
                      "data": {"agreement_id": agreement_id}},
+                )
+        else:
+            # Someone signed and others still have to (2026-12-09): nobody,
+            # not even the sender, was told an invited signer had signed.
+            signer = party.get("full_name") or party.get("email") or "An invited signer"
+            title = agreement.get("title") or "Agreement"
+            for other in parties:
+                if not other.get("user_id"):
+                    continue
+                await _park_notification(
+                    session, agreement_id, f"signed:{party_id}", other["user_id"],
+                    NotificationType.AGREEMENT_SIGNED,
+                    "Agreement signed by a party",
+                    f'{signer} signed "{title}". '
+                    + ("Your signature is still needed." if not other.get("signed")
+                       else "Waiting for the others to sign."),
                 )
 
     try:
@@ -2330,6 +2778,7 @@ async def sign_by_invitation(*, token: str, method: str, signature_data: str,
         raise AppValidationError(conflict.message) from conflict
 
     await _drain_soon()
+    await _email_invited_on_execution(agreement_id)
     return await agreement_by_invitation(token)
 
 
@@ -2482,7 +2931,11 @@ async def get_agreement(agreement_id: str, requester_id: str) -> dict:
     if requester_id not in party_ids and agreement.get("created_by") != requester_id:
         raise ForbiddenError("Access denied to this agreement")
 
-    return with_derived(agreement)
+    out = with_derived(agreement)
+    # So a client can be offered "Revise & resend" on a LAWYER's agreement
+    # they asked to change (2026-12-09); lawyers cannot write it in the app.
+    out["author_is_lawyer"] = await _author_is_lawyer(agreement)
+    return out
 
 
 async def submit_signature(
@@ -2535,6 +2988,18 @@ async def submit_signature(
     # registered party is signing is no more signable than one that expires
     # while an invited signer is.
     _refuse_if_expired(agreement)
+    await _refuse_if_relationship_ended(agreement)
+    # D5 at signing too (2026-12-09): a de-verified lawyer could not SEND a
+    # binding agreement but could still counter-sign one into force.
+    signer = await user_repo.find_by_id(user_id)
+    if signer and signer.get("role") == "lawyer":
+        try:
+            await _require_verified_lawyer(user_id)
+        except ForbiddenError as exc:
+            raise ForbiddenError(
+                "Your lawyer profile is not verified, so you cannot sign "
+                "agreements yet. Verification is handled by the admin team."
+            ) from exc
 
     # Check if this party already signed
     for party in agreement.get("parties", []):
@@ -2560,6 +3025,10 @@ async def submit_signature(
             {
                 "_id": agreement_id,
                 "status": AgreementStatus.PENDING.value,
+                # The expiry is part of the precondition too (2026-12-09), as
+                # on the invitation path: a signature could land just past it.
+                "$or": [{"expires_at": None}, {"expires_at": {"$exists": False}},
+                        {"expires_at": {"$gt": now}}],
                 "parties": {"$elemMatch": {"user_id": user_id,
                                            "signed": {"$ne": True}}},
             },
@@ -2644,11 +3113,15 @@ async def submit_signature(
             for party in parties:
                 if not party.get("user_id") or party["user_id"] == user_id:
                     continue
+                # The creator signed at send: "your signature is still
+                # needed" was wrong for them (2026-12-09).
                 await _park_notification(
                     session, agreement_id, f"signed:{user_id}", party["user_id"],
                     NotificationType.AGREEMENT_SIGNED,
                     "Agreement signed by counterparty",
-                    f"{signer} signed \"{title}\". Your signature is still needed.",
+                    f"{signer} signed \"{title}\". "
+                    + ("Your signature is still needed." if not party.get("signed")
+                       else "Waiting for the others to sign."),
                 )
 
         return await col.find_one({"_id": agreement_id}, session=session)
@@ -2659,7 +3132,10 @@ async def submit_signature(
         raise AppValidationError(conflict.message) from conflict
 
     await _drain_soon()
-    return result
+    if result and result.get("status") == AgreementStatus.EXECUTED.value:
+        await _email_invited_on_execution(agreement_id)
+    # With the derived counts, as GET returns them (2026-12-09).
+    return with_derived(result)
 
 
 def _why_sign_failed(current: dict | None, user_id: str) -> str:
@@ -2753,9 +3229,11 @@ async def _drain_soon() -> None:
     latency. A failure here must never surface to the caller, whose agreement is
     already committed and correct.
     """
+    # Bounded (2026-12-09): this request's own events are first in line,
+    # and it no longer delivers up to 50 rows of everyone else's backlog.
     try:
         from app.services import event_outbox
-        await event_outbox.drain_once()
+        await event_outbox.drain_once(limit=10)
     except Exception:
         pass
 
@@ -2766,6 +3244,7 @@ async def decline_agreement(
     reason: str | None,
     ip_address: str | None,
     ip_verifiable: bool = False,
+    changes=None,
 ) -> dict:
     """A party refuses to sign, ending the agreement.
 
@@ -2799,8 +3278,15 @@ async def decline_agreement(
     # audit entry and re-notify every party about a deal that was already off.
     if status == AgreementStatus.CANCELLED.value:
         raise AppValidationError("This agreement has already been declined")
+    # An expired agreement can no longer become binding, so there is nothing
+    # to decline (2026-12-09); "Remove from my list" clears it away.
+    if is_expired(agreement):
+        raise AppValidationError(
+            "This agreement has expired, so it can no longer be signed and "
+            "there is nothing to decline. You can remove it from your list.")
 
     clean_reason = (reason or "").strip() or None
+    clean_changes = _clean_changes(changes)
 
     # As with signing, the checks above are pre-flight on a stale read. The
     # guarantee is the filter on the conditional update inside the transaction:
@@ -2811,7 +3297,7 @@ async def decline_agreement(
         return await _decline_in_transaction(
             session, agreement_id=agreement_id, user_id=user_id,
             reason=clean_reason, ip_address=ip_address,
-            ip_verifiable=ip_verifiable)
+            ip_verifiable=ip_verifiable, changes=clean_changes)
 
     try:
         result = await _run_in_transaction(_txn)
@@ -2819,12 +3305,13 @@ async def decline_agreement(
         raise AppValidationError(conflict.message) from conflict
 
     await _drain_soon()
-    return result
+    return with_derived(result)
 
 
 async def _decline_in_transaction(session, *, agreement_id: str, user_id: str,
                                   reason: str | None, ip_address: str | None,
-                                  ip_verifiable: bool = False) -> dict:
+                                  ip_verifiable: bool = False,
+                                  changes: list | None = None) -> dict:
     """The whole decline, as ONE callback, runnable inside a caller's session.
 
     INTERNAL -- underscore-prefixed because it takes an open session and
@@ -2889,15 +3376,17 @@ async def _decline_in_transaction(session, *, agreement_id: str, user_id: str,
         {"_id": agreement_id, "status": AgreementStatus.PENDING.value},
         {
             "$set": {"status": AgreementStatus.CANCELLED.value,
-                     "updated_at": now},
+                     "updated_at": now,
+                     **({"cancellation_source": "changes_requested"} if changes else {})},
             "$push": {"audit_log": {
-                "action": "declined",
+                "action": "changes_requested" if changes else "declined",
                 "actor_id": user_id,
                 "timestamp": now,
                 # D8, as in `submit_signature`.
                 "ip_address": ip_address if ip_verifiable else None,
                 "reason": reason,
                 "body_sha256": digest,
+                **({"changes": changes} if changes else {}),
             }},
         },
         session=session,
@@ -2916,14 +3405,28 @@ async def _decline_in_transaction(session, *, agreement_id: str, user_id: str,
     # Parked in-transaction, for the same reason as signing: a counterparty
     # who is never told the deal is off is the failure this closes.
     body = _decline_notice(decliner, title, reason)
+    note_title = "Agreement declined"
+    author = (current or {}).get("created_by")
+    author_lawyer = bool(changes) and await _author_is_lawyer(current or {})
+    if changes:
+        note_title = "Changes requested"
+        body = (f'{decliner} asked for changes to "{title}" before signing: '
+                f"{_changes_text(changes)[:400]}" + (f" Note: {reason}" if reason else ""))
     for party in parties:
         # Accounts only (2026-11-30): see `submit_signature`. Two invited
         # parties shared one `...:None` outbox id and made a decline a 500.
         if not party.get("user_id") or party["user_id"] == user_id:
             continue
+        # What to do next, said only to whoever can do it (2026-12-09): a
+        # lawyer author cannot write the revision in the app; the party who
+        # asked can.
+        text = body
+        if changes and party["user_id"] == author:
+            text += (" They can send you a revised agreement to sign."
+                     if author_lawyer else " Open it to send a revised agreement.")
         await _park_notification(
             session, agreement_id, f"declined:{user_id}", party["user_id"],
-            NotificationType.AGREEMENT_DECLINED, "Agreement declined", body,
+            NotificationType.AGREEMENT_DECLINED, note_title, text,
         )
 
     return await col.find_one({"_id": agreement_id}, session=session)

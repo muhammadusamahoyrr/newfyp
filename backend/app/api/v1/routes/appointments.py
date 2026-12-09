@@ -256,7 +256,9 @@ async def list_appointment_messages(
 
 
 @router.post("/{appointment_id}/messages", status_code=201, response_model=AppointmentMessageSent)
+@limiter.limit("30/minute")   # 2026-12-09
 async def send_appointment_message(
+    request: Request,
     appointment_id: str,
     body: AppointmentMessageCreate,
     current_user: dict = Depends(get_current_user),
@@ -300,6 +302,7 @@ async def confirm_appointment(
         lawyer_id=current_user["_id"],
         expected_version=body.schedule_version,
         meeting_link=body.meeting_link,
+        allow_clash=body.allow_clash,
     )
     return StatusResponse(success=True, message="Appointment confirmed")
 

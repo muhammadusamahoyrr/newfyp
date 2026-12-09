@@ -152,7 +152,10 @@ async def search_lawyers(
         bar_number=bar_number,
         sort=sort,
     )
-    result.items = [_inject_coords(_sanitize(u)) for u in result.items]
+    from app.services import modules as _modules
+    defaults = await _modules.role_defaults()
+    result.items = [{**_inject_coords(_sanitize(u)), "modules_off": _modules.off_keys(u, defaults)}
+                    for u in result.items]
     return result
 
 
@@ -202,6 +205,45 @@ def _specialization_boost(specializations: list[str], case_type: str) -> float:
     if any(term in " ".join(specs_lower) for term in related):
         return 0.10
     return 0.0
+
+
+# ── Sub-type signal (2026-12-08) ────────────────────────────────────────────
+# A small ORDERING signal, never a filter: a lawyer who lists the sub-type
+# (e.g. "Property", "Rent") moves up within the qualified pool, and the reason
+# says why. A general civil lawyer is still shown -- lower, with their own
+# reason -- so nobody is hidden for not naming a sub-type. Specializations
+# only: bio text is not evidence the lawyer chose to claim.
+_SUBTYPE_TERMS: dict[str, tuple[str, list[str]]] = {
+    "khula":           ("khula / divorce", ["khula", "divorce", "talaq"]),
+    "custody":         ("custody", ["custody", "guardian"]),
+    "maintenance":     ("maintenance", ["maintenance", "nafqa"]),
+    "dowry":           ("dowry / haq mehr", ["dowry", "jahez", "mehr"]),
+    "property":        ("property", ["property", "land", "possession", "inheritance", "real estate"]),
+    "rent":            ("rent / tenancy", ["rent", "tenan", "landlord"]),
+    "money_owed":      ("money recovery / business", ["recovery", "banking", "commercial", "corporate",
+                                                      "partnership", "contract"]),
+    "cheque_bounce":   ("cheque bounce", ["cheque", "489", "banking"]),
+    "fir":             ("FIR / criminal defence", ["fir", "criminal", "defen"]),
+    "bail":            ("bail", ["bail"]),
+    "fraud":           ("fraud", ["fraud", "white collar"]),
+    "harassment":      ("harassment / cyber", ["harassment", "cyber", "peca"]),
+    "govt_decision":   ("writs against government offices", ["writ", "service", "administrative"]),
+    "police_inaction": ("writs about police", ["writ", "police", "human rights"]),
+}
+_SUBTYPE_BOOST = 0.05
+
+
+def _apply_subtype_signal(lawyer: dict, subtype: str | None,
+                          score: float, reason: str) -> tuple[float, str]:
+    entry = _SUBTYPE_TERMS.get(subtype or "")
+    if not entry:
+        return score, reason
+    label, terms = entry
+    specs = " ".join(str(s).lower() for s in
+                     ((lawyer.get("lawyer_profile") or {}).get("specializations") or []))
+    if any(t in specs for t in terms):
+        return min(round(score + _SUBTYPE_BOOST, 4), 1.0), f"Lists {label} · {reason}"
+    return score, reason
 
 
 _W_SEMANTIC = 0.50
@@ -468,6 +510,12 @@ async def _semantic_candidates(
     return resolved
 
 
+def _accepting(items) -> list[dict]:
+    """Drop lawyers not taking new clients (2026-12-08). A missing flag counts
+    as accepting -- only an explicit False hides someone."""
+    return [l for l in items if (l.get("lawyer_profile") or {}).get("availability") is not False]
+
+
 async def _general_listing(province: str, top_n: int) -> tuple[list[dict], str] | None:
     """Verified lawyers to browse when nothing actually matches the case.
 
@@ -488,10 +536,11 @@ async def _general_listing(province: str, top_n: int) -> tuple[list[dict], str] 
         # "in federal" — there is no such place to practise in.
         include_federal=True,
     )
-    if nearby.items:
+    nearby_items = _accepting(nearby.items)
+    if nearby_items:
         where = ("for a federal matter" if province == "federal"
                  else f"in {province}")
-        return list(nearby.items), (
+        return nearby_items, (
             f"No lawyer on the platform lists this case type {where} yet. "
             f"These are registered lawyers available {where} — browse them "
             f"or refine your search."
@@ -501,8 +550,9 @@ async def _general_listing(province: str, top_n: int) -> tuple[list[dict], str] 
         province=None, case_type=None, min_rating=0.0,
         page=1, page_size=top_n,
     )
-    if anywhere.items:
-        return list(anywhere.items), (
+    anywhere_items = _accepting(anywhere.items)
+    if anywhere_items:
+        return anywhere_items, (
             f"No lawyer is registered in {province} yet. These are "
             f"registered lawyers practising elsewhere in Pakistan."
         )
@@ -622,19 +672,28 @@ async def match_lawyers_for_case(case_id: str, top_n: int = 5) -> dict:
     # Unqualified candidates are dropped, never used as padding: five slots are
     # a maximum, not a quota to fill.
     scored: list[dict] = []
+    from app.services import modules as _modules
+    module_defaults = await _modules.role_defaults()
     for lawyer, semantic_score in candidates.values():
         if not _qualifies_as_match(lawyer, case_type, semantic_score):
+            continue
+        # A lawyer not taking new clients is not suggested for a new case
+        # (2026-12-08); the directory still lists them as "Not accepting".
+        if (lawyer.get("lawyer_profile") or {}).get("availability") is False:
             continue
         final_score, reason = _score_lawyer(
             lawyer, case_type, semantic_score, case_province=province
         )
+        final_score, reason = _apply_subtype_signal(lawyer, case.get("subtype"),
+                                                    final_score, reason)
         # `_inject_coords` here too, not only in `search_lawyers`. The frontend
         # reads lat/lng from whatever it is handed, so the AI-matched lawyer —
         # the one the page most wants to put on the map — was the single lawyer
         # that could not be pinned unless they had entered a precise address.
         scored.append({**_inject_coords(_sanitize(lawyer)),
                        "match_score": final_score,
-                       "match_reason": reason})
+                       "match_reason": reason,
+                       "modules_off": _modules.off_keys(lawyer, module_defaults)})
 
     scored.sort(key=lambda x: x["match_score"], reverse=True)
 
@@ -663,7 +722,7 @@ async def match_lawyers_for_case(case_id: str, top_n: int = 5) -> dict:
         # rendered as "97% case compatibility".
         "matches": [
             {**_inject_coords(_sanitize(l)), "match_score": None,
-             "match_reason": None}
+             "match_reason": None, "modules_off": _modules.off_keys(l, module_defaults)}
             for l in lawyers
         ],
     }
@@ -734,7 +793,8 @@ async def suggest_lawyers_from_signals(
         include_federal=True,
     )
     # Only lawyers who actually list the type -- never padded with others.
-    listed = [l for l in pool.items if _is_matchable(l)
+    # Taking new clients too, as the matcher and listing require (2026-12-09).
+    listed = [l for l in _accepting(pool.items) if _is_matchable(l)
               and _specialization_boost(
                   [str(s) for s in ((l.get("lawyer_profile") or {}).get("specializations") or [])],
                   ct) == 0.20]
@@ -781,6 +841,65 @@ def _reviewer_display_name(full_name: str | None) -> str:
     if len(parts) == 1:
         return parts[0]
     return f"{parts[0]} {parts[-1][0].upper()}."
+
+
+async def my_reviews(lawyer_id: str, page: int = 1, page_size: int = 20) -> dict:
+    """A lawyer's own reviews, to read and report (2026-12-09): they were told
+    of a review they could read nowhere."""
+    out = await list_reviews(lawyer_id, page=page, page_size=page_size)
+    from app.db.collections import get_lawyer_reviews_col
+    ids = [i["id"] for i in out["items"]]
+    reported = {r["_id"] for r in await get_lawyer_reviews_col().find(
+        {"_id": {"$in": ids}, "reports.0": {"$exists": True}}, {"_id": 1}).to_list(length=len(ids) or 1)}
+    for i in out["items"]:
+        i["reported"] = i["id"] in reported
+    return out
+
+
+async def delete_own_review(lawyer_id: str, client_id: str) -> None:
+    """The client withdraws their review (2026-12-09)."""
+    from app.db.collections import get_lawyer_reviews_col
+    res = await get_lawyer_reviews_col().delete_one({"lawyer_id": lawyer_id, "client_id": client_id})
+    if not res.deleted_count:
+        raise NotFoundError("Review")
+    await user_repo.recompute_rating(lawyer_id)
+
+
+async def report_review(review_id: str, lawyer_id: str, reason: str) -> None:
+    """The reviewed lawyer flags a review for support (2026-12-09)."""
+    from app.db.collections import get_lawyer_reviews_col
+    res = await get_lawyer_reviews_col().update_one(
+        {"_id": review_id, "lawyer_id": lawyer_id},
+        {"$push": {"reports": {"by": lawyer_id, "reason": reason.strip()[:500],
+                               "at": datetime.now(timezone.utc)}}})
+    if not res.matched_count:
+        raise NotFoundError("Review")
+
+
+async def admin_reported_reviews(limit: int = 100) -> list[dict]:
+    """Reviews a lawyer reported, newest report first, for support."""
+    from app.db.collections import get_lawyer_reviews_col
+    rows = await get_lawyer_reviews_col().find(
+        {"reports.0": {"$exists": True}, "moderated_at": {"$exists": False}}
+    ).sort("created_at", -1).to_list(length=limit)
+    lawyers = {u["_id"]: u.get("full_name") for u in await user_repo.find_many(
+        {"_id": {"$in": list({r["lawyer_id"] for r in rows})}})} if rows else {}
+    return [{"id": r["_id"], "lawyer_id": r["lawyer_id"], "lawyer_name": lawyers.get(r["lawyer_id"]),
+             "stars": r.get("stars"), "comment": r.get("comment"), "created_at": r.get("created_at"),
+             "hidden": bool(r.get("hidden")),
+             "reports": [{"reason": x.get("reason"), "at": x.get("at")} for x in r.get("reports") or []]}
+            for r in rows]
+
+
+async def admin_moderate_review(review_id: str, admin_id: str, hide: bool) -> None:
+    """Support hides a review (it stops counting and showing) or keeps it."""
+    from app.db.collections import get_lawyer_reviews_col
+    row = await get_lawyer_reviews_col().find_one_and_update(
+        {"_id": review_id},
+        {"$set": {"hidden": bool(hide), "moderated_at": datetime.now(timezone.utc), "moderated_by": admin_id}})
+    if not row:
+        raise NotFoundError("Review")
+    await user_repo.recompute_rating(row["lawyer_id"])
 
 
 async def list_reviews(lawyer_id: str, page: int, page_size: int) -> dict:
@@ -882,7 +1001,7 @@ async def submit_review(
         "client_id":  client_id,
         "lawyer_id":  lawyer_id,
         "stars":      stars,
-        "comment":    (comment or "")[:1000],
+        "comment":    (comment or "").strip(),
         "created_at": datetime.now(timezone.utc),
     }
     try:
@@ -905,3 +1024,16 @@ async def submit_review(
     # Idempotent, so a retry after a failure here cannot double-count, and it
     # repairs any drift left by earlier writes. See `recompute_rating`.
     await user_repo.recompute_rating(lawyer_id)
+
+    # The lawyer hears about it (2026-12-09): REVIEW_RECEIVED existed and was
+    # never sent. Best effort; the review stands either way.
+    try:
+        from app.core.constants import NotificationType
+        from app.services.notification_service import create_notification
+        await create_notification(
+            lawyer_id, NotificationType.REVIEW_RECEIVED, "New client review",
+            f"A client rated you {stars} out of 5" + (" and left a comment." if (comment or "").strip() else "."),
+            payload={"lawyer_id": lawyer_id},
+            logical_event_id=f"review-received:{lawyer_id}:{client_id}")
+    except Exception:  # noqa: BLE001
+        logger.exception("review notification to lawyer %s failed", lawyer_id)

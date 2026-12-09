@@ -33,12 +33,13 @@ async function render(el) {
     await settle(80);
     return { container, unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
 }
-const mountSettings = (state = BASE) => {
+// One section at a time since 2026-12-08: a test opens the tab it needs.
+const mountSettings = (state = BASE, initialTab = "signups") => {
     api.__reset();
     api.__respond("adminGetSettings", { data: state, error: null });
     api.__respond("adminUpdateSettings", (ch) => ({ data: { ...state, ...ch,
         lawyer_auto_approve_effective: ch.lawyer_auto_approve ?? state.lawyer_auto_approve_default }, error: null }));
-    return render(h(SystemSettings, { T: LIGHT }));
+    return render(h(SystemSettings, { T: LIGHT, initialTab }));
 };
 const click = async (el) => { assert.ok(el, "missing control"); await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await settle(); };
 const type = async (el, v) => {
@@ -73,7 +74,7 @@ test("auto-approve shows the server default, can be overridden and reset", async
 });
 
 test("the announcement is published and cleared", async () => {
-    const v = await mountSettings();
+    const v = await mountSettings(BASE, "announcement");
     try {
         assert.equal(btn(v.container, "Clear announcement").disabled, true, "nothing to save yet");
         await type(v.container.querySelector("[data-announcement]"), "Maintenance at 10 pm");
@@ -86,7 +87,7 @@ test("the announcement is published and cleared", async () => {
 });
 
 test("the daily limit takes 1 to 500 or empty for no limit", async () => {
-    const v = await mountSettings();
+    const v = await mountSettings(BASE, "limit");
     try {
         const input = v.container.querySelector("[data-chat-limit]");
         await type(input, "0");
@@ -101,6 +102,20 @@ test("the daily limit takes 1 to 500 or empty for no limit", async () => {
         await type(v.container.querySelector("[data-chat-limit]"), "");
         await click(btn(v.container, "Save"));
         assert.deepEqual(api.__calls("adminUpdateSettings").at(-1).args[0], { free_chat_daily_limit: null });
+    } finally { await v.unmount(); }
+});
+
+test("the settings are in tabs: one section at a time, switched from the top", async () => {
+    const v = await mountSettings();
+    try {
+        const tabs = [...v.container.querySelectorAll("[data-settings-tab]")].map(b => b.textContent.trim());
+        assert.deepEqual(tabs, ["Sign-ups", "Announcement", "AI chat limit", "Modules", "Templates"]);
+        assert.ok(v.container.querySelector('[data-setting="client_signups_open"]'));
+        assert.equal(v.container.querySelector("[data-announcement]"), null, "only the open tab is shown");
+        await click(v.container.querySelector('[data-settings-tab="announcement"]'));
+        assert.ok(v.container.querySelector("[data-announcement]"));
+        assert.equal(v.container.querySelector('[data-setting="client_signups_open"]'), null);
+        assert.equal(v.container.querySelector('[data-settings-tab="announcement"]').getAttribute("aria-selected"), "true");
     } finally { await v.unmount(); }
 });
 

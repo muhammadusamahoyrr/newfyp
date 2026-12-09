@@ -470,7 +470,8 @@ async def _role_change_blockers(user: dict) -> list[str]:
             side: uid, "status": {"$nin": sorted(TERMINAL_CASE_STATUSES)}}),
          ("case that has not ended", "cases that have not ended")),
         (await get_payments_col().count_documents({
-            money: uid, "status": {"$in": [PaymentStatus.CREATED.value, PaymentStatus.PENDING.value]}}),
+            money: uid, "status": {"$in": [PaymentStatus.CREATED.value, PaymentStatus.PENDING.value, PaymentStatus.FAILED.value]},
+            "$or": [{"status": PaymentStatus.PENDING.value}, {"expires_at": {"$gt": now}}, {"expires_at": None}]}),
          ("unsettled payment", "unsettled payments")),
         (await get_appointments_col().count_documents({
             side: uid, "scheduled_at": {"$gte": now},
@@ -560,6 +561,20 @@ async def update_user(user_id: str, data: dict, actor: dict | None = None) -> di
         async def _write(session):
             await get_users_col().update_one({"_id": user_id}, {"$set": updates}, session=session)
         cancelled = await _off_platform(user, f"{user['role']}_deactivated", _write)
+        # Their unpaid fees are withdrawn too (2026-12-09).
+        if user.get("role") == "lawyer":
+            try:
+                from app.services import payment_service
+                await payment_service.cancel_open_fees_for_lawyer(user_id, "lawyer_deactivated")
+            except Exception:  # noqa: BLE001
+                logger.exception("withdrawing fees of deactivated lawyer %s failed", user_id)
+            # And their hire requests and engagements (2026-12-09): the client
+            # was left stuck with a lawyer who could not sign in.
+            try:
+                from app.services import engagement_service
+                await engagement_service.release_for_deactivated_lawyer(user_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("releasing engagements of deactivated lawyer %s failed", user_id)
     else:
         await user_repo.update_one({"_id": user_id}, {"$set": updates})
     await _audit(actor, "user.updated", user_id, log_fields)
@@ -703,8 +718,13 @@ def _stale_clause(now: datetime | None = None) -> dict:
 
 
 async def list_admin_cases(page: int, page_size: int, status: str | None, search: str | None,
-                           stale: bool = False) -> dict:
+                           stale: bool = False, lawyer_id: str | None = None,
+                           client_id: str | None = None) -> dict:
     query: dict = {}
+    if lawyer_id:   # "View cases" from a lawyer's details (2026-12-09)
+        query["lawyer_id"] = str(lawyer_id)[:64]
+    if client_id:   # ... and from a client's
+        query["client_id"] = str(client_id)[:64]
     if status and status != "all":
         query["status"] = status
     if stale:
@@ -736,7 +756,9 @@ async def list_admin_cases(page: int, page_size: int, status: str | None, search
         enriched.append({
             "_id": c["_id"],
             "case_number": c.get("case_number"),
-            "title": c.get("title"),
+            # A draft's title is the first sentence of the client's own story
+            # (2026-12-09); the admin does not read that.
+            "title": ("Draft case (not confirmed)" if c.get("status") == "draft" else c.get("title")),
             "case_type": c.get("case_type"),
             "status": c.get("status"),
             "province": c.get("province"),
@@ -790,6 +812,13 @@ async def end_case(case_id: str, status: str, reason: str,
     # ONE operation (2026-12-05 review, item 4): the case ends, the requests
     # still waiting on it end, and its appointments that have not started are
     # cancelled -- all committed together or not at all.
+    # Lawyers with a request still open on it are told too (2026-12-09):
+    # their request just disappeared, and the old "New case request" notice
+    # pointed at nothing.
+    waiting_lawyers = {e.get("lawyer_id") for e in await engagements.find(
+        {"case_id": case_id, "status": {"$in": ["requested", "terms_proposed"]}},
+        {"lawyer_id": 1}).to_list(length=50)} - {None}
+
     async def _txn(session):
         # A hired lawyer's engagement has its own exits (complete / terminate),
         # with their consequences for the case. Ending the case under it would
@@ -836,10 +865,20 @@ async def end_case(case_id: str, status: str, reason: str,
             await create_notification(
                 party, NotificationType.CASE_UPDATE, f"Case {label} by support",
                 f'"{title}" was {label} by the platform support team. Reason: {reason}',
-                payload={"case_id": case_id},
+                payload={"case_id": case_id}, always=True,
             )
         except Exception:  # noqa: BLE001 -- the decision stands; logged
             logger.exception("case-ended notification to %s failed", party)
+    for lawyer in waiting_lawyers - {case.get("lawyer_id")}:
+        try:
+            await create_notification(
+                lawyer, NotificationType.ENGAGEMENT_CANCELLED, "Hire request closed",
+                f'"{title}" was {label} by the platform support team, so the request '
+                "to hire you on it has ended.",
+                payload={"case_id": case_id}, always=True,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("case-ended notification to lawyer %s failed", lawyer)
     await support_cancellations.announce(
         cancelled, notify="both", title="Appointment cancelled",
         body=support_cancellations.CASE_ENDED_BODY.format(title=title, label=label),

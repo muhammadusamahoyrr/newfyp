@@ -9,6 +9,7 @@ Money-handling safeguards (see plan):
   4. Unpaid fee requests carry expires_at and flip to `expired` on read/attempt.
 """
 import logging
+import math
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +17,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.core.config import settings
 from app.core.constants import (
+    TERMINAL_CASE_STATUSES,
     ENGAGEMENT_RETAINED_STATUSES,
     EngagementStatus,
     NotificationType,
@@ -54,6 +56,22 @@ _PAYABLE_STATUSES = (
     PaymentStatus.PENDING.value,
     PaymentStatus.FAILED.value,
 )
+# What a captured payment may turn PAID (2026-12-09): the payable states, and
+# an expiry (money taken late is real, and flagged). Never CANCELLED or
+# REFUNDED -- the guard used to be only "not already PAID", so a withdrawn fee
+# settled, and a refunded plan re-activated, when money arrived.
+_SETTLEABLE = (*_PAYABLE_STATUSES, PaymentStatus.EXPIRED.value)
+
+
+async def _refused_settlement(payment: dict, event_id: str, now: datetime) -> dict:
+    """Money arrived for a payment that may not become PAID: it stays as it
+    is and support is asked to return the money."""
+    fresh = await get_payments_col().find_one({"_id": payment["_id"]}) or payment
+    if fresh.get("status") == PaymentStatus.PAID.value:
+        await _flag_possible_second_capture(fresh, event_id, now)
+        return {"already_paid": True}
+    await _flag_review(fresh, f"money arrived for a {fresh.get('status')} payment -- refund it", now, event_id)
+    return {"refused": True, "status": fresh.get("status")}
 
 # Provider outcomes that END an attempt unsuccessfully. Anything that is neither
 # "paid" nor one of these (a started / in-progress / unknown state) is not a
@@ -67,6 +85,7 @@ _FAILURE_STATES = frozenset({
 # process that died between recording the event and marking the payment paid;
 # the provider's redelivery completes it instead of being deduped forever.
 _STALE_EVENT_AFTER = timedelta(seconds=60)
+_CHECKOUT_REUSE_FOR = timedelta(minutes=30)
 
 
 def _now() -> datetime:
@@ -164,6 +183,17 @@ async def create_fee_request(lawyer_id: str, data: dict) -> dict:
         raise AppValidationError("Amount must be greater than zero")
     if amount > 10_000_000:
         raise AppValidationError("Amount is unrealistically large")
+    # Whole rupees, at least one (2026-12-09): 0.004 became 0 paisa at the
+    # gateway, and fractions of a rupee are not billed in PKR.
+    if amount < 1 or float(amount) != int(amount):
+        raise AppValidationError("Enter the fee in whole rupees (PKR 1 or more)")
+
+    # A retry of the same request (lost reply) returns the first (2026-12-09).
+    request_id = (data.get("request_id") or "").strip() or None
+    if request_id:
+        existing = await get_payments_col().find_one({"created_by": lawyer_id, "request_id": request_id})
+        if existing:
+            return _public(existing)
 
     purpose = data.get("purpose", PaymentPurpose.PROFESSIONAL_FEE.value)
     if purpose not in _FEE_PURPOSES:
@@ -175,6 +205,13 @@ async def create_fee_request(lawyer_id: str, data: dict) -> dict:
     client_id = case.get("client_id")
     if not client_id:
         raise AppValidationError("This case has no client to bill")
+    # Not on an ended case (2026-12-09): a completed engagement keeps its
+    # lawyer on the closed case, so new fees could be raised months later.
+    if case.get("status") in TERMINAL_CASE_STATUSES:
+        raise AppValidationError("This case has ended, so no new fee can be raised on it.")
+    hearing_id = data.get("hearing_id") or None
+    if hearing_id and not any(h.get("_id") == hearing_id for h in case.get("hearing_dates") or []):
+        raise AppValidationError("That hearing is not on this case.")
 
     # The Hire. Checked BEFORE the case's current lawyer, so a terminated
     # engagement -- whose termination cleared `case.lawyer_id` -- is refused
@@ -197,7 +234,9 @@ async def create_fee_request(lawyer_id: str, data: dict) -> dict:
 
     # Safeguard 1: snapshot the take-rate; compute fee once, store it.
     take_rate = float(settings.platform_take_rate)
-    platform_fee = round(amount * take_rate)
+    # Half up (2026-12-09): Python's round() is half-to-even, so PKR 50 at
+    # 5% paid the platform 2 and PKR 70 paid 4.
+    platform_fee = math.floor(amount * take_rate + 0.5)
     net_to_payee = amount - platform_fee
 
     now = _now()
@@ -212,7 +251,7 @@ async def create_fee_request(lawyer_id: str, data: dict) -> dict:
         "case_id":       case["_id"],
         # The VALIDATED engagement, never the caller's string as received.
         "engagement_id": engagement["_id"],
-        "hearing_id":    data.get("hearing_id"),
+        "hearing_id":    hearing_id,
         "amount":        float(amount),
         "currency":      "PKR",
         "take_rate":     take_rate,        # safeguard 1
@@ -233,7 +272,16 @@ async def create_fee_request(lawyer_id: str, data: dict) -> dict:
         # Safeguard 4: expiry
         "expires_at":    now + timedelta(days=settings.fee_request_expiry_days),
     }
-    await get_payments_col().insert_one(doc)
+    if request_id:
+        doc["request_id"] = request_id
+    try:
+        await get_payments_col().insert_one(doc)
+    except DuplicateKeyError:
+        # Two copies of one retry raced; the other one won.
+        existing = await get_payments_col().find_one({"created_by": lawyer_id, "request_id": request_id})
+        if existing:
+            return _public(existing)
+        raise
 
     label = "appearance (peshi)" if purpose == PaymentPurpose.PESHI_FEE.value else "professional"
     await _notify(
@@ -310,6 +358,40 @@ async def _get_owned(payment_id: str, user_id: str) -> dict:
     return payment
 
 
+async def _refuse_if_payee_gone(payment: dict) -> None:
+    """A fee to a lawyer no longer on the platform is not paid (2026-12-09):
+    it was, and counted as earned by a deactivated account."""
+    if payment.get("kind") != PaymentKind.FEE.value or not payment.get("payee_id"):
+        return
+    from app.db.collections import get_users_col
+    payee = await get_users_col().find_one({"_id": payment["payee_id"]}, {"is_active": 1, "is_closed": 1})
+    if payee and (payee.get("is_active") is False or payee.get("is_closed")):
+        raise ConflictError("This lawyer is no longer on the platform, so this fee can't be paid.")
+
+
+async def cancel_open_fees_for_lawyer(lawyer_id: str, reason: str) -> int:
+    """Withdraw a deactivated lawyer's unpaid fees and tell each client
+    (2026-12-09). An open checkout stays: it lapses, and paying is refused."""
+    now = _now()
+    rows = await get_payments_col().find(
+        {"payee_id": lawyer_id, "kind": PaymentKind.FEE.value,
+         "status": {"$in": [PaymentStatus.CREATED.value, PaymentStatus.FAILED.value]}}).to_list(length=500)
+    done = 0
+    for p in rows:
+        res = await get_payments_col().update_one(
+            {"_id": p["_id"], "status": p["status"]},
+            {"$set": {"status": PaymentStatus.CANCELLED.value, "cancelled_at": now,
+                      "cancel_reason": reason, "updated_at": now}})
+        if res.modified_count:
+            done += 1
+            await _notify(
+                p["payer_id"], NotificationType.PAYMENT_CANCELLED, "Fee request withdrawn",
+                f"The fee of PKR {p['amount']:,.0f} for \"{p['case_snapshot']['title']}\" was withdrawn "
+                "because the lawyer is no longer on the platform. Nothing is owed for it.",
+                {"payment_id": p["_id"], "case_id": p.get("case_id")})
+    return done
+
+
 async def create_checkout(payment_id: str, payer_id: str) -> dict:
     payment = await get_payments_col().find_one({"_id": payment_id})
     if not payment:
@@ -324,6 +406,7 @@ async def create_checkout(payment_id: str, payer_id: str) -> dict:
     # the failure notification tells them to.
     if payment["status"] not in _PAYABLE_STATUSES:
         raise ConflictError(f"This payment cannot be paid (status: {payment['status']})")
+    await _refuse_if_payee_gone(payment)
 
     provider = get_provider()
     if _mock_outside_dry_run(provider):
@@ -331,6 +414,20 @@ async def create_checkout(payment_id: str, payer_id: str) -> dict:
         # (mock-pay is dry-run only), so the payer would wait forever.
         logger.error("payments_dry_run is off but no Safepay key is set")
         raise ServiceUnavailableError("Online payment is not available right now")
+    # A checkout opened in the last 30 minutes is the one to finish (2026-12-09).
+    # Every click used to open a NEW order, so a payer who came back and pressed
+    # Pay again could complete both and be charged twice.
+    started = _aware(payment.get("checkout_started_at") or payment.get("updated_at"))
+    if (payment["status"] == PaymentStatus.PENDING.value and payment.get("checkout_url")
+            and payment.get("provider") == provider.name and started
+            and _now() - started < _CHECKOUT_REUSE_FOR):
+        return {
+            "checkout_url": payment["checkout_url"],
+            "provider":     provider.name,
+            "dry_run":      provider.name == "mock",
+            "payment_id":   payment_id,
+            "reused":       True,
+        }
     result = await provider.create_checkout(payment)
     # The new tracker becomes current, but every earlier one is KEPT: a payer
     # can open checkout twice and complete it in the first tab, and that
@@ -344,6 +441,7 @@ async def create_checkout(payment_id: str, payer_id: str) -> dict:
                 "provider_ref": result["provider_ref"],
                 "checkout_url": result["checkout_url"],
                 "status":       PaymentStatus.PENDING.value,
+                "checkout_started_at": _now(),
                 "updated_at":   _now(),
             },
             "$addToSet": {"provider_refs": result["provider_ref"]},
@@ -392,7 +490,7 @@ async def _settle_subscription_txn(payment: dict, event_id: str, now: datetime) 
 
         # Atomic conditional transition — 0 rows means someone else settled it.
         res = await get_payments_col().update_one(
-            {"_id": payment["_id"], "status": {"$ne": PaymentStatus.PAID.value}},
+            {"_id": payment["_id"], "status": {"$in": list(_SETTLEABLE)}},
             {"$set": {
                 "status":     PaymentStatus.PAID.value,
                 "paid_at":    now,
@@ -414,12 +512,40 @@ async def _settle_subscription_txn(payment: dict, event_id: str, now: datetime) 
         except _SettleDeduped:
             return {"deduped": True}
         except _SettleAlreadyPaid:
-            await _flag_possible_second_capture(payment, event_id, now)
-            return {"already_paid": True}
+            return await _refused_settlement(payment, event_id, now)
 
     # Post-commit side-effect (never inside the txn): activation notification.
     await subscription_service.notify_activated(payment, activation)
     return {"status": "paid"}
+
+
+async def _flag_review(payment: dict, reason: str, now: datetime, event_id: str | None = None) -> None:
+    """Mark a payment for a person to look at, and tell the admins once
+    (2026-12-09). The flag used to be written and read by nobody."""
+    col = get_payments_col()
+    try:
+        await col.update_one(
+            {"_id": payment["_id"]},
+            {"$set": {"needs_payment_review": True},
+             "$push": {"review_reasons": {"reason": reason, "event_id": event_id, "at": now}}},
+        )
+        claimed = await col.update_one(
+            {"_id": payment["_id"], "review_notified": {"$ne": True}},
+            {"$set": {"review_notified": True}},
+        )
+        if claimed.modified_count != 1:
+            return
+        from app.db.collections import get_users_col
+        admins = await get_users_col().find({"role": "admin", "is_active": True}, {"_id": 1}).to_list(length=200)
+        payer = (payment.get("payer_snapshot") or {}).get("name") or "A payer"
+        for admin in admins:
+            await _notify(
+                admin["_id"], NotificationType.PAYMENT_NEEDS_REVIEW, "Payment needs review",
+                f"PKR {float(payment.get('amount') or 0):,.0f} from {payer}: {reason}.",
+                {"payment_id": payment["_id"], "case_id": payment.get("case_id")},
+            )
+    except Exception:  # noqa: BLE001 - logged; the payment itself is already settled or refused
+        logger.exception("payment %s: could not record a review flag (%s)", payment["_id"], reason)
 
 
 async def _flag_possible_second_capture(payment: dict, event_id: str, now: datetime) -> None:
@@ -434,18 +560,23 @@ async def _flag_possible_second_capture(payment: dict, event_id: str, now: datet
     review. Recorded, not asserted: a provider may also send two events for one
     capture, which a person has to tell apart.
     """
+    # The very event that paid it, replayed after its dedup record aged out
+    # (90 days) or retried after a stale claim, is not a second capture.
+    current = await get_payments_col().find_one({"_id": payment["_id"]}, {"event_id": 1})
+    if current and current.get("event_id") == event_id:
+        return
     logger.warning("payment %s: another 'paid' event %s arrived after it was "
                    "already paid -- possible second capture, review for a refund",
                    payment["_id"], event_id)
     try:
         await get_payments_col().update_one(
             {"_id": payment["_id"]},
-            {"$push": {"possible_duplicate_captures": {"event_id": event_id, "at": now}},
-             "$set": {"needs_payment_review": True}},
+            {"$push": {"possible_duplicate_captures": {"event_id": event_id, "at": now}}},
         )
     except Exception:  # noqa: BLE001 - the log above is the record of last resort
         logger.exception("payment %s: could not record the possible second capture",
                          payment["_id"])
+    await _flag_review(payment, "a second payment may have been taken -- check for a refund", now, event_id)
 
 
 async def _settle(payment: dict, event_id: str, status: str) -> dict:
@@ -527,7 +658,7 @@ async def _settle(payment: dict, event_id: str, status: str) -> dict:
 
     # Safeguard 3b + 3c: status guard + atomic conditional transition.
     res = await col.update_one(
-        {"_id": payment["_id"], "status": {"$ne": PaymentStatus.PAID.value}},
+        {"_id": payment["_id"], "status": {"$in": list(_SETTLEABLE)}},
         {"$set": {
             "status":     PaymentStatus.PAID.value,
             "paid_at":    now,
@@ -537,8 +668,14 @@ async def _settle(payment: dict, event_id: str, status: str) -> dict:
     )
     await events.update_one({"event_id": event_id}, {"$set": {"applied": True}})
     if res.modified_count == 0:
-        await _flag_possible_second_capture(payment, event_id, now)
-        return {"already_paid": True}
+        return await _refused_settlement(payment, event_id, now)
+
+    # Money taken on a request that had already expired is real and is
+    # recorded, but a person looks at it (2026-12-09). Only on the write that
+    # actually paid it, never on a replay.
+    if (payment.get("status") == PaymentStatus.EXPIRED.value
+            or (payment.get("expires_at") and now > _aware(payment["expires_at"]))):
+        await _flag_review(payment, "it was paid after the request had expired", now, event_id)
 
     payment = await col.find_one({"_id": payment["_id"]})
 
@@ -598,10 +735,10 @@ async def handle_webhook(headers: dict, raw_body: bytes) -> dict:
                          payment["_id"], problem, event.get("event_id"))
             await get_payments_col().update_one(
                 {"_id": payment["_id"]},
-                {"$set": {"needs_payment_review": True},
-                 "$push": {"refused_events": {"event_id": event.get("event_id"),
+                {"$push": {"refused_events": {"event_id": event.get("event_id"),
                                               "reason": problem, "at": _now()}}},
             )
+            await _flag_review(payment, f"a paid event was refused: {problem}", _now(), event.get("event_id"))
             return {"refused": problem}
     return await _settle(payment, event["event_id"], event["status"])
 
@@ -639,6 +776,10 @@ async def mock_pay(payment_id: str, payer_id: str) -> dict:
         return {"status": "paid", "already_paid": True}
     if payment["status"] == PaymentStatus.EXPIRED.value:
         raise ConflictError("This fee request has expired")
+    if payment["status"] not in _PAYABLE_STATUSES:
+        raise ConflictError("This fee was withdrawn, so it can't be paid." if payment["status"] == PaymentStatus.CANCELLED.value
+                            else f"This payment can't be paid (status: {payment['status']}).")
+    await _refuse_if_payee_gone(payment)
 
     # Stable event id → a second mock-pay is caught by event dedup as well.
     return await _settle(payment, f"mock_{payment_id}", "paid")
@@ -691,7 +832,11 @@ async def payment_summary(user_id: str, role: str) -> dict:
         if d["status"] == PaymentStatus.PAID.value:
             paid += d["amount"]
             net += d.get("net_to_payee", d["amount"])
-        elif d["status"] in (PaymentStatus.CREATED.value, PaymentStatus.PENDING.value):
+        elif d["status"] in _PAYABLE_STATUSES:
+            # Still payable (2026-12-09): failed is retried; a request past
+            # its expiry is not owed any more, even before it is flipped.
+            if d.get("expires_at") and _now() > _aware(d["expires_at"]):
+                continue
             pending += d["amount"]
     key = "spent" if role == "client" else "earned"
     return {key: round(paid, 2), "net": round(net, 2), "pending": round(pending, 2)}
@@ -728,6 +873,9 @@ def _admin_row(doc: dict, now: datetime) -> dict:
     case = doc.get("case_snapshot") or {}
     row["case_title"] = case.get("title")
     row["case_number"] = case.get("case_number")
+    # Shown to support (2026-12-09): reasons only, no provider plumbing.
+    row["needs_review"] = bool(doc.get("needs_payment_review"))
+    row["review_reasons"] = [r.get("reason") for r in doc.get("review_reasons") or [] if r.get("reason")]
     return row
 
 
@@ -754,3 +902,108 @@ async def admin_get_payment(payment_id: str) -> dict:
     for key in ("provider", "provider_ref", "checkout_url", "event_id", "created_by"):
         out.pop(key, None)
     return out
+
+
+
+# ── Ending a payment (2026-12-09) ─────────────────────────────────────────────
+
+async def cancel_fee_request(payment_id: str, lawyer_id: str, reason: str | None = None) -> dict:
+    """The lawyer withdraws a fee that has not been paid. Not while a checkout
+    is open (the payer may be paying this minute): it lapses or settles first."""
+    payment = await get_payments_col().find_one({"_id": payment_id})
+    if not payment or payment.get("kind") != PaymentKind.FEE.value:
+        raise NotFoundError("Payment")
+    if payment.get("payee_id") != lawyer_id:
+        raise ForbiddenError("Only the lawyer who asked for this fee can cancel it")
+    payment = await _maybe_expire(payment)
+    # A checkout opened and left: after the reuse window it no longer blocks
+    # withdrawing (2026-12-09); it used to for the whole 14 days.
+    started = _aware(payment.get("checkout_started_at")) if payment.get("checkout_started_at") else None
+    abandoned = (payment["status"] == PaymentStatus.PENDING.value
+                 and (started is None or _now() - started > _CHECKOUT_REUSE_FOR))
+    if payment["status"] == PaymentStatus.PENDING.value and not abandoned:
+        raise ConflictError("The client has started paying this fee. Try again in half an hour.")
+    allowed = (PaymentStatus.CREATED.value, PaymentStatus.FAILED.value, PaymentStatus.EXPIRED.value,
+               *((PaymentStatus.PENDING.value,) if abandoned else ()))
+    if payment["status"] not in allowed:
+        raise ConflictError(f"This fee can't be cancelled (status: {payment['status']}).")
+    now = _now()
+    res = await get_payments_col().update_one(
+        {"_id": payment_id, "status": {"$in": list(allowed)}},
+        {"$set": {"status": PaymentStatus.CANCELLED.value, "cancelled_at": now,
+                  "cancel_reason": (reason or "").strip()[:300] or None, "updated_at": now}},
+    )
+    if res.modified_count != 1:
+        raise ConflictError("This fee has just changed; refresh and try again")
+    if payment["status"] != PaymentStatus.EXPIRED.value:
+        await _notify(
+            payment["payer_id"], NotificationType.PAYMENT_CANCELLED, "Fee request withdrawn",
+            f"{payment['payee_snapshot']['name']} withdrew the fee of PKR {payment['amount']:,.0f} "
+            f"for \"{payment['case_snapshot']['title']}\". Nothing is owed for it.",
+            {"payment_id": payment_id, "case_id": payment.get("case_id")},
+        )
+    return _public(await get_payments_col().find_one({"_id": payment_id}))
+
+
+async def admin_record_refund(payment_id: str, admin_id: str, note: str, scope: str = "full") -> dict:
+    """Support records a refund made through the gateway's own dashboard. The
+    paid record and its snapshots stay; the status says it was refunded, so
+    the lawyer's earnings and the totals stop counting it.
+
+    `scope="duplicate"` (2026-12-09): only an EXTRA charge was returned -- the
+    fee stays paid, its receipt stays, and the review flag is cleared. A full
+    refund was the only tool, and it made the client look as if they owed it."""
+    note = (note or "").strip()
+    if len(note) < 5:
+        raise AppValidationError("Say how the refund was made (at least 5 characters)")
+    payment = await get_payments_col().find_one({"_id": payment_id})
+    if not payment:
+        raise NotFoundError("Payment")
+    if payment.get("status") != PaymentStatus.PAID.value:
+        raise ConflictError("Only a paid payment can be refunded")
+    now = _now()
+    if scope == "duplicate":
+        await get_payments_col().update_one(
+            {"_id": payment_id, "status": PaymentStatus.PAID.value},
+            {"$push": {"duplicate_refunds": {"note": note[:500], "by": admin_id, "at": now}},
+             "$set": {"needs_payment_review": False, "reviewed_by": admin_id, "reviewed_at": now,
+                      "updated_at": now}})
+        await _notify(payment["payer_id"], NotificationType.PAYMENT_REFUNDED, "Extra charge refunded",
+                      f"You were charged twice for PKR {payment['amount']:,.0f}; the extra charge was "
+                      "refunded by support. The payment itself stands.",
+                      {"payment_id": payment_id, "case_id": payment.get("case_id")})
+        return await admin_get_payment(payment_id)
+    res = await get_payments_col().update_one(
+        {"_id": payment_id, "status": PaymentStatus.PAID.value},
+        {"$set": {"status": PaymentStatus.REFUNDED.value, "updated_at": now,
+                  "refund": {"note": note[:500], "by": admin_id, "at": now}}},
+    )
+    if res.modified_count != 1:
+        raise ConflictError("This payment has just changed; refresh and try again")
+    if payment.get("kind") == PaymentKind.SUBSCRIPTION.value:
+        # The plan time this payment bought ends (2026-12-09): a refunded plan
+        # stayed active to the end of its period.
+        from app.services import subscription_service
+        await subscription_service.revoke_for_refund(payment)
+    for who in (payment["payer_id"], payment.get("payee_id")):
+        if who:
+            await _notify(
+                who, NotificationType.PAYMENT_REFUNDED, "Payment refunded",
+                f"The payment of PKR {payment['amount']:,.0f}"
+                + (f" for \"{(payment.get('case_snapshot') or {}).get('title')}\"" if (payment.get('case_snapshot') or {}).get('title') else "")
+                + " was refunded by support.",
+                {"payment_id": payment_id, "case_id": payment.get("case_id")},
+            )
+    return await admin_get_payment(payment_id)
+
+
+async def admin_clear_review(payment_id: str, admin_id: str) -> dict:
+    """Support has looked at a flagged payment."""
+    res = await get_payments_col().update_one(
+        {"_id": payment_id, "needs_payment_review": True},
+        {"$set": {"needs_payment_review": False, "reviewed_by": admin_id, "reviewed_at": _now()}},
+    )
+    if res.matched_count != 1:
+        if not await get_payments_col().find_one({"_id": payment_id}, {"_id": 1}):
+            raise NotFoundError("Payment")
+    return await admin_get_payment(payment_id)

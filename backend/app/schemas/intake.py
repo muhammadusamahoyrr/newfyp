@@ -48,12 +48,35 @@ class IntakeStep1(_StepModel):
         return v.lower() if isinstance(v, str) else v
 
 
+class IntakeFormPayload(_StepModel):
+    """The short form for ONE sub-type. Checked against the registry in
+    intake_service (intake_forms.validate_answers): a form id or version that
+    does not belong to the chosen sub-type is refused."""
+
+    form_id: str = Field(min_length=1, max_length=60)
+    form_version: int = Field(ge=1, le=1000)
+    answers: dict[str, str | list[str]] = Field(default_factory=dict, max_length=30)
+
+
 class IntakeStep2(_StepModel):
     case_type: CaseType
     urgency: Literal["low", "medium", "high", "urgent"] = "medium"
     # The language the analysis is shown in, pinned with the story (2026-10-12)
     # so a refresh, a retry or an app-language toggle cannot change it.
     output_language: Literal["en", "ur"] | None = None
+    # ── Sub-type forms (2026-12-08) ─────────────────────────────────────────
+    # `category_source` says who chose `case_type`: "user" (a category card)
+    # or "ai" ("I'm not sure"). A user's choice is never overwritten by the
+    # classifier at conversion; the AI's view is stored beside it as a note.
+    # Absent on intakes saved before this change, which keep the old rule.
+    category_source: Literal["user", "ai"] | None = None
+    subtype: str | None = Field(default=None, max_length=40, pattern=r"^[a-z_]{2,40}$")
+    form: IntakeFormPayload | None = None
+    # Answers to OTHER sub-types' forms, kept so switching back restores them.
+    # Never sent to the analysis or the case: only `form` is.
+    form_drafts: dict[str, IntakeFormPayload] | None = Field(default=None, max_length=12)
+    city: str | None = Field(default=None, max_length=80)
+    last_lived_together: str | None = Field(default=None, max_length=80)
 
 
 class IntakeStep3(_StepModel):
@@ -62,6 +85,23 @@ class IntakeStep3(_StepModel):
     # embedded, sent to an LLM, and stored on the case as its title source.
     incident_description: str = Field(min_length=1, max_length=20_000)
     incident_date: str | None = Field(default=None, max_length=40)
+
+    @field_validator("incident_date", mode="before")
+    @classmethod
+    def _date(cls, v):
+        """A calendar date (YYYY-MM-DD), not free text, and not in the future
+        in Pakistan (2026-12-09)."""
+        if v in (None, ""):
+            return None
+        from datetime import date as _d
+        from app.core.pkt import pkt_today
+        try:
+            d = _d.fromisoformat(str(v).strip()[:10])
+        except ValueError:
+            raise ValueError("Give the date as YYYY-MM-DD.")
+        if d > pkt_today():
+            raise ValueError("The incident date cannot be in the future.")
+        return d.isoformat()
     incident_location: str | None = Field(default=None, max_length=200)
 
 
@@ -69,6 +109,10 @@ class IntakeStep4(_StepModel):
     has_evidence: bool = False
     evidence_description: str | None = Field(default=None, max_length=5_000)
     opposing_party: str | None = Field(default=None, max_length=200)
+    # "Do you have it?" per suggested document: have / no / unsure. Checked
+    # against the documents that apply to the saved sub-type and answers.
+    document_answers: dict[str, Literal["have", "no", "unsure"]] | None = Field(
+        default=None, max_length=30)
 
 
 class IntakeStep5(_StepModel):
@@ -109,6 +153,12 @@ class IntakeEvidenceFile(BaseModel):
     filename: str
     content_type: str | None = None
     size: int | None = None
+    # The suggested document this file was attached for (2026-12-08), so the
+    # checklist keeps showing it beside that item after a refresh.
+    doc_id: str | None = None
+    # "<category>.<subtype>" the file was attached under; only that sub-type's
+    # checklist shows it beside the document.
+    doc_for: str | None = None
     # ── How much of this file the analysis actually read ─────────────────────
     #
     # Absent until the intake is converted, because extraction happens then —
@@ -178,6 +228,10 @@ class IntakeDetailResponse(BaseModel):
     clarification_qa: list[dict] = []
     evidence_files: list[IntakeEvidenceFile] = []
     ocr_review_required: bool = False
+    # Whether a conversion / an analysis retry is running right now
+    # (2026-12-09), so a screen that lost its reply can tell slow from failed.
+    converting: bool = False
+    analysis_retrying: bool = False
 
 
 class OcrConfirmRequest(BaseModel):
@@ -243,6 +297,26 @@ class IntakeClarifyResponse(BaseModel):
     # (provider failure or an empty reply). The client is still let through,
     # but the UI must not claim "no questions were needed".
     ai_unavailable: bool = False
+
+
+class IntakeCategoryCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    story: str = Field(min_length=1, max_length=20_000)
+    language: Literal["en", "ur"] | None = None
+
+
+class IntakeCategorySuggestion(BaseModel):
+    category: str
+    subtype: str | None = None
+    confidence: Literal["low", "medium"]
+    reason: str | None = None
+
+
+class IntakeCategoryCheckResponse(BaseModel):
+    # None = the story fits the choice, or the check could not run. The UI
+    # then says nothing: the client's choice stands.
+    suggestion: IntakeCategorySuggestion | None = None
 
 
 class IntakeRetryAnalysisResponse(BaseModel):

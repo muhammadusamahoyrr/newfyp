@@ -31,6 +31,14 @@ def test_no_lawyer_yet_and_the_intake_summary_as_fallback():
     assert c["summary"] == "From the intake." and dict(c["details"])["Lawyer"] == "Not hired yet"
 
 
+def test_a_case_without_an_ai_review_uses_its_own_details_and_says_so():
+    """2026-12-08: a case opened without the AI intake had no PDF at all."""
+    c = m.summary_content({**CASE, "ai_summary": None, "intake_id": None,
+                           "description": "Tenant has not paid eight months' rent."}, {}, None)
+    assert c["summary"].startswith("From the case details (no AI review was done for this case):")
+    assert "eight months' rent" in c["summary"]
+
+
 def test_a_case_without_any_summary_is_refused_not_an_empty_pdf():
     with pytest.raises(AppValidationError):
         m.summary_content({**CASE, "ai_summary": "  "}, {}, None)
