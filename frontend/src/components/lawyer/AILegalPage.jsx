@@ -1382,7 +1382,7 @@ function AILegalScreen() {
                                 send();
                             }
                         }}
-                        placeholder="Ask Attorney AI..."
+                        placeholder={pendingQuestion && !loading ? "Reply to the question above, or ask something new..." : "Ask Attorney AI..."}
                         className="thin-scrollbar"
                         style={{
                             display: "block", width: "100%", boxSizing: "border-box", resize: "none",
@@ -2192,19 +2192,10 @@ function AILegalScreen() {
                                 message is routed by that, not by this banner. A stale
                                 banner costs a line of text; resuming into the wrong
                                 conversation would cost rather more. */}
-                            {pendingQuestion && !loading && (
-                                <div style={{
-                                    margin: "6px 0", padding: "8px 12px", borderRadius: 9,
-                                    background: `${t.primary}12`, border: `1px solid ${t.primary}40`,
-                                    fontSize: 11.5, color: t.text, display: "flex", gap: 8,
-                                }}>
-                                    <span style={{ color: t.primary, fontWeight: 700 }}>?</span>
-                                    <span>
-                                        This thread is waiting on your answer to:{" "}
-                                        <strong>{pendingQuestion}</strong>
-                                    </span>
-                                </div>
-                            )}
+                            {/* 2026-12-11: the grey "waiting on your answer
+                                to: ..." banner was removed (it repeated the AI's own question,
+                                already in the thread, and read as an error). The cue is now
+                                the composer's placeholder; pendingQuestion still drives it. */}
                             <div ref={bottomRef} />
                         </div>
                     )}
