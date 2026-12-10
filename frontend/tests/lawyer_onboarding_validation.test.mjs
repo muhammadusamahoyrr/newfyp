@@ -190,3 +190,40 @@ test("an account still waiting for an admin is not told it is live", async () =>
     assert.doesNotMatch(text, /profile is live|Registered lawyer|verif/i);
     await view.unmount();
 });
+
+/* A Bar number another lawyer holds (2026-12-10): said under the field, not
+ * as "Internal server error" on the last step. */
+test("a taken Bar number is shown under its field at Step 1", async () => {
+    api.__respond("checkBarNumber", { data: { available: false, message: "This Bar number is already registered to another lawyer." }, error: null });
+    const view = await mount();
+    await type(licenseInput(view.container), "ABC-000");
+    await click(byText(view.container, "Civil Litigation"));
+    await click(buttonWith(view.container, "Continue"));
+    const err = view.container.querySelector("[data-bar-error]");
+    assert.ok(err, "no error under the Bar field");
+    assert.match(err.textContent, /already registered to another lawyer/);
+    assert.ok(licenseInput(view.container), "the wizard left Step 1");
+    assert.equal(licenseInput(view.container).getAttribute("aria-invalid"), "true");
+    // Typing a new number clears it.
+    await type(licenseInput(view.container), "ABC-001");
+    assert.equal(view.container.querySelector("[data-bar-error]"), null);
+    await view.unmount();
+});
+
+test("a clash refused at Finish brings the lawyer back to the Bar field", async () => {
+    api.__respond("checkBarNumber", { data: { available: true, message: null }, error: null });
+    api.__respond("updateMe", { data: {}, error: null, status: 200 });
+    api.__respond("updateLawyerProfile", { data: null, status: 409,
+        error: { message: "This Bar number is already registered to another lawyer. Check it, or contact support if it is yours." } });
+    const view = await mount();
+    await type(licenseInput(view.container), "ABC-000");
+    await click(byText(view.container, "Civil Litigation"));
+    await click(buttonWith(view.container, "Continue"));
+    await click(buttonWith(view.container, "Continue"));
+    await chooseProvince(view.container);
+    await click(buttonWith(view.container, "Finish profile"));
+    assert.ok(licenseInput(view.container), "not back on Step 1");
+    assert.match(view.container.querySelector("[data-bar-error]")?.textContent || "", /already registered/);
+    assert.doesNotMatch(view.container.textContent, /Internal server error/);
+    await view.unmount();
+});

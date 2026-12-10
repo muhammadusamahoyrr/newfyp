@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { getMe, updateMe, updateLawyerProfile, listMyKycDocuments, uploadKycDocument } from "@/lib/api.js";
+import { getMe, updateMe, updateLawyerProfile, checkBarNumber, listMyKycDocuments, uploadKycDocument } from "@/lib/api.js";
 import { toPkPhone } from "@/lib/phone.js";
 
 // localStorage cache ONLY — never the source of truth. See isLawyerOnboarded.
@@ -161,6 +161,8 @@ const CSS = `@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotes
 .ob-ghost[disabled]{opacity:.45;cursor:not-allowed}
 .ob-link{all:unset;cursor:pointer;color:var(--brand-text);font-weight:700}
 .ob-err{color:var(--danger);font-weight:600;font-size:13.5px;max-width:52ch}
+.ob-field-err{margin-top:6px;color:var(--danger);font-weight:600;font-size:13px}
+.ob-pill[data-invalid="true"]{border-color:var(--danger)!important}
 .ob-tl{display:grid;gap:0;list-style:none;margin:0;padding:0}
 .ob-tl li{display:grid;grid-template-columns:38px 1fr;gap:16px;padding-bottom:24px;position:relative}
 .ob-tl li:not(:last-child)::after{content:"";position:absolute;left:18px;top:40px;bottom:4px;width:2px;background:var(--line-strong)}
@@ -344,9 +346,9 @@ const initialsOf = (name) => (name || "").replace(/^adv\.?\s*/i, "").trim().spli
   .slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
 
 // ─── Atoms ────────────────────────────────────────────────────────────────────
-function Pill({ icon, prefix, value, onChange, ...input }) {
+function Pill({ icon, prefix, value, onChange, invalid = false, ...input }) {
   return (
-    <div className="ob-pill">
+    <div className="ob-pill" data-invalid={invalid ? "true" : undefined}>
       <span className="ic">{prefix || icon}</span>
       <input value={value ?? ""} onChange={e => onChange(e.target.value)} {...input} />
     </div>
@@ -452,8 +454,9 @@ function StepFrame({ eyebrow, title, lead, children, foot }) {
 }
 
 // ─── Step 1: Professional Profile ─────────────────────────────────────────────
-function StepProfessional({ form, set, onNext }) {
+function StepProfessional({ form, set, onNext, barErr = null, setBarErr = () => {} }) {
   const [problem, setProblem] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     getMe().then(({ data }) => {
@@ -463,11 +466,23 @@ function StepProfessional({ form, set, onNext }) {
     }).catch(() => { });
   }, []);
 
-  const cont = () => {
+  const cont = async () => {
     const specs = form.specLabels.map(s => SPEC_VALUE[s]).filter(Boolean);
     const p = stepOneProblem({ license: form.license, specs, exp: form.exp });
     setProblem(p);
-    if (!p) onNext();
+    if (p) return;
+    // Already held by another lawyer? Said under the field now, not as a
+    // server error on the last step (2026-12-10). A failed check never blocks:
+    // the save itself refuses a clash and brings the client back here.
+    setChecking(true);
+    const r = await checkBarNumber(form.license.trim()).catch(() => null);
+    setChecking(false);
+    if (r?.data && r.data.available === false) {
+      setBarErr(r.data.message || "This Bar number is already registered to another lawyer.");
+      return;
+    }
+    setBarErr(null);
+    onNext();
   };
   // All four practice areas may be chosen: they are the platform's only case types.
   const togCore = (s) => set("specLabels", p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]);
@@ -484,7 +499,7 @@ function StepProfessional({ form, set, onNext }) {
               wizard with a profile the gate then rejects, dropping them straight
               back into onboarding. Step 2 (uploads) is genuinely optional. */}
           {problem && <span role="alert" className="ob-err">{problem}</span>}
-          <button type="button" className="ob-btn" onClick={cont}>Continue {Ic.arrow()}</button>
+          <button type="button" className="ob-btn" onClick={cont} disabled={checking}>{checking ? "Checking…" : <>Continue {Ic.arrow()}</>}</button>
         </div>
       </>}>
       <div className="ob-grid">
@@ -500,8 +515,10 @@ function StepProfessional({ form, set, onNext }) {
         </div>
         <div className="ob-fl ob-full">
           <label htmlFor="ob-bar">Bar license number</label>
-          <Pill icon={Ic.shield()} id="ob-bar" placeholder="e.g. PBC/12345/2019"
-            value={form.license} onChange={v => set("license", v)} />
+          <Pill icon={Ic.shield()} id="ob-bar" placeholder="e.g. PBC/12345/2019" invalid={Boolean(barErr)}
+            aria-invalid={barErr ? "true" : undefined} aria-describedby={barErr ? "ob-bar-err" : undefined}
+            value={form.license} onChange={v => { set("license", v); if (barErr) setBarErr(null); }} />
+          {barErr && <div id="ob-bar-err" role="alert" className="ob-field-err" data-bar-error>{barErr} Check the number, or contact support if it is yours.</div>}
           <div className="ob-hint">{Ic.info()}Shown to clients on your profile. Attorney.AI does not check it with the Bar Council.</div>
         </div>
         <div className="ob-fl ob-full">
@@ -771,6 +788,7 @@ export function OnboardingPage({ onComplete, t }) {
   const [live, setLive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [barErr, setBarErr] = useState(null);   // shown under the Bar field (step 1)
   // One copy of the form for every step, so going Back keeps what was typed
   // (each step used to hold its own state and reset on return).
   const [form, setForm] = useState(EMPTY_FORM);
@@ -805,6 +823,12 @@ export function OnboardingPage({ onComplete, t }) {
     setSaving(false);
     const err = r1.error || r2.error;
     if (err) {
+      // A Bar number another lawyer holds (2026-12-10): back to its field.
+      if (/Bar number/i.test(err?.message || "")) {
+        setBarErr("This Bar number is already registered to another lawyer.");
+        setStep(0);
+        return;
+      }
       // `message` is always a string (formatResponseError). `detail` is the raw
       // body field — an ARRAY of objects on a 422 — and rendering it crashed React.
       setError(err?.message || "Submission failed — please try again.");
@@ -832,7 +856,7 @@ export function OnboardingPage({ onComplete, t }) {
           <StepsCard step={step} submitted={submitted} live={live} />
           <PreviewCard form={form} step={step} submitted={submitted} live={live} />
         </div>
-        {step === 0 && <StepProfessional form={form} set={set} onNext={next} />}
+        {step === 0 && <StepProfessional form={form} set={set} onNext={next} barErr={barErr} setBarErr={setBarErr} />}
         {step === 1 && <StepCredentials onNext={next} onBack={back} />}
         {step === 2 && <StepOffice form={form} set={set} onNext={next} onBack={back} saving={saving} error={error} />}
         {step === 3 && <StepSubmitted live={live} form={form} onBack={back} onComplete={onComplete} />}

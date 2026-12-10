@@ -1243,7 +1243,8 @@ async def _convert_claimed_intake(
         evidence_status=evidence_status,
         # Retrieval reads the client's own words; statute affinity reads the
         # story only (never AI-authored question text).
-        retrieval_query=_understanding_retrieval_text(understanding),
+        retrieval_query=_with_hint(_understanding_retrieval_text(understanding),
+                                   intake_forms.retrieval_hint(ai_case_type, subtype, form_answers)),
         user_text=base_description,
     )
     if isinstance(ai_data, dict):
@@ -1412,7 +1413,10 @@ async def retry_analysis(token: str, client_id: str, language: str = "en") -> di
             client_id=client_id,
             evidence_text=evidence_text,
             evidence_status=evidence_status,
-            retrieval_query=_understanding_retrieval_text(understanding),
+            retrieval_query=_with_hint(
+                _understanding_retrieval_text(understanding),
+                intake_forms.retrieval_hint(retry_type, retry_sub, (retry_form or {}).get("answers") or {})
+                if retry_sub else ""),
             user_text=story or None,
         )
         if isinstance(ai_data, dict):
@@ -1585,6 +1589,12 @@ def _localized_case_fields(ai_data: dict) -> dict:
     return out
 
 
+def _with_hint(retrieval_text: str, hint: str) -> str:
+    """The retrieval query plus the sub-type hint. The hint goes to the law
+    search only; the analysis reads the client's own words."""
+    return f"{retrieval_text}\n{hint}".strip() if hint else retrieval_text
+
+
 async def _run_intake_ai(
     query: str,
     case_type: str,
@@ -1681,7 +1691,9 @@ async def _run_intake_ai(
         # Intake evidence policy (Batch 4): no forced weak chunks, no ungraded
         # tail reaching generation.
         "retrieval_policy":       {"purpose": "intake", "min_chunks": 0, "include_ungraded": False,
-                                   "case_law": False},
+                                   "case_law": False,
+                                   "max_to_grade": settings.intake_grader_window,
+                                   "dense_floor": settings.intake_dense_floor},
     }
 
     # Minted BEFORE the graph runs, and stored on the analysis. A provenance

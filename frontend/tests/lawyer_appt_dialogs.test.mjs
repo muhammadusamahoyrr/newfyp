@@ -390,7 +390,7 @@ test("the Needs outcome tab: each row has one Record outcome that opens the same
     const texts = [...list.querySelectorAll("button")].map(b => b.textContent.trim());
     assert.ok(!texts.includes("Completed"), "a row still has its own Completed button");
     await ui.press([...list.querySelectorAll("button")].find(b => b.textContent.trim() === "Record outcome"));
-    const radios = [...ui.dialog().querySelectorAll('[role="radio"]')].map(b => b.textContent.trim());
+    const radios = [...ui.dialog().querySelectorAll('[aria-label="What happened"] [role="radio"]')].map(b => b.textContent.trim());
     assert.deepEqual(radios, ["It took place", "The client didn't attend", "I couldn't attend", "It didn't take place"]);
     await ui.unmount();
 });

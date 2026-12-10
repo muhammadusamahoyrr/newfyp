@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from app.core.constants import KycStatus
 from app.core.exceptions import AppValidationError, ConflictError, ForbiddenError, NotFoundError
@@ -134,6 +135,17 @@ async def require_reverification(user_id: str, profile: dict, why: str) -> bool:
     return True
 
 
+async def bar_number_taken(user_id: str, bar_number: str) -> bool:
+    """Whether ANOTHER lawyer already holds this Bar number (2026-12-10), so the
+    onboarding wizard can say so under the field before the last step. Exact
+    match, the same rule the unique index enforces."""
+    bar = (bar_number or "").strip()
+    if not bar:
+        return False
+    found = await user_repo.find_one({"lawyer_profile.bar_number": bar, "_id": {"$ne": user_id}})
+    return found is not None
+
+
 async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
     user = await user_repo.find_by_id(user_id)
     if not user or user.get("role") != "lawyer":
@@ -154,7 +166,15 @@ async def update_lawyer_profile(user_id: str, updates: dict) -> dict:
 
     set_fields = {f"lawyer_profile.{k}": v for k, v in updates.items()}
     set_fields["updated_at"] = datetime.now(timezone.utc)
-    await user_repo.update_one({"_id": user_id}, {"$set": set_fields})
+    try:
+        await user_repo.update_one({"_id": user_id}, {"$set": set_fields})
+    except DuplicateKeyError as e:
+        # The unique Bar number index (2026-12-10): a clash was a 500
+        # "Internal server error" at the end of the profile wizard.
+        if "bar_number" in str(e):
+            raise ConflictError("This Bar number is already registered to another lawyer. "
+                                "Check it, or contact support if it is yours.")
+        raise ConflictError("This profile could not be saved because a detail is already in use.")
 
     # A different Bar number is a different identity from the one approved.
     if "bar_number" in updates:

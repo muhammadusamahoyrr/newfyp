@@ -107,8 +107,10 @@ async def retrieval_grader_node(state: AgentState) -> dict:
             "signal_origin":        "measured",
         }
 
-    to_grade = chunks[:_MAX_TO_GRADE]
-    rest     = chunks[_MAX_TO_GRADE:]   # pass through ungraded
+    # Intake may widen the window through its policy; every other surface keeps 8.
+    _window = int((state.get("retrieval_policy") or {}).get("max_to_grade") or _MAX_TO_GRADE)
+    to_grade = chunks[:_window]
+    rest     = chunks[_window:]   # pass through ungraded
 
     context = "\n\n".join(
         f"[{i+1}] {c.get('statute', '')} "

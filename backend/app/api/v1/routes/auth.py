@@ -18,6 +18,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     TokenResponse,
     VerifyEmailRequest,
+    VerifyEmailCodeRequest,
     SessionsRevoked,
 )
 from app.schemas.common import StatusResponse
@@ -86,6 +87,16 @@ async def _send_verification_quietly(email: str) -> None:
 async def verify_email(request: Request, body: VerifyEmailRequest):
     await enforce_keyed_limit("5/minute", "verify-email", body.token)
     await auth_service.verify_email(body.token)
+    return StatusResponse(success=True, message="Email confirmed")
+
+
+@router.post("/verify-email-code", response_model=StatusResponse)
+@limiter.limit("30/minute")
+async def verify_email_code(request: Request, body: VerifyEmailCodeRequest):
+    # Keyed on the address: a code is six digits, so guesses must be slow
+    # per account as well as capped at five per code.
+    await enforce_keyed_limit("5/minute", "verify-email-code", body.email)
+    await auth_service.verify_email_code(body.email, body.code)
     return StatusResponse(success=True, message="Email confirmed")
 
 

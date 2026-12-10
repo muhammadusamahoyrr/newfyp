@@ -206,9 +206,14 @@ const NavNum = ({ n }) => (n ? <span className="ln-num" aria-hidden="true" data-
 
 // Modules the admin turned off stay in the menu, disabled (2026-12-06).
 const ModCtx = createContext(null);
+// Client-facing pages while an admin has not yet approved the account
+// (2026-12-10): still open, marked with a lock and a reason.
+const WaitCtx = createContext(null);
+const WAIT_TIP = "Clients can use this after an admin approves your account.";
 
 function NavItem({ item, page, setPage, collapsed, counts, sub = false, num = 0 }) {
     const off = useContext(ModCtx)?.[item.id] === false;
+    const waiting = !off && Boolean(useContext(WaitCtx)?.has(item.id));
     const targetPage = PAGE_REDIRECT[item.id] || item.id;
     const active = page === item.id || (PAGE_REDIRECT[item.id] && page === PAGE_REDIRECT[item.id]);
     const count = badgeFor(item.id, counts);
@@ -218,7 +223,8 @@ function NavItem({ item, page, setPage, collapsed, counts, sub = false, num = 0 
             aria-current={active ? "page" : undefined}
             aria-disabled={off || undefined}
             data-module-off={off ? item.id : undefined}
-            title={off ? OFF_TIP : collapsed ? item.label : undefined}>
+            data-awaiting-approval={waiting ? item.id : undefined}
+            title={off ? OFF_TIP : waiting ? WAIT_TIP : collapsed ? item.label : undefined}>
             <span className="ln-ic">
                 <Icon d={navIcon(item.icon)} size={sub ? 17 : 19} />
                 {collapsed && count > 0 && <i className="ln-dot" />}
@@ -227,7 +233,7 @@ function NavItem({ item, page, setPage, collapsed, counts, sub = false, num = 0 
                 <>
                     {!sub && <NavNum n={num} />}
                     <span className="ln-label">{item.label}</span>
-                    {off ? (
+                    {off || waiting ? (
                         <span className="ln-lock" aria-hidden="true">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
                         </span>
@@ -363,7 +369,7 @@ const SIDE_COLOURS = {
 };
 const SIDE_FONT = '"Hanken Grotesk",system-ui,sans-serif';
 
-function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadAppts, pendingReviews = 0, mobileOpen = false, onNavigate, reviewQueueOn = false }) {
+function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadAppts, pendingReviews = 0, mobileOpen = false, onNavigate, reviewQueueOn = false, waitingIds = null }) {
     const mods = useMyModules();
     const { t, toggle } = useTheme();
     const { user, logout } = useAuth();
@@ -443,7 +449,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
     );
 
     return (
-        <ModCtx.Provider value={mods}>
+        <ModCtx.Provider value={mods}><WaitCtx.Provider value={waitingIds}>
         <div data-sidebar data-collapsed={collapsed || undefined} className={`lw-sidebar${mobileOpen ? " open" : ""}`} style={{
             ...SIDE_COLOURS[t?.mode === "light" ? "light" : "dark"],
             fontFamily: SIDE_FONT,
@@ -585,7 +591,7 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
                 />
             )}
         </div>
-        </ModCtx.Provider>
+        </WaitCtx.Provider></ModCtx.Provider>
     );
 }
 

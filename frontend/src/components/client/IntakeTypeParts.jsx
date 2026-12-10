@@ -6,6 +6,8 @@
 // documents list is SUGGESTED, the readiness counts papers only, and the
 // category suggestion never changes the client's choice by itself.
 import { DONT_KNOW, label, subtypesOf, visibleFields, toggleMulti, papersReadiness } from "@/lib/intakeForms.js";
+import { useEffect, useState } from "react";
+import { searchLawyers, listQuickReviewers } from "@/lib/api.js";
 
 export const TYPE_PARTS_CSS = `
 [data-intake] .it-cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
@@ -84,6 +86,27 @@ export const TYPE_PARTS_CSS = `
 [data-intake] .it-tag{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:800;background:color-mix(in srgb,#6b4fb0 16%,var(--surface));color:var(--ink)}
 [data-intake] .it-mm .btns{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
 [data-intake] .it-teal{display:inline-flex;align-items:center;height:36px;padding:0 16px;border:0;border-radius:999px;background:#0b7a8c;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+[data-intake] .it-bl{margin-top:14px;padding:18px;border-radius:18px;border:1px solid var(--line);background:var(--surface)}
+[data-intake] .it-bl h3{margin:0;font-size:16px;font-weight:600;color:var(--ink)}
+[data-intake] .it-bl .sub{margin-top:3px;font-size:13px;color:var(--muted)}
+[data-intake] .it-bl .fact{margin-top:12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#2c7bb8 9%,var(--surface));font-size:13.5px;line-height:1.5;color:var(--ink)}
+[data-intake] .it-bl .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+[data-intake] .it-bl .col{padding:12px 13px;border-radius:14px;background:var(--surface-2)}
+[data-intake] .it-bl .col h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--ink)}
+[data-intake] .it-bl ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+[data-intake] .it-bl li{display:flex;gap:7px;font-size:13px;line-height:1.45;color:var(--ink)}
+[data-intake] .it-bl li i{flex:none;width:16px;font-style:normal;font-weight:600;text-align:center}
+[data-intake] .it-bl li i[data-s="have"]{color:#1c9c66}
+[data-intake] .it-bl li i[data-s="no"]{color:#b42318}
+[data-intake] .it-bl li i[data-s="unsure"],[data-intake] .it-bl li i[data-s="open"]{color:#b07a10}
+[data-intake] .it-bl .none{font-size:12.5px;color:var(--muted)}
+[data-intake] .it-bl .cheap{margin-top:14px}
+[data-intake] .it-bl .cheap h4{margin:0;font-size:13.5px;font-weight:600;color:var(--ink)}
+[data-intake] .it-bl .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+[data-intake] .it-bl .opt{padding:11px 13px;border-radius:14px;border:1px solid color-mix(in srgb,#3ec79a 35%,var(--line));background:color-mix(in srgb,#3ec79a 7%,var(--surface))}
+[data-intake] .it-bl .opt b{display:block;font-size:13.5px;font-weight:600;color:var(--ink)}
+[data-intake] .it-bl .opt span{display:block;margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+[data-intake] .it-bl .foot{margin-top:12px;font-size:12px;line-height:1.5;color:var(--muted)}
 [data-intake] .it-saved{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,#2c7bb8 10%,var(--surface));border:1px solid color-mix(in srgb,#2c7bb8 30%,var(--line));font-size:13px;color:var(--ink)}
 `;
 
@@ -288,6 +311,119 @@ export function ReadinessCard({ docs, answers, T, lang }) {
                 <b style={{ color: "var(--ink)" }}>{T("not whether you will win", "یہ نہیں کہ آپ جیتیں گے یا نہیں")}</b>.
                 {T(" Only a lawyer can judge that. Suggested list; your lawyer confirms what is needed.", " یہ فیصلہ صرف وکیل کر سکتا ہے۔ یہ تجویز کردہ فہرست ہے؛ وکیل تصدیق کرے گا۔")}</div>
         </div>
+    );
+}
+
+// "Before you meet a lawyer" (2026-12-10, preview "Helping clients decide before
+// they spend", part 1). Built only from answers already given: papers, every
+// "Don't know", three fixed questions for a lawyer, and the cheaper first steps
+// the app already offers. Never a verdict, a win chance or a case strength.
+export function isDontKnow(v) {
+    return v === DONT_KNOW || (Array.isArray(v) && v[0] === DONT_KNOW);
+}
+
+export function beforeLawyerFacts({ docs, answers, form, formAnswers, lang }) {
+    const papers = (docs || []).map(d => ({ id: d.id, label: label(d.label, lang), state: answers?.[d.id] || null }));
+    const r = papersReadiness(docs || [], answers || {});
+    const unknown = [];
+    if (form) {
+        for (const f of visibleFields(form, formAnswers || {})) {
+            if (isDontKnow(formAnswers?.[f.id])) unknown.push({ id: `f:${f.id}`, label: label(f.label, lang), kind: "dont_know" });
+        }
+    }
+    for (const p of papers) {
+        if (p.state === "no") unknown.push({ id: `d:${p.id}`, label: p.label, kind: "no_paper" });
+        else if (p.state === "unsure") unknown.push({ id: `d:${p.id}`, label: p.label, kind: "unsure_paper" });
+        else if (!p.state) unknown.push({ id: `d:${p.id}`, label: p.label, kind: "unanswered_paper" });
+    }
+    return { papers, unknown, usualHave: r.usualHave || 0, usualTotal: r.usualTotal || 0 };
+}
+
+const minFee = arr => {
+    const n = arr.map(Number).filter(x => Number.isFinite(x) && x > 0);
+    return n.length ? Math.min(...n) : null;
+};
+const rs = n => `Rs ${Number(n).toLocaleString("en-PK")}`;
+
+export function BeforeLawyerCard({ docs, answers, form, formAnswers, province, T, lang }) {
+    const f = beforeLawyerFacts({ docs, answers, form, formAnswers, lang });
+    const [fees, setFees] = useState({ consult: null, review: null });
+    useEffect(() => {
+        let gone = false;
+        // Fail open: a fee that cannot be read is simply not shown.
+        (async () => {
+            try {
+                const [a, b] = await Promise.all([
+                    searchLawyers({ province: province || undefined, page_size: 50 }).catch(() => ({})),
+                    listQuickReviewers().catch(() => ({})),
+                ]);
+                const items = Array.isArray(a?.data) ? a.data : (a?.data?.items || []);
+                const consult = minFee(items.map(l => l?.lawyer_profile?.hourly_rate ?? l?.hourly_rate));
+                const rev = Array.isArray(b?.data) ? b.data : (b?.data?.items || []);
+                const review = minFee(rev.map(l => l?.fee_pkr));
+                if (!gone) setFees({ consult, review });
+            } catch { /* no prices shown */ }
+        })();
+        return () => { gone = true; };
+    }, [province]);
+    const mark = { have: "✓", no: "✕", unsure: "?" };
+    return (
+        <section className="it-bl" data-before-lawyer aria-labelledby="it-bl-h">
+            <h3 id="it-bl-h">{T("Before you meet a lawyer", "وکیل سے ملنے سے پہلے")}</h3>
+            <div className="sub">{T("Built only from your answers. It does not judge your case — only a lawyer can.",
+                "یہ صرف آپ کے جوابات سے بنا ہے۔ یہ آپ کے کیس کا فیصلہ نہیں کرتا — یہ صرف وکیل کر سکتا ہے۔")}</div>
+            {f.usualTotal > 0 && (
+                <div className="fact" data-papers-fact>
+                    {T(`You have ${f.usualHave} of ${f.usualTotal} papers that usually help a case like this. Lawyers often ask for these first, so gathering them before a full engagement can save you money.`,
+                        `آپ کے پاس ایسے کیس میں عموماً مددگار ${f.usualTotal} میں سے ${f.usualHave} کاغذات ہیں۔ وکیل اکثر پہلے یہی مانگتے ہیں، اس لیے پورا وکیل کرنے سے پہلے انہیں جمع کرنا پیسے بچا سکتا ہے۔`)}
+                </div>
+            )}
+            <div className="cols">
+                <div className="col" data-bl-papers>
+                    <h4>{T("Your papers", "آپ کے کاغذات")}</h4>
+                    {f.papers.length === 0 ? <div className="none">{T("No suggested papers for this case type.", "اس کیس کے لیے کوئی تجویز کردہ کاغذ نہیں۔")}</div> : (
+                        <ul>{f.papers.map(p => (
+                            <li key={p.id}><i data-s={p.state || "open"} aria-hidden="true">{mark[p.state] || "–"}</i>
+                                <span>{p.label}{!p.state && <span style={{ color: "var(--muted)" }}> · {T("not answered", "جواب نہیں دیا")}</span>}</span></li>
+                        ))}</ul>
+                    )}
+                </div>
+                <div className="col" data-bl-unknown>
+                    <h4>{T("Still missing or unknown", "ابھی نہیں ہے یا معلوم نہیں")}</h4>
+                    {f.unknown.length === 0 ? <div className="none">{T("Nothing open from your answers.", "آپ کے جوابات میں کچھ باقی نہیں۔")}</div> : (
+                        <ul>{f.unknown.map(u => (
+                            <li key={u.id}><i data-s={u.kind === "no_paper" ? "no" : "open"} aria-hidden="true">{u.kind === "no_paper" ? "✕" : "?"}</i>
+                                <span>{u.label}{u.kind === "dont_know" && <span style={{ color: "var(--muted)" }}> · {T("you said Don't know", "آپ نے کہا معلوم نہیں")}</span>}
+                                {u.kind === "unsure_paper" && <span style={{ color: "var(--muted)" }}> · {T("not sure you have it", "معلوم نہیں کہ ہے یا نہیں")}</span>}
+                                {u.kind === "unanswered_paper" && <span style={{ color: "var(--muted)" }}> · {T("not answered yet", "ابھی جواب نہیں دیا")}</span>}</span></li>
+                        ))}</ul>
+                    )}
+                    {f.unknown.length > 0 && <div className="none" style={{ marginTop: 6 }}>{T("You can still go ahead without these.", "ان کے بغیر بھی آگے بڑھ سکتے ہیں۔")}</div>}
+                </div>
+                <div className="col" data-bl-ask>
+                    <h4>{T("Ask your lawyer", "وکیل سے پوچھیں")}</h4>
+                    <ul>
+                        <li><i aria-hidden="true">1</i><span>{T("Which papers do I need, and which matter most?", "مجھے کون سے کاغذات چاہییں، اور سب سے اہم کون سے ہیں؟")}</span></li>
+                        <li><i aria-hidden="true">2</i><span>{T("Is there a time limit I should know about?", "کیا کوئی وقت کی حد ہے جو مجھے معلوم ہونی چاہیے؟")}</span></li>
+                        <li><i aria-hidden="true">3</i><span>{T("What are my options, and what does each cost?", "میرے پاس کیا راستے ہیں، اور ہر ایک کا خرچ کتنا ہے؟")}</span></li>
+                    </ul>
+                </div>
+            </div>
+            <div className="cheap" data-bl-cheaper>
+                <h4>{T("A first step that costs less", "کم خرچ والا پہلا قدم")}</h4>
+                <div className="opts">
+                    <div className="opt" data-bl-consult>
+                        <b>{T("Short consultation", "مختصر مشورہ")}{fees.consult ? ` · ${T("from", "از")} ${rs(fees.consult)}` : ""}</b>
+                        <span>{T("Meet a lawyer once before hiring. They can tell you if going ahead makes sense.", "وکیل کرنے سے پہلے ایک بار ملیں۔ وہ بتا سکتے ہیں کہ آگے بڑھنا مناسب ہے یا نہیں۔")}</span>
+                    </div>
+                    <div className="opt" data-bl-review>
+                        <b>{T("Quick document review", "فوری دستاویز جائزہ")}{fees.review ? ` · ${T("from", "از")} ${rs(fees.review)}` : ""}</b>
+                        <span>{T("A lawyer checks one paper for you, without hiring them.", "وکیل کو ہائر کیے بغیر ایک کاغذ چیک کروائیں۔")}</span>
+                    </div>
+                </div>
+            </div>
+            <div className="foot">{T("This is a checklist, not legal advice. You decide what to do next.", "یہ صرف فہرست ہے، قانونی مشورہ نہیں۔ اگلا قدم آپ کا فیصلہ ہے۔")}</div>
+        </section>
     );
 }
 

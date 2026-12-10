@@ -71,7 +71,7 @@ const button = (root, text) => [...root.querySelectorAll("button")].find(b => b.
 async function fillSignUp(view) {
     await type(view.container, "Full name", "Ayesha Khan");
     await type(view.container, "Email", "ayesha@example.com");
-    await type(view.container, "Password", "Str0ngPass");
+    await type(view.container, "Password", "Str0ngPass!");
 }
 
 test.beforeEach(() => { calls.length = 0; replies = {}; api.__reset(); });
@@ -119,7 +119,7 @@ test("an unconfirmed sign-in offers a new link instead of an error", async () =>
     api.__respond("authResendVerification", { data: { success: true }, error: null, status: 200 });
     const view = await mount(LoginPage);
     await type(view.container, "Email", "ayesha@example.com");
-    await type(view.container, "Password", "Str0ngPass");
+    await type(view.container, "Password", "Str0ngPass!");
     await click(button(view.container, "Sign in"));
 
     assert.match(view.text(), /Please confirm your email first/);
@@ -175,5 +175,50 @@ test("a paused role says so and sends nothing; the other role still signs up", a
 
     await click(button(view.container, "a lawyer"));
     assert.equal(view.container.querySelector("[data-signups-paused]"), null, "lawyer sign-ups are open");
+    await view.unmount();
+});
+
+// 2026-12-10: the email also carries a 6-digit code, for when the link points
+// at a machine the reader cannot reach (a localhost demo read on a phone).
+test("after sign-up, the emailed code confirms and signs in with what was typed", async () => {
+    replies["/auth/register"] = [200, { success: true, message: "verify_email" }];
+    replies["/auth/login"] = [200, { access_token: "t", token_type: "bearer", role: "client",
+                                     user: { id: "u1", role: "client" } }];
+    const view = await mount(RegisterPage);
+    await fillSignUp(view);
+    await click(view.container.querySelector(".aa-check input"));
+    await click(button(view.container, "Create account"));
+    assert.ok(view.container.querySelector("[data-code-form]"), "no code entry on the check-your-inbox screen");
+
+    await click(button(view.container, "Confirm with code"));
+    assert.match(view.text(), /Enter the 6-digit code/);
+    assert.equal(api.__calls("authVerifyEmailCode").length, 0, "a blank code was sent");
+
+    api.__respond("authVerifyEmailCode", { data: { success: true }, error: null, status: 200 });
+    await type(view.container, "Confirmation code", "12a34 56");
+    assert.equal(view.container.querySelector('input[aria-label="Confirmation code"]').value, "123456");
+    await click(button(view.container, "Confirm with code"));
+    assert.deepEqual(api.__calls("authVerifyEmailCode").map(c => c.args), [["ayesha@example.com", "123456"]]);
+    const login = calls.filter(c => c.path === "/auth/login");
+    assert.equal(login.length, 1);
+    assert.equal(login[0].body.email, "ayesha@example.com");
+    await view.unmount();
+});
+
+test("a wrong code says so and does not sign in", async () => {
+    replies["/auth/login"] = [403, { error: { code: "email_not_verified",
+        message: "Please confirm your email first." }, status_code: 403 }];
+    api.__respond("authVerifyEmailCode", { data: null, status: 422,
+        error: { message: "That code is wrong or has expired. Check the latest email, or send a new code." } });
+    const view = await mount(LoginPage);
+    await type(view.container, "Email", "ayesha@example.com");
+    await type(view.container, "Password", "Str0ngPass!");
+    await click(button(view.container, "Sign in"));
+    assert.match(view.text(), /enter the 6-digit code/);
+
+    await type(view.container, "Confirmation code", "654321");
+    await click(button(view.container, "Confirm with code"));
+    assert.match(view.text(), /That code is wrong or has expired/);
+    assert.equal(calls.filter(c => c.path === "/auth/login").length, 1, "it signed in again after a wrong code");
     await view.unmount();
 });

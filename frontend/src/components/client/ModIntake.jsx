@@ -10,7 +10,7 @@ import { Card, BtnPrimary, BtnOutline, ThemedInput, Badge, Tooltip } from "@/com
 import { intakeForCase } from "@/lib/api.js";
 import { intakeStart, intakeSaveStep, intakeConvert, intakeGet, intakeRetryAnalysis, intakeClarify, transcribeAudio, romanizeText, uploadIntakeEvidence, confirmCase, deleteIntakeEvidence, downloadIntakeEvidence, getResumableIntake, getIntakeOcrReview, confirmIntakeOcrPage, intakeForms, intakeCategoryCheck, unlinkIntakeEvidence } from "@/lib/api.js";
 import { formFor, subtypeEntry, missingRequired, cleanAnswers, documentsFor, nextStepsFor, wantedSentence, draftKey, label as regLabel, visibleFields } from "@/lib/intakeForms.js";
-import { TYPE_PARTS_CSS, CategoryPicker, SubtypeChips, TypeForm, DocsCheck, ReadinessCard, NextSteps, MismatchPrompt, UNSURE } from "./IntakeTypeParts.jsx";
+import { TYPE_PARTS_CSS, CategoryPicker, SubtypeChips, TypeForm, DocsCheck, ReadinessCard, NextSteps, MismatchPrompt, UNSURE, BeforeLawyerCard } from "./IntakeTypeParts.jsx";
 import { useLang, useIsMobile } from "@/lib/i18n.jsx";
 import { useAuth } from "@/context/AuthContext.jsx";
 import { readIntakeValue, writeIntakeValue, clearIntakeValue } from "@/lib/intakeStorage.js";
@@ -181,7 +181,30 @@ const GROUNDING_NOTE = {
     // so there was nothing to check it against.
     no_bound_citations: "These steps could not be tied to any specific law section, so they have not been checked. Please confirm them with a qualified lawyer.",
     unverified: "This is general information for education only, not legal advice. Please contact a qualified lawyer before you act on it.",
+    // 2026-12-10: no law could be matched; the steps are general ones.
+    no_supported_legal_content: "These are general steps. A lawyer can tell you which law applies to your case.",
+    visible_provision_mismatch: "A line that named a law we could not match was left out. Confirm the law with a lawyer before you act.",
 };
+// A reference that failed its check was already left out, and every law on
+// screen WAS checked: say that, not "the laws cited here may not exist".
+const CITATION_LEFT_OUT = {
+    en: "A legal reference that could not be checked was left out. The law shown here was checked against our law library.",
+    ur: "ایک قانونی حوالہ جس کی جانچ نہیں ہو سکی، نکال دیا گیا۔ یہاں دکھایا گیا قانون ہماری قانونی لائبریری سے جانچا گیا ہے۔",
+};
+// The old withheld-summary text, with the client's story pasted after it.
+const OLD_WITHHELD = /^The legal summary could not be verified against the law sections found[\s\S]*$/;
+const NEW_WITHHELD = "A legal summary is not shown for this case. A qualified lawyer can review the legal position with you.";
+// Older cases stored a lawyer-review step worded with internal terms; show the plain wording.
+const OLD_REVIEW_STEP = /^Ask a qualified Pakistani lawyer which legal provision applies before taking any legal step; a suggested legal step was withheld[\s\S]*$/;
+const NEW_REVIEW_STEP = "Before taking any legal step, ask a qualified Pakistani lawyer which law applies to your case and what should be filed.";
+const OLD_REVIEW_STEP_UR = /^کوئی بھی قانونی قدم اٹھانے سے پہلے کسی مستند پاکستانی وکیل سے پوچھیں کہ کون سی قانونی دفعہ لاگو ہوتی ہے؛[\s\S]*$/;
+const NEW_REVIEW_STEP_UR = "کوئی بھی قانونی قدم اٹھانے سے پہلے کسی مستند پاکستانی وکیل سے پوچھیں کہ آپ کے معاملے پر کون سا قانون لاگو ہوتا ہے اور کیا دائر کرنا چاہیے۔";
+export function plainStep(a) {
+    const t = String(a || "").trim();
+    if (OLD_REVIEW_STEP.test(t)) return NEW_REVIEW_STEP;
+    if (OLD_REVIEW_STEP_UR.test(t)) return NEW_REVIEW_STEP_UR;
+    return a;
+}
 
 // The same warnings in Urdu, as FIXED text (2026-10-12): a legal caution is
 // shown from its status, never translated by a model.
@@ -204,6 +227,8 @@ const GROUNDING_NOTE_UR = {
     claims_disagree: "ان اقدامات کی تصدیق میں تضاد تھا، اس لیے انہیں غیر تصدیق شدہ سمجھا جا رہا ہے۔ براہ کرم کسی مستند وکیل سے تصدیق کریں۔",
     no_bound_citations: "یہ اقدامات کسی مخصوص قانونی دفعہ سے نہیں جوڑے جا سکے، اس لیے جانچے نہیں گئے۔ براہ کرم کسی مستند وکیل سے تصدیق کریں۔",
     unverified: "یہ معلومات صرف عمومی آگاہی اور تعلیم کے لیے ہیں، قانونی مشورہ نہیں۔ کوئی قدم اٹھانے سے پہلے کسی مستند وکیل سے ضرور رابطہ کریں۔",
+    no_supported_legal_content: "یہ عمومی اقدامات ہیں۔ آپ کے کیس پر کون سا قانون لاگو ہوتا ہے، یہ وکیل بتا سکتا ہے۔",
+    visible_provision_mismatch: "ایک جملہ جس میں ایسے قانون کا نام تھا جو ہم ملا نہ سکے، نکال دیا گیا۔ کوئی قدم اٹھانے سے پہلے وکیل سے قانون کی تصدیق کریں۔",
 };
 // The judge's summary cautions, keyed by the server (intake_localization.py).
 const SUMMARY_CAUTION_UR = {
@@ -963,7 +988,7 @@ const ModIntake = () => {
             ? aiStructured.applicable_laws.map((l, i) => `<li>${i + 1}. ${esc(l)}</li>`).join("")
             : "<li>Not available</li>";
         const actions = aiStructured?.recommended_actions?.length
-            ? aiStructured.recommended_actions.map((a, i) => `<li>${i + 1}. ${esc(a)}</li>`).join("")
+            ? aiStructured.recommended_actions.map((a, i) => `<li>${i + 1}. ${esc(plainStep(a))}</li>`).join("")
             : "<li>Not available</li>";
 
         return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
@@ -1031,7 +1056,7 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
         const provinceLabel = PROVINCES.find(p => p.value === province)?.label || province;
         const date = new Date().toLocaleDateString("en-PK", { year: "numeric", month: "long", day: "numeric" });
         const laws = aiStructured?.applicable_laws?.join("\n  • ") || "Not available";
-        const actions = aiStructured?.recommended_actions?.join("\n  • ") || "Not available";
+        const actions = aiStructured?.recommended_actions?.map(plainStep).join("\n  • ") || "Not available";
         return [
             `ATTORNEY.AI — LEGAL CASE SUMMARY`,
             `Generated: ${date}`,
@@ -2341,11 +2366,15 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
     // The judge's English cautions, appended to the summary text by the
     // server; shown as a warning beside the summary, not inside it.
     const SUMMARY_CAUTION_EN = [
+        "Note: parts of this could not be checked against our law library. Please confirm them with a qualified lawyer.",
+        "Note: a legal reference that could not be checked against our law library was left out. Please confirm the law with a qualified lawyer.",
+        // Older analyses carry the earlier wording.
         "Note: some parts of this analysis could not be fully verified against the retrieved law sections — please confirm with a qualified Pakistani lawyer.",
         "Note: one or more statutes cited here could not be matched to the retrieved law sections and must not be relied on without checking.",
     ];
     const splitCautions = (text) => {
-        let body = text || "";
+        // An older withheld summary had the client's story pasted after it.
+        let body = OLD_WITHHELD.test(text || "") ? NEW_WITHHELD : (text || "");
         const found = [];
         for (const c of SUMMARY_CAUTION_EN) {
             if (body.includes(c)) { body = body.replace(c, ""); found.push(c); }
@@ -3139,9 +3168,12 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                 const askedUrdu = aiStructured?.output_language === "ur";
                 const urduReady = askedUrdu && urdu?.status === "ok";
                 const viewUrdu = urduReady && !showOriginal;
+                // Every law on screen is bound (checked); used to word the note.
+                const allLawsChecked = (aiStructured?.law_citations || []).length > 0
+                    && (aiStructured.law_citations || []).every(c => !UNTRUSTED_CITATION.includes(c.status));
                 const shown = viewUrdu ? {
                     summary: urdu.summary,
-                    actions: urdu.recommended_actions || [],
+                    actions: (urdu.recommended_actions || []).map(plainStep),
                     laws: (aiStructured.law_citations || []).map((c, i) => {
                         const ur = (urdu.statute_names || [])[i];
                         return {
@@ -3151,10 +3183,12 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                         };
                     }),
                     cautions: (urdu.cautions || []).map(k => SUMMARY_CAUTION_UR[k]).filter(Boolean),
-                    note: GROUNDING_NOTE_UR[aiStructured.grounding_status] || GROUNDING_NOTE_UR.unverified,
+                    note: (aiStructured.grounding_status === "citations_unverified" && allLawsChecked)
+                        ? CITATION_LEFT_OUT.ur
+                        : (GROUNDING_NOTE_UR[aiStructured.grounding_status] || GROUNDING_NOTE_UR.unverified),
                 } : {
                     summary: splitCautions(aiStructured?.summary)[0],
-                    actions: aiStructured?.recommended_actions || [],
+                    actions: (aiStructured?.recommended_actions || []).map(plainStep),
                     laws: (aiStructured?.law_citations || []).length
                         ? aiStructured.law_citations.map(c => ({
                             head: [c.statute, sectionLabel(c.section)].filter(Boolean).join(" "),
@@ -3169,7 +3203,9 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                             return { head, note: rest.join(" — "), unverified };
                         }),
                     cautions: splitCautions(aiStructured?.summary)[1],
-                    note: GROUNDING_NOTE[aiStructured?.grounding_status] || GROUNDING_NOTE.unverified,
+                    note: (aiStructured?.grounding_status === "citations_unverified" && allLawsChecked)
+                        ? CITATION_LEFT_OUT.en
+                        : (GROUNDING_NOTE[aiStructured?.grounding_status] || GROUNDING_NOTE.unverified),
                 };
                 const urduText = viewUrdu ? { dir: "rtl", lang: "ur" } : {};
                 // ONE warning: the status note under the steps says what the
@@ -3261,6 +3297,11 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                                 : aiStructured.jurisdiction_notice.en}</span></div>
                                     )}
                                 </section>
+
+                                {(activeForm || docs.length > 0) && (
+                                    <BeforeLawyerCard docs={docs} answers={docAnswers} form={activeForm} formAnswers={formAnswers}
+                                        province={province} T={T} lang={lang} />
+                                )}
 
                                 {/* The client's own short-form answers, exactly as given
                                     (2026-12-08) -- never rewritten by the AI. Edit = step 1. */}

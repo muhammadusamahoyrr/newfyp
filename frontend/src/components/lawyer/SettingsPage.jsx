@@ -629,7 +629,7 @@ function SettingsPage() {
                         <PasswordInput id="st-new" placeholder="New password" autoComplete="new-password"
                             value={pwd.newPwd} onChange={e => setPwd(p => ({ ...p, newPwd: e.target.value }))} />
                         <div className="st-meter">{[1, 2, 3, 4].map(i => <i key={i} style={{ background: score >= i ? STRENGTH[score][1] : undefined }} />)}</div>
-                        <div className="st-hint" style={{ color: score ? STRENGTH[score][1] : undefined }}>{score ? STRENGTH[score][0] : "Use 8+ characters."}</div>
+                        <div className="st-hint" style={{ color: score ? STRENGTH[score][1] : undefined }}>{score ? STRENGTH[score][0] : "Use 8+ characters with a capital letter, a number and a symbol (@ # ! -)."}</div>
                     </div>
                 </div>
                 <div className="st-frow">

@@ -9,7 +9,7 @@
  * 2026-10-08 layout: a page header (back, title, Visit Marketplace, Send to
  * lawyer), a Versions | Saved left column -- both real -- and the
  * Placeholders / Checks panels opening on the right on request. DOCX is
- * shown disabled ("Soon"), never as a working export. */
+ * a real export since 2026-12-10, with Email to the owner's own address. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -289,19 +289,33 @@ test("the checks badge never counts a check that did not run as a failure", () =
     assert.equal(ok.badge.text, "1/1");
 });
 
-test("no sample-only control comes back, and DOCX is never a working export", async () => {
+test("no sample-only control comes back; DOCX and Email are real exports of the version on screen", async () => {
     const p = await openWorkspace();
     const text = p.container.textContent;
     for (const fake of [/Medium risk/, /Sample draft/, /\bCopy\b/, /Analyze a document/,
-                        /Required clauses present/, /Citations verified/, /Preview · not connected/]) {
+                        /Required clauses present/, /Citations verified/, /Preview · not connected/, /\bSoon\b/]) {
         assert.doesNotMatch(text, fake, `${fake} is back`);
     }
-    // DOCX has no backend: shown disabled and labelled, never clickable.
-    for (const sel of ["[data-docx-soon]", "[data-email-soon]"]) {
-        const btn = p.container.querySelector(sel);
-        assert.equal(btn.disabled, true, `${sel} must not be clickable`);
-        assert.match(btn.textContent, /Soon/);
-    }
+    // 2026-12-10: DOCX downloads a Word copy of the current revision; Email
+    // asks first, then sends that revision's PDF to the owner's own email.
+    await click(p.container.querySelector("[data-docx]"));
+    assert.equal(api.__calls("downloadRevisionDocx")[0].args[1], "r1");
+    api.__respond("emailRevisionToSelf", { data: { sent: true, to: "s***@x.pk", version: 1 }, error: null });
+    await click(p.container.querySelector("[data-email]"));
+    assert.equal(api.__calls("emailRevisionToSelf").length, 0, "emailed without asking");
+    assert.match(p.container.querySelector("[data-email-dialog]").textContent, /not sent to anyone else/);
+    await click(p.container.querySelector("[data-email-send]"));
+    assert.deepEqual(api.__calls("emailRevisionToSelf")[0].args.slice(1), ["r1"]);
+    assert.equal(p.container.querySelector("[data-email-dialog]"), null, "the dialog stayed open after sending");
+    // To send it to someone else: a share link of the version on screen, with a warning.
+    api.__respond("listShareLinks", { data: { items: [] } });
+    api.__respond("createShareLink", { data: { token: "tok", expires_at: "2026-12-17T09:00:00Z" } });
+    await click(p.container.querySelector("[data-share-link-btn]"));
+    const dialog = dom.window.document.querySelector("[data-share-dialog]");
+    assert.match(dialog.querySelector("[data-share-warning]").textContent, /Anyone who has the link can see this document/);
+    await click(dialog.querySelector("[data-share-make]"));
+    assert.equal(api.__calls("createShareLink")[0].args[1], "r1", "not the version on screen");
+    assert.match(dom.window.document.querySelector("[data-share-url]").value, /\/api\/v1\/share\/tok$/);
     // Edit on a template opens its details panel.
     await click(p.container.querySelector("[data-edit-toggle]"));
     assert.ok(p.container.querySelector('[aria-label="Complete document"]'));

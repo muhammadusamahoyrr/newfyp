@@ -340,7 +340,8 @@ def test_an_unsupported_summary_without_supported_actions_is_withheld():
     a["summary"] = "Your motorcycle was stolen, constituting a criminal theft under Pakistani law."
     a["claim_assessments"][1]["support"] = "partially_supported"
     out = guard.enforce(a, story=THEFT)
-    assert out["summary"].startswith(guard.SUMMARY_WITHHELD) and THEFT in out["summary"]
+    # 2026-12-10: the story is no longer pasted back as the summary.
+    assert out["summary"] == guard.SUMMARY_WITHHELD and THEFT not in out["summary"]
     assert "constituting" not in out["summary"]
     assert out["law_citations"] == [] and out["output_guard"]["summary_withheld"]
     assert out["grounding_status"] == guard.NO_LEGAL_CONTENT and out["risk_level"] is None
@@ -425,8 +426,9 @@ def test_a_correct_subsection_remains_with_its_wording():
 def test_a_summary_mismatch_is_neutralised_and_kept_for_audit():
     s = "The theft falls under Section 381 PPC. The client wants advice."
     out = _visible([], [], [C381A], summary=s)
-    assert "Section 381 PPC" not in out["summary"] and guard.PROVISION_MISMATCH_SENTENCE in out["summary"]
-    assert "The client wants advice." in out["summary"]
+    # 2026-12-10: the sentence is left out, not replaced by a notice.
+    assert "Section 381 PPC" not in out["summary"] and guard.PROVISION_MISMATCH_SENTENCE not in out["summary"]
+    assert out["summary"] == "The client wants advice."
     assert out["output_guard"]["visible_provision_mismatches"][0]["where"] == "summary"
 
 

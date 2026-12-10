@@ -5,7 +5,7 @@ import { ONBOARDED_KEY } from '@/components/lawyer/OnboardingPage.jsx';
 import { authRegister, authLogin, getPublicSettings } from '@/lib/api.js';
 import { useAuth } from '@/context/AuthContext';
 import { toPkPhone } from '@/lib/phone.js';
-import { ResendForm } from '@/components/auth/ResendForm.jsx';
+import { CodeForm, ResendForm } from '@/components/auth/ResendForm.jsx';
 import {
   AuthShell, Brand, Checkbox, ConfirmVisual, Icon, NextCard, Notice, PasswordRules, PillInput, PrimaryButton,
   ShowToggle, SignupVisual, passwordProblem,
@@ -92,6 +92,13 @@ export default function RegisterPage() {
 
   const isLawyer = role === 'lawyer';
   const toSignIn = () => router.push('/login');
+  // Confirmed with the code: sign in with what they just typed.
+  const afterCode = async () => {
+    const { data: tokenData, error: loginError } = await authLogin(sentTo || email, password);
+    if (loginError) { router.push('/login?confirmed=1'); return; }
+    login(tokenData);
+    router.push(homeFor(tokenData.role));
+  };
 
   if (stage !== 'form') {
     return (
@@ -112,9 +119,10 @@ export default function RegisterPage() {
                 : <>Your account was created. We sent a confirmation link to <b style={{ color: 'var(--ink)' }}>{sentTo}</b>. Open it to finish signing up.</>}
             </p>
             <div className="aa-hint" style={{ textAlign: 'left', alignItems: 'flex-start', maxWidth: 400, justifySelf: 'center' }}>
-              {Icon.info()}<span>The link works once and expires in 24 hours. Can&apos;t find it? Check your spam folder.</span>
+              {Icon.info()}<span>The link and code work once and expire in 24 hours. Can&apos;t find it? Check your spam folder.</span>
             </div>
-            <PrimaryButton type="button" onClick={toSignIn}>I&apos;ve confirmed, sign in</PrimaryButton>
+            <CodeForm email={sentTo} onConfirmed={afterCode} />
+            <button type="button" className="aa-ghost" onClick={toSignIn}>I&apos;ve used the link, sign in</button>
             <button type="button" className="aa-ghost" onClick={() => setStage('resend')}>Send a new link</button>
           </>
         )}

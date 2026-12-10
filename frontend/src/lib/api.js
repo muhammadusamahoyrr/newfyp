@@ -339,6 +339,11 @@ export async function authVerifyEmail(token) {
   return apiFetch('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
 }
 
+// The 6-digit code from the same email, for when the link cannot be opened.
+export async function authVerifyEmailCode(email, code) {
+  return apiFetch('/auth/verify-email-code', { method: 'POST', body: JSON.stringify({ email, code }) });
+}
+
 // Same answer whether or not the address needs a link (no account disclosure).
 export async function authResendVerification(email) {
   return apiFetch('/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) });
@@ -1109,6 +1114,24 @@ export async function downloadCaseIntakeEvidence(caseId, fileId, filename) {
   return _saveBlob(res, filename || 'evidence');
 }
 
+/** A Word copy of ONE revision's text (2026-12-10). Owner only. */
+export async function downloadRevisionDocx(docId, revisionId, filename = 'document.docx') {
+  const { data: res, error } = await apiFetch(
+    `/documents/v2/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}/docx`,
+    { returnResponse: true },
+  );
+  if (res) return _saveBlob(res, filename);
+  return { error: error?.message || 'Word download failed' };
+}
+
+/** Email the PDF of ONE revision to the owner's own account email (2026-12-10). */
+export async function emailRevisionToSelf(docId, revisionId) {
+  return apiFetch(
+    `/documents/v2/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}/email`,
+    { method: 'POST' },
+  );
+}
+
 async function _saveBlob(res, filename) {
   let blob;
   try {
@@ -1568,10 +1591,12 @@ export async function acceptNewTime(id, proposalId) {
   });
 }
 
-export async function completeAppointment(id, { lawyer_notes, meeting_link } = {}) {
+export async function completeAppointment(id, { lawyer_notes, meeting_link, lawyer_view } = {}) {
+  // `lawyer_view` (2026-12-10): {choice, reason}, shown to the client.
   return apiFetch(`/appointments/${id}/complete`, {
     method: 'PATCH',
-    body: JSON.stringify({ lawyer_notes: lawyer_notes || null, meeting_link: meeting_link || null }),
+    body: JSON.stringify({ lawyer_notes: lawyer_notes || null, meeting_link: meeting_link || null,
+      ...(lawyer_view ? { lawyer_view } : {}) }),
   });
 }
 
@@ -2069,6 +2094,14 @@ export async function uploadKycDocument(kind, file) {
   fd.append('kind', kind);
   fd.append('file', file);
   return apiFetchMultipart('/users/me/kyc/documents', fd);
+}
+
+/** Is this Bar number free for me? (2026-12-10) {available, message}. */
+export async function checkBarNumber(bar_number) {
+  return apiFetch('/users/me/lawyer-profile/bar-number-check', {
+    method: 'POST',
+    body: JSON.stringify({ bar_number }),
+  });
 }
 
 export async function updateLawyerProfile(updates) {

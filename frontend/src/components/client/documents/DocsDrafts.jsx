@@ -19,8 +19,8 @@
  *   PDF / Send to     the real download and the accepted-engagement review flow
  *   Versions / History the left column's two tabs: this document's real
  *                     revisions, and all of the client's documents
- * Controls with no backend (risk score, Copy, analysis) are not shown. DOCX is
- * shown DISABLED and labelled "Soon" -- never as a working export. */
+ * Controls with no backend (risk score, Copy, analysis) are not shown. DOCX and
+ * Email (2026-12-10) are real: a Word copy, and the PDF emailed to the owner only. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Shows the target client screen at once; the URL follows (see clientNav.js).
 import { useClientRouter as useRouter } from "../clientNav.js";
@@ -39,7 +39,7 @@ import { PromptCard } from "../DocumentsHome.jsx";
 import { linkOpenDocument, unlinkOpenDocument } from "@/lib/documentsNav.js";
 import {
     answerDraftPlanV2, assistDocumentWorkspaceV2, confirmDraftPlanV2,
-    createDraftPlanV2, downloadDocumentFile, generateDraftPlanV2,
+    createDraftPlanV2, downloadDocumentFile, downloadRevisionDocx, emailRevisionToSelf, generateDraftPlanV2,
     getDocumentV2, getDocumentWorkspaceV2, getDraftPlanV2, idempotencyKey,
     myDocumentsV2, previewDocumentTextV2, previewRevisionV2, restoreRevisionV2, saveDocumentWorkspaceV2,
     listEngagements, submitDocumentV2, withdrawDocumentV2, errorCode, isRetryable,
@@ -832,6 +832,10 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
      * first asks: save them as the next version, discard them, or keep
      * editing. Viewing an older version is not leaving: the edits stay. */
     const [leaving, setLeaving] = useState(null);   // { run, what }
+    // Word copy and email-to-self (2026-12-10): the revision on screen.
+    const [emailAsk, setEmailAsk] = useState(null);   // the revision to email
+    const [exporting, setExporting] = useState(null); // "docx" | "email"
+    const [shareRev, setShareRev] = useState(null);   // the revision to share by link
     const guarded = (run, what = "leave this document") => { if (dirtyNow && !locked) { setIssue(null); setLeaving({ run, what }); } else run(); };
     // Every change to unsaved edits is kept for this tab; a clean or frozen
     // document keeps nothing.
@@ -1276,6 +1280,23 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const done = await downloadDocumentFile(row.id, `${row.title || "document"}.pdf`, { revisionId: a.revisionId, expectedPdfSha256: a.pdfSha256 });
         if (done?.error) toast.show(`Download failed: ${done.error}`, "danger", 4000);
     };
+    const downloadDocx = async rev => {
+        if (!rev?.revision_id || exporting) return;
+        setExporting("docx");
+        const done = await downloadRevisionDocx(workspace.document_id, rev.revision_id, `${workspace.title || "document"} v${rev.version}.docx`);
+        setExporting(null);
+        if (done?.error) toast.show(done.error, "danger", 4500);
+    };
+    const sendEmail = async () => {
+        const rev = emailAsk;
+        if (!rev?.revision_id || exporting) return;
+        setExporting("email");
+        const { data, error } = await emailRevisionToSelf(workspace.document_id, rev.revision_id);
+        setExporting(null);
+        if (error) { toast.show(error.message || "The email could not be sent.", "danger", 5000); return; }
+        setEmailAsk(null);
+        toast.show(`Sent version ${data?.version ?? rev.version} as a PDF to ${data?.to || "your email"}.`, "success", 4000);
+    };
     const downloadVersion = async rev => {
         const done = await downloadDocumentFile(workspace.document_id, `${workspace.title || "document"} v${rev.version}.pdf`,
             { revisionId: rev.revision_id, expectedPdfSha256: rev.pdf_sha256 });
@@ -1507,7 +1528,6 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
             border: "1px solid transparent", background: "transparent",
             color: t.text, fontSize: 13, fontWeight: on ? 650 : 500, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "inherit",
         });
-        const soon = <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: ".03em", padding: "1px 6px", borderRadius: 999, background: t.chipBg || t.inputBg, color: t.textMuted }}>Soon</span>;
         const count = tone => ({ fontSize: 11.5, fontWeight: 600, padding: "1px 7px", borderRadius: 999,
             background: tone === "warn" ? `${t.warn}2b` : tone === "ok" ? `${t.success}26` : t.chipBg || t.inputBg,
             color: tone === "warn" ? t.warn : tone === "ok" ? t.success : t.textMuted });
@@ -1536,6 +1556,24 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const viewingOld = Boolean(viewRev);
         const nextVersion = (workspace.base_version || 0) + 1;
         const oldTitle = "You are reading an older version. Go back to the current one to change or send it.";
+        const emailDialog = emailAsk && (
+            <div data-email-dialog onClick={() => { if (exporting !== "email") setEmailAsk(null); }}
+                style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+                <div role="dialog" aria-modal="true" aria-label="Email this document" onClick={e => e.stopPropagation()}
+                    style={{ width: "min(440px,100%)", boxSizing: "border-box", background: t.surface, color: t.text, border: `1px solid ${t.border}`, borderRadius: 16, padding: 20, display: "flex", flexDirection: "column", gap: 12, boxShadow: "0 24px 60px rgba(0,0,0,.45)" }}>
+                    <strong style={{ fontSize: 16, fontWeight: 600 }}>Email this document to yourself?</strong>
+                    <div style={{ fontSize: 13.5, color: t.textMuted, lineHeight: 1.5 }}>
+                        Version {emailAsk.version} of “{workspace.title || "your document"}” is sent as a PDF to the email on your account. It is not sent to anyone else.
+                        {dirty && !viewingOld ? " Unsaved changes are not included." : ""}</div>
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                        <button type="button" onClick={() => setEmailAsk(null)} disabled={exporting === "email"}
+                            style={{ height: 36, padding: "0 16px", borderRadius: 999, border: 0, background: t.inputBg, color: t.text, font: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
+                        <button type="button" data-email-send onClick={sendEmail} disabled={exporting === "email"}
+                            style={{ height: 36, padding: "0 16px", borderRadius: 999, border: 0, background: "linear-gradient(135deg,#3ec79a,#2bb7c4)", color: "#0b2a24", font: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>{exporting === "email" ? "Sending…" : "Send email"}</button>
+                    </div>
+                </div>
+            </div>
+        );
         // The leave guard's question (see `guarded`): save, discard, or stay.
         const leaveDialog = leaving && (
             <div data-unsaved-dialog onClick={() => setLeaving(null)}
@@ -2140,6 +2178,8 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
             {panel === "send" && sendPage}
             {panel === "send" && askDialog}
             {leaveDialog}
+            {emailDialog}
+            {shareRev && workspace && <ShareLinkDialog row={{ id: workspace.document_id, title: workspace.title }} revision={shareRev} onClose={() => setShareRev(null)} />}
             {panel !== "send" && sentPage}
             {/* The page header: the way back and the document on the left, the
                 two ways onward (find a lawyer, send to yours) on the right. */}
@@ -2195,11 +2235,20 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                         <button type="button" data-pdf onClick={viewingOld ? () => downloadVersion(viewRev) : download}
                             title={viewingOld ? `Download version ${viewRev.version}` : dirty ? `Downloads version ${workspace.base_version}, the last saved one` : "Download the current version"} style={tb()}>
                             <LIcon name="download" size={16} />{viewingOld ? `PDF v${viewRev.version}` : "PDF"}</button>
-                        <button type="button" disabled data-docx-soon title="Word export isn't connected yet — coming soon." style={{ ...tb(), color: t.textMuted, cursor: "not-allowed" }}>
-                            <LIcon name="fileText" size={16} />DOCX {soon}</button>
-                        {/* No endpoint emails a document yet: shown, labelled, not clickable. */}
-                        <button type="button" disabled data-email-soon title="Emailing a document isn't connected yet — coming soon." style={{ ...tb(), color: t.textMuted, cursor: "not-allowed" }}>
-                            <LIcon name="mail" size={16} />Email {soon}</button>
+                        {/* Word copy and email-to-self of the version ON SCREEN (2026-12-10). */}
+                        <button type="button" data-docx onClick={() => downloadDocx(viewingOld ? viewRev : detail?.current_revision)}
+                            disabled={exporting === "docx" || !(viewingOld ? viewRev : detail?.current_revision)?.revision_id}
+                            title={dirty && !viewingOld ? `Downloads version ${workspace.base_version}, the last saved one` : "Download a Word copy of this version"} style={tb()}>
+                            <LIcon name="fileText" size={16} />{exporting === "docx" ? "Preparing…" : "DOCX"}</button>
+                        <button type="button" data-email onClick={() => setEmailAsk(viewingOld ? viewRev : detail?.current_revision)}
+                            disabled={!(viewingOld ? viewRev : detail?.current_revision)?.revision_id}
+                            title="Email this version as a PDF to your own email" style={tb()}>
+                            <LIcon name="mail" size={16} />Email</button>
+                        {/* To send it to someone else: a share link the owner sends themselves (2026-12-10). */}
+                        <button type="button" data-share-link-btn onClick={() => setShareRev(viewingOld ? viewRev : detail?.current_revision)}
+                            disabled={!(viewingOld ? viewRev : detail?.current_revision)?.revision_id}
+                            title="Make a link to this version that you can send by WhatsApp or email" style={tb()}>
+                            <LIcon name="link" size={16} />Copy share link</button>
                         </>)}
                         </div>
                     </div>

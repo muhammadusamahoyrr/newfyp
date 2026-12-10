@@ -59,14 +59,15 @@ Return JSON with exactly these keys:
 - law_citations: list of the sections that apply. Each entry has:
     evidence_id: the number of the retrieved section, exactly as shown in brackets (e.g. "2")
     statute:     the statute name as it appears in that section
-    section:     the section number as it appears in that section
+    section:     the section number exactly as it appears in that section, including any letter (e.g. "489-F", not "489")
     note:        one short line on what it provides
   Cite ONLY from the numbered sections below. Never invent an evidence_id, and never cite a statute or section that is not in the list. If no sections were retrieved, return an empty list — do NOT supply citations from your own knowledge.
 - recommended_actions: list of 3-5 practical steps the client should take immediately. Each entry has:
-    text:         the step, in plain language
+    text:         the step, in plain language. If it names a section, copy the section number EXACTLY as it appears in the retrieved section, including any letter (write "489-F", never "489"). Never name a section that is not in the numbered list.
     kind:         "legal" when the step relies on a law section (it MUST then list evidence_ids), or "general" for a practical step that needs no law (gather documents, keep records, consult a lawyer)
     evidence_ids: list of the section numbers that support this step; empty only for a "general" step
 - risk_level: one of "low", "medium", "high"
+- situation: one or two short sentences saying, in plain words, what the client's matter is about and what they want. No law, no legal conclusion, no advice, no prediction, and do not list the client's answers one by one.
 
 Always produce a summary, recommended_actions and risk_level, even when no law sections were retrieved. law_citations is the one exception: it is limited to the retrieved sections and is empty when there are none.
 
@@ -99,6 +100,7 @@ class IntakeOutput(BaseModel):
     law_citations: list[LawCitation] = []
     recommended_actions: list[RecommendedAction] = []
     risk_level: str | None = None
+    situation: str = ""
 
     # Only low / medium / high are kept (2026-12-09); anything else the model
     # returns is dropped rather than stored and shown.
@@ -172,6 +174,7 @@ def intake_node(state: AgentState) -> dict:
         "law_citations":       [c.model_dump() for c in result.law_citations],
         "recommended_actions": [a.model_dump() for a in result.recommended_actions],
         "risk_level":          result.risk_level,
+        "situation":           (result.situation or "").strip()[:600],
         # Not a verified property of anything. It is the model's own reading of
         # severity, shown to a client as a risk rating, and nothing downstream
         # could previously tell it apart from the fields that ARE checked.

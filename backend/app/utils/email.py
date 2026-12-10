@@ -41,13 +41,18 @@ async def _send(to: str, subject: str, html: str) -> bool:
     return True
 
 
-async def send_verification_email(email: str, token: str) -> bool:
+async def send_verification_email(email: str, token: str, code: str | None = None) -> bool:
     # Fragment for the same reason as the reset link: never sent to a server.
     url = f"{settings.frontend_url}/verify-email#token={token}"
+    code_part = "" if not code else f"""
+    <p>Or enter this code on the sign-in page:</p>
+    <p style="font-size:26px;font-weight:700;letter-spacing:6px;font-family:monospace">{code}</p>
+    """
     html = f"""
     <h2>Confirm your email — Attorney.AI</h2>
-    <p>Click the link below to confirm this is your email address. The link expires in 24 hours.</p>
+    <p>Click the link below to confirm this is your email address. The link and code expire in 24 hours.</p>
     <a href="{url}">{url}</a>
+    {code_part}
     <p>If you did not create an Attorney.AI account, ignore this email.</p>
     """
     return await _send(email, "Confirm your Attorney.AI email", html)
@@ -128,6 +133,35 @@ async def send_agreement_notification_email(
     """
     return await _send(
         email, f"{sender_name} sent you “{title}” to sign", html)
+
+
+async def send_document_pdf_email(to: str, *, name: str | None, title: str,
+                                  version: int | str, pdf: bytes, filename: str) -> bool:
+    """The owner's own copy of one document version, PDF attached (2026-12-10).
+    Same contract as `_send`: False when SMTP is not configured."""
+    if not settings.smtp_user:
+        logger.warning("SMTP not configured; email was not sent")
+        return False
+    from email.mime.application import MIMEApplication
+    msg = MIMEMultipart("mixed")
+    msg["Subject"] = f"Your document: {title} (version {version})"[:200]
+    msg["From"] = settings.email_from
+    msg["To"] = to
+    body = (f"<p>Assalam-o-Alaikum {_esc(name or '')},</p>"
+            f"<p>Attached is <b>{_esc(title)}</b>, version {_esc(str(version))}, as you asked from Attorney.AI.</p>"
+            "<p>This is a draft unless it has been signed and completed as the law requires. "
+            "Have a lawyer check it before you rely on it.</p>")
+    msg.attach(MIMEText(body, "html"))
+    part = MIMEApplication(pdf, _subtype="pdf")
+    part.add_header("Content-Disposition", "attachment", filename=filename)
+    msg.attach(part)
+    try:
+        await aiosmtplib.send(msg, hostname=settings.smtp_host, port=settings.smtp_port,
+                              username=settings.smtp_user, password=settings.smtp_password, start_tls=True)
+    except Exception as exc:
+        logger.error("Email delivery failed; error_type=%s", type(exc).__name__)
+        raise
+    return True
 
 
 def _esc(value: str | None) -> str:

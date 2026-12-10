@@ -1,6 +1,7 @@
 import re
 
-PASSWORD_POLICY = "Password must be 8 to 72 characters and include a number and an uppercase letter"
+PASSWORD_POLICY = ("Password must be 8 to 72 characters and include a number, an uppercase letter "
+                   "and a special character (such as @ # ! -)")
 
 # bcrypt rejects secrets longer than 72 bytes, so cap here to fail with a clear
 # message instead of a 500 from the hashing layer.
@@ -50,4 +51,8 @@ def validate_password_strength(password: str) -> bool:
         and len(password.encode("utf-8")) <= _MAX_PASSWORD_BYTES
         and any(c.isdigit() for c in password)
         and any(c.isupper() for c in password)
+        # A special character (2026-12-10): anything that is not a letter,
+        # a digit or a space. Existing passwords still sign in; this applies
+        # whenever a password is set or changed.
+        and any(not c.isalnum() and not c.isspace() for c in password)
     )

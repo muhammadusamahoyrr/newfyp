@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authLogin } from '@/lib/api.js';
 import { useAuth } from '@/context/AuthContext';
-import { ResendForm } from '@/components/auth/ResendForm.jsx';
+import { CodeForm, ResendForm } from '@/components/auth/ResendForm.jsx';
 import {
   AuthShell, Brand, Icon, LoginVisual, NextCard, Notice, PillInput, PrimaryButton, ShowToggle,
 } from '@/components/auth/AuthShell.jsx';
@@ -40,8 +40,11 @@ export default function LoginPage() {
   // Sent here by the register page when the account was created but the
   // automatic sign-in after it failed.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('registered') === '1') {
-      setInfo('Your account was created. Please sign in to continue.');
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('registered') === '1' || q.get('confirmed') === '1') {
+      setInfo(q.get('confirmed') === '1'
+        ? 'Your email is confirmed. Please sign in to continue.'
+        : 'Your account was created. Please sign in to continue.');
       window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
@@ -97,7 +100,8 @@ export default function LoginPage() {
         <div data-unconfirmed style={{ display: 'contents' }}>
           <Notice tone="info">{resent
             ? 'If this account still needs confirming, a new link is on its way. Earlier links stop working.'
-            : 'Please confirm your email first. Open the link we sent when you signed up, or get a new one below.'}</Notice>
+            : 'Please confirm your email first. Open the link we sent, enter the 6-digit code from that email, or get a new one below.'}</Notice>
+          <CodeForm email={email} onConfirmed={() => { setUnconfirmed(false); handleSignIn(); }} />
           {!resent && <ResendForm initialEmail={email} onSent={() => setResent(true)} />}
         </div>
       )}

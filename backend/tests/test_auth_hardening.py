@@ -134,8 +134,8 @@ async def test_concurrent_reset_consumes_the_token_before_password_update(monkey
 
     import asyncio
     results = await asyncio.gather(
-        auth.reset_password("same", "Password1"),
-        auth.reset_password("same", "Password2"),
+        auth.reset_password("same", "Password1!"),
+        auth.reset_password("same", "Password2!"),
         return_exceptions=True,
     )
 
@@ -180,11 +180,11 @@ async def test_failed_password_write_keeps_the_reset_link_usable(monkeypatch):
     monkeypatch.setattr(auth.auth_sessions, "revoke_all_best_effort", no_revoke)
 
     with pytest.raises(RuntimeError):
-        await auth.reset_password("same", "Password1")
+        await auth.reset_password("same", "Password1!")
     assert col.row is not None and "claimed_at" not in col.row, "the failed attempt burned the link"
 
-    await auth.reset_password("same", "Password1")
-    assert stored == ["hash:Password1"]
+    await auth.reset_password("same", "Password1!")
+    assert stored == ["hash:Password1!"]
     assert col.row is None
 
 
@@ -369,8 +369,8 @@ async def test_concurrent_self_service_password_changes_have_one_winner(monkeypa
 
     import asyncio
     results = await asyncio.gather(
-        user_service.change_password("u1", "old", "Password1"),
-        user_service.change_password("u1", "old", "Password2"),
+        user_service.change_password("u1", "old", "Password1!"),
+        user_service.change_password("u1", "old", "Password2!"),
         return_exceptions=True,
     )
     assert sum(item is None for item in results) == 1

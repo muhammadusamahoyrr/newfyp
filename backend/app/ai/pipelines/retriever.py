@@ -188,6 +188,25 @@ def _index_collection(base_name: str, variant: str | None) -> str:
         return base_name
 
 
+_LAST_FILTER: dict = {}
+
+
+def dense_candidates(case_type: str, province: str, query: str, k: int,
+                     index_variant: str | None = None) -> list:
+    """Top-k by vector similarity alone, under EXACTLY the province and
+    retrieval-scope filter build_retriever uses (it builds the filter)."""
+    province_l = (province or "").lower()
+    build_retriever(case_type, province, index_variant)   # computes the filter
+    collection_name = _index_collection(
+        CASE_TYPE_TO_COLLECTION.get(case_type, "civil_collection"), index_variant)
+    where_filter = _LAST_FILTER.get((collection_name, province_l))
+    if not _HF_AVAILABLE or k <= 0:
+        return []
+    store = Chroma(client=get_chroma(), collection_name=collection_name,
+                   embedding_function=_embeddings())
+    return store.similarity_search(query, k=k, filter=where_filter)
+
+
 def build_retriever(case_type: str, province: str, index_variant: str | None = None):
     province = (province or "").lower()  # "Punjab" == "punjab" == metadata value
     collection_name = _index_collection(
@@ -248,6 +267,7 @@ def build_retriever(case_type: str, province: str, index_variant: str | None = N
         collection_name=collection_name,
         embedding_function=_embeddings(),
     )
+    _LAST_FILTER[(collection_name, province)] = where_filter
     semantic = store.as_retriever(
         search_kwargs={"k": FIRST_STAGE_K, "filter": where_filter}
     )

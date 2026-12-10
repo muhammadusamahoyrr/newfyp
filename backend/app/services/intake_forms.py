@@ -710,6 +710,29 @@ def form_facts(category: str | None, subtype: str | None, answers: dict | None) 
     return out
 
 
+_HINT_SKIP = {"yes", "no", DONT_KNOW}
+
+
+def retrieval_hint(category: str | None, subtype: str | None, answers: dict | None) -> str:
+    """Words for the law SEARCH only (2026-12-10): the sub-type's name and the
+    topic options the client picked ("Security deposit", "The one who got the
+    cheque"). A short story such as "what can I do next" gave the retriever
+    nothing to match, so no law was found. Never shown to the analysis model as
+    something the client said; yes / no / don't-know answers stay out."""
+    s = subtype_entry(category, subtype)
+    if not s or s["id"] == "other":
+        return ""
+    parts = [s["label"]["en"]]
+    form = FORMS.get(s["form_id"])
+    if form and form["form_id"] != "general" and answers:
+        for f in visible_fields(form, answers):
+            v = answers.get(f["id"])
+            if f["kind"] != "single" or not v or v in _HINT_SKIP:
+                continue
+            parts.append(_label_of(f, v))
+    return ". ".join(dict.fromkeys(p for p in parts if p))
+
+
 def registry() -> dict:
     """Everything the intake UI needs to draw the forms (served by GET /intake/forms)."""
     return {"version": FORMS_VERSION, "dont_know": DONT_KNOW, "categories": CATEGORIES,

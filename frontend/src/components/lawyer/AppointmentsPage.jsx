@@ -3209,6 +3209,9 @@ function SuggestTimesDialog({ apt, onClose, onSent }) {
 
 /** Close a consultation that has ended: it took place (with private notes),
  *  or the client did not attend. Same guarded endpoints as before. */
+// The lawyer's professional view after meeting the client (2026-12-10).
+const VIEW_CHOICES = [["proceed", "Worth going ahead"], ["gather_papers", "Gather papers first"], ["advise_against", "I'd advise against it"]];
+
 function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome = null }) {
     // Opened before the meeting's end (the client never joined): "It took
     // place" waits for the end; the no-show and "I couldn't attend" / "It didn't
@@ -3218,6 +3221,9 @@ function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome 
     const [outcome, setOutcome] = useState(early ? "no_show" : "held");
     const [refused, setRefused] = useState(null);   // the server's reason, shown in the dialog
     const [notes, setNotes] = useState("");
+    // The lawyer's view for the client (2026-12-10): optional, with a reason.
+    const [viewChoice, setViewChoice] = useState(null);
+    const [viewReason, setViewReason] = useState("");
     const [busy, setBusy] = useState(false);
     const panel = useRef(null);
     useDialogFocus(panel, "[data-close-confirm]");
@@ -3229,8 +3235,13 @@ function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome 
     const { day, span } = apptWhen(apt);
     const submit = async () => {
         if (busy) return;
+        if (outcome === "held" && viewChoice && !viewReason.trim()) {
+            setRefused("Add a short reason for the client, or clear your view.");
+            return;
+        }
         setBusy(true); setRefused(null);
-        const err = outcome === "held" ? await onComplete(notes.trim() || null)
+        const view = outcome === "held" && viewChoice ? { choice: viewChoice, reason: viewReason.trim() } : null;
+        const err = outcome === "held" ? await onComplete(notes.trim() || null, view)
             : outcome === "no_show" ? await onNoShow()
             : onOutcome ? await onOutcome(outcome) : null;
         setBusy(false);
@@ -3263,6 +3274,27 @@ function CloseDialog({ apt, canNoShow, onClose, onComplete, onNoShow, onOutcome 
                             <label htmlFor="ld-notes">Private notes <span style={{ fontWeight: 500 }}>(only you see these)</span></label>
                             <textarea id="ld-notes" rows={4} maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)}
                                 placeholder="What was discussed, documents to ask for, next steps…" />
+                        </div>
+                    )}
+                    {outcome === "held" && (
+                        <div data-lawyer-view-field style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            <div className="ld-label">Your view for the client <span style={{ fontWeight: 500 }}>(optional · {apt.client} sees this)</span></div>
+                            <div role="radiogroup" aria-label="Your view for the client" className="ld-opts" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>
+                                {VIEW_CHOICES.map(([k, label]) => (
+                                    <button key={k} type="button" role="radio" aria-checked={viewChoice === k} data-view-choice={k}
+                                        onClick={() => setViewChoice(c => (c === k ? null : k))}
+                                        className={`ld-opt${viewChoice === k ? " on" : ""}`} style={{ fontSize: 13 }}>
+                                        <i aria-hidden="true" />{label}
+                                    </button>
+                                ))}
+                            </div>
+                            {viewChoice && (
+                                <div className="de-field">
+                                    <label htmlFor="ld-view-reason">Reason for the client</label>
+                                    <textarea id="ld-view-reason" rows={2} maxLength={400} value={viewReason} onChange={e => setViewReason(e.target.value)}
+                                        placeholder="One or two lines, e.g. which papers to bring first." />
+                                </div>
+                            )}
                         </div>
                     )}
                     {refused && <div role="alert" className="ld-warn" data-outcome-refused>{refused}</div>}
@@ -4077,10 +4109,12 @@ function AppointmentsScreen() {
         setListNotice(`${res.error?.message || "That meeting has changed."} The list has been refreshed.`);
         return true;
     };
-    const handleComplete = async (id, notes = null) => {
+    const handleComplete = async (id, notes = null, view = null) => {
         const apt = appointments.find(a => a.id === id) || calItems.find(a => a.id === id);
-        // Private notes, when the lawyer wrote any (the server keeps them from the client).
-        const res = await apiComplete(id, notes ? { lawyer_notes: notes } : undefined);
+        // Private notes, when the lawyer wrote any (the server keeps them from the client),
+        // and the view written FOR the client, when the lawyer gave one.
+        const body = { ...(notes ? { lawyer_notes: notes } : {}), ...(view ? { lawyer_view: view } : {}) };
+        const res = await apiComplete(id, Object.keys(body).length ? body : undefined);
         const { error } = res;
         if (error) {
             const errMsg = error.message || "Could not mark as complete";
@@ -4299,7 +4333,7 @@ function AppointmentsScreen() {
                     )}
                     {closeFor && (
                         <CloseDialog apt={closeFor} canNoShow={canNoShow(closeFor)} onClose={() => setCloseFor(null)}
-                            onComplete={(notes) => handleComplete(closeFor.id, notes)} onNoShow={() => handleNoShow(closeFor.id)}
+                            onComplete={(notes, view) => handleComplete(closeFor.id, notes, view)} onNoShow={() => handleNoShow(closeFor.id)}
                             onOutcome={(code) => handleOutcome(closeFor.id, code)} />
                     )}
                     {joinModal && (

@@ -2,7 +2,7 @@ from datetime import datetime
 
 from app.core.exceptions import AppValidationError
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.rate_limit import limiter
 
@@ -177,6 +177,24 @@ async def update_lawyer_profile(
         keep_quiet={"availability"},
     )
     return await user_service.update_lawyer_profile(current_user["_id"], updates)
+
+
+class BarNumberCheck(BaseModel):
+    bar_number: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/me/lawyer-profile/bar-number-check")
+@limiter.limit("30/minute")
+async def check_bar_number(
+    request: Request,
+    body: BarNumberCheck,
+    current_user: dict = Depends(require_lawyer),
+):
+    """Is this Bar number free for me? (2026-12-10) Lawyers only, rate-limited.
+    Bar numbers are shown on public profiles, so this reveals nothing new."""
+    taken = await user_service.bar_number_taken(current_user["_id"], body.bar_number)
+    return {"available": not taken,
+            "message": None if not taken else "This Bar number is already registered to another lawyer."}
 
 
 @router.post("/me/kyc/resubmit", response_model=UserProfileResponse)

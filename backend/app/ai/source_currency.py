@@ -616,8 +616,8 @@ def apply_cpc_jurisdiction(claims: list[dict], citations: list[dict], answer: st
 # analysis is re-viewed (read-time) with the risk rule applied.
 INTAKE_CPC_VERSION = "intake-cpc-jurisdiction-v2"
 RISK_NOT_ASSESSED = "not_assessed_cpc_jurisdiction"
-LAWYER_REVIEW_STEP_UR = ("کوئی بھی قانونی قدم اٹھانے سے پہلے کسی مستند پاکستانی وکیل سے پوچھیں کہ کون سی قانونی دفعہ لاگو ہوتی ہے؛ "
-                         "ایک تجویز کردہ قانونی قدم روک دیا گیا کیونکہ اس کی تصدیق نہیں ہو سکی۔")
+LAWYER_REVIEW_STEP_UR = ("کوئی بھی قانونی قدم اٹھانے سے پہلے کسی مستند پاکستانی وکیل سے پوچھیں کہ آپ کے معاملے پر "
+                         "کون سا قانون لاگو ہوتا ہے اور کیا دائر کرنا چاہیے۔")
 INTAKE_CPC_STATUS = "cpc_jurisdiction_unverified"
 
 

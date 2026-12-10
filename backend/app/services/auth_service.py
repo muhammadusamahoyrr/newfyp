@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -43,6 +44,7 @@ logger = logging.getLogger(__name__)
 _BLOCKLIST_FALLBACK_TTL = timedelta(days=7)
 _RESET_TOKEN_PREFIX = "sha256:"
 _VERIFY_TTL = timedelta(hours=24)
+_VERIFY_CODE_TRIES = 5
 EMAIL_NOT_VERIFIED = "email_not_verified"
 
 
@@ -69,6 +71,14 @@ def initial_kyc_fields() -> dict:
         return {"kyc_verified": True, "kyc_status": KycStatus.APPROVED.value,
                 "kyc_auto_approved": True}
     return {"kyc_verified": False, "kyc_status": KycStatus.PENDING.value}
+
+
+def _verify_code_key(user_id, code: str) -> str:
+    """Keyed one-way digest of a 6-digit email code. Keyed with the server
+    secret and the account, so a copied database row cannot be brute-forced
+    offline across the million possible codes."""
+    msg = f"{user_id}:{code}".encode()
+    return hmac.new(settings.secret_key.encode(), msg, hashlib.sha256).hexdigest()
 
 
 def _reset_token_key(token: str) -> str:
@@ -183,6 +193,8 @@ async def register(data: RegisterRequest) -> dict:
         detail = str(e)
         if "email" in detail:
             raise ConflictError("Email already registered")
+        if "bar_number" in detail:
+            raise ConflictError("This Bar number is already registered to another lawyer.")
         raise ConflictError("Account already exists")
     return doc
 
@@ -330,16 +342,20 @@ async def send_email_verification(email: str) -> None:
         return
     token = secrets.token_urlsafe(32)
     key = _reset_token_key(token)
+    # A 6-digit code goes with the link, for when the link cannot be opened
+    # on this machine (a demo on localhost read from a phone, say).
+    code = f"{secrets.randbelow(1_000_000):06d}"
     col = get_email_verification_col()
-    # One link per account: a resend replaces the previous one.
+    # One link and code per account: a resend replaces the previous pair.
     await col.replace_one(
         {"user_id": user["_id"]},
         {"user_id": user["_id"], "email": user["email"], "token": key,
+         "code": _verify_code_key(user["_id"], code), "code_tries": 0,
          "created_at": datetime.now(timezone.utc)},
         upsert=True,
     )
     try:
-        if not await send_verification_email(user["email"], token):
+        if not await send_verification_email(user["email"], token, code=code):
             raise RuntimeError("email_not_configured")
     except Exception as exc:
         await col.delete_one({"token": key})
@@ -360,6 +376,46 @@ async def verify_email(token: str) -> None:
     # account no longer has.
     await user_repo.update_one(
         {"_id": record["user_id"], "email": record["email"]},
+        {"$set": {"email_verified": True, "email_verified_at": now, "updated_at": now}},
+    )
+
+
+_BAD_CODE = "That code is wrong or has expired. Check the latest email, or send a new code."
+
+
+async def verify_email_code(email: str, code: str) -> None:
+    """Confirm an address with the 6-digit code from the email. The same
+    record as the link, so using either ends both. Five wrong codes end the
+    record, and a new email is needed."""
+    code = (code or "").strip()
+    user = await user_repo.find_by_email(email)
+    if not user or not code.isdigit() or len(code) != 6:
+        raise AppValidationError(_BAD_CODE)
+    col = get_email_verification_col()
+    record = await col.find_one({"user_id": user["_id"]})
+    created_at = (record or {}).get("created_at")
+    if created_at is not None and created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    if (not record or not record.get("code")
+            or record.get("email") != user["email"]
+            or (created_at and datetime.now(timezone.utc) - created_at > _VERIFY_TTL)):
+        raise AppValidationError(_BAD_CODE)
+    if not hmac.compare_digest(record["code"], _verify_code_key(user["_id"], code)):
+        # Counted atomically, so parallel guesses cannot each see a low count.
+        bumped = await col.find_one_and_update(
+            {"_id": record["_id"]}, {"$inc": {"code_tries": 1}}, return_document=True)
+        if bumped and bumped.get("code_tries", 0) >= _VERIFY_CODE_TRIES:
+            await col.delete_one({"_id": record["_id"]})
+            raise AppValidationError(
+                "Too many wrong codes. Send a new confirmation email and use the new code.")
+        raise AppValidationError(_BAD_CODE)
+    # Single use: whoever deletes the row confirms.
+    used = await col.find_one_and_delete({"_id": record["_id"], "code": record["code"]})
+    if not used:
+        raise AppValidationError(_BAD_CODE)
+    now = datetime.now(timezone.utc)
+    await user_repo.update_one(
+        {"_id": user["_id"], "email": record["email"]},
         {"$set": {"email_verified": True, "email_verified_at": now, "updated_at": now}},
     )
 

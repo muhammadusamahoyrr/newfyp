@@ -105,6 +105,9 @@ _PUBLIC_FIELDS = frozenset({
     # Accepted moves (from, to, who proposed, who accepted, when): both
     # parties agreed to each, so both may see them in the timeline.
     "reschedule_history",
+    # The lawyer's view for the client after the consultation (2026-12-10):
+    # written FOR the client, unlike `lawyer_notes`.
+    "lawyer_view",
 })
 
 # "a video consultation", "an in-person consultation": the article and the
@@ -1146,6 +1149,7 @@ async def complete_appointment(
     lawyer_id: str,
     lawyer_notes: str | None,
     meeting_link: str | None,
+    lawyer_view: dict | None = None,
 ) -> dict:
     appt = await _load_for_actor(appt_id, lawyer_id, "lawyer")
 
@@ -1159,6 +1163,12 @@ async def complete_appointment(
     # at the exact moment that record became historical.
     if meeting_link:
         extra["meeting_link"] = meeting_link
+    if lawyer_view:
+        extra["lawyer_view"] = {
+            "choice": lawyer_view["choice"],
+            "reason": lawyer_view["reason"],
+            "at": datetime.now(timezone.utc),
+        }
     # Completing BEFORE the booked end needs proof that both met in the video
     # room. Asked of Daily here, server-side, so the evidence is never what a
     # browser claimed (2026-10-21). After the end this is skipped: the clock
@@ -1179,7 +1189,8 @@ async def complete_appointment(
         user_id=updated["client_id"],
         type=NotificationType.APPOINTMENT_COMPLETED,
         title="Consultation Completed",
-        body=f"Your consultation with {lawyer_name} is now complete.",
+        body=(f"Your consultation with {lawyer_name} is now complete."
+              + (" They shared their view on your case." if lawyer_view else "")),
         payload={"appointment_id": appt_id},
     )
 

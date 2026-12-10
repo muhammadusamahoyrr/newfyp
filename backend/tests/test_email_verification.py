@@ -57,7 +57,7 @@ def env(monkeypatch):
 
     users, tokens, sent = _Users(), _Tokens(), []
 
-    async def fake_send(email, token):
+    async def fake_send(email, token, code=None):
         sent.append((email, token))
         return True
 
@@ -71,7 +71,7 @@ def env(monkeypatch):
 
 def _req(**kw):
     return RegisterRequest(**{"full_name": "Ayesha Khan", "email": "ayesha@example.com",
-                              "password": "Str0ngPass", "accepted_terms": True, **kw})
+                              "password": "Str0ngPass!", "accepted_terms": True, **kw})
 
 
 @pytest.mark.asyncio

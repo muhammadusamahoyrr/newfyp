@@ -483,11 +483,13 @@ async def complete_appointment(
     """Lawyer marks the appointment as completed and optionally adds notes."""
     lawyer_notes = body.lawyer_notes if body else None
     meeting_link = body.meeting_link if body else None
+    lawyer_view = body.lawyer_view.model_dump() if body and body.lawyer_view else None
     await appointment_service.complete_appointment(
         appt_id=appointment_id,
         lawyer_id=current_user["_id"],
         lawyer_notes=lawyer_notes,
         meeting_link=meeting_link,
+        lawyer_view=lawyer_view,
     )
     return StatusResponse(success=True, message="Appointment marked as completed")
 

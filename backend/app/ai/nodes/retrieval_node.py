@@ -453,6 +453,41 @@ _BRANCH_TIMEOUT_S = 25.0
 _BRANCH_CONCURRENCY = 2
 
 
+async def _apply_dense_floor(state, chunks: list[dict], query: str) -> list[dict]:
+    """Intake-only (policy "dense_floor"): make sure the top-N vector hits are
+    inside the window the grader reads. Same province/scope filter as normal
+    search; duplicates (same chunk_id) are moved, never repeated."""
+    policy = state.get("retrieval_policy") or {}
+    n = int(policy.get("dense_floor") or 0)
+    if n <= 0:
+        return chunks
+    window = int(policy.get("max_to_grade") or 8)
+    try:
+        from app.ai.pipelines.retriever import dense_candidates
+        docs = await asyncio.to_thread(dense_candidates, state.get("case_type", ""),
+                                       state.get("province", ""), query, n,
+                                       (state.get("retrieval_policy") or {}).get("index"))
+    except Exception:
+        logger.exception("retrieval: dense floor failed - keeping ranking")
+        return chunks
+    dense = _docs_to_chunks(docs, state.get("province", ""))
+    ids_in_window = {c.get("chunk_id") for c in chunks[:window]}
+    promote = []
+    for c in dense:
+        if c.get("chunk_id") in ids_in_window or any(p.get("chunk_id") == c.get("chunk_id") for p in promote):
+            continue
+        existing = next((x for x in chunks if x.get("chunk_id") == c.get("chunk_id")), None)
+        item = dict(existing or c)
+        item["retrieved_by"] = list(item.get("retrieved_by") or []) + ["dense_floor"]
+        promote.append(item)
+    if not promote:
+        return chunks
+    pid = {p.get("chunk_id") for p in promote}
+    others = [c for c in chunks if c.get("chunk_id") not in pid]
+    keep = max(0, window - len(promote))
+    return others[:keep] + promote + others[keep:]
+
+
 def _norm_variant(q: str) -> str:
     return " ".join((q or "").casefold().split())
 
@@ -830,6 +865,7 @@ async def retrieval_node(state: AgentState) -> dict:
     # Research and intake never set the client surface.
     chunks, exact_found = await apply_client_exact_provisions(state, chunks)
     chunks = await apply_concept_provisions(state, chunks, exact_found)
+    chunks = await _apply_dense_floor(state, chunks, base_query)
 
     return {
         "requested_provisions": exact_found,

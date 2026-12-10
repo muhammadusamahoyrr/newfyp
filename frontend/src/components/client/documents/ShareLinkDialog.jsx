@@ -14,7 +14,9 @@ export function shareUrl(token, origin = typeof window !== "undefined" ? window.
     return `${origin}/api/v1/share/${encodeURIComponent(token)}`;
 }
 
-export default function ShareLinkDialog({ row, onClose }) {
+// `revision` (2026-12-10): from the editor, the version ON SCREEN is shared
+// and the link is copied as soon as it is made.
+export default function ShareLinkDialog({ row, onClose, revision = null }) {
     const t = useT();
     const [links, setLinks] = useState({ state: "loading", items: [] });
     const [made, setMade] = useState(null);       // { url, expires_at }
@@ -30,10 +32,14 @@ export default function ShareLinkDialog({ row, onClose }) {
 
     const make = async () => {
         setBusy(true); setProblem(null); setCopied(false);
-        const r = await createShareLink(row.id);
+        const r = revision?.revision_id ? await createShareLink(row.id, revision.revision_id) : await createShareLink(row.id);
         setBusy(false);
         if (r?.error || !r?.data?.token) { setProblem(r?.error?.message || "Could not make a link."); return; }
-        setMade({ url: shareUrl(r.data.token), expires_at: r.data.expires_at });
+        const url = shareUrl(r.data.token);
+        setMade({ url, expires_at: r.data.expires_at });
+        if (revision) {
+            try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
+        }
         load();
     };
     const copy = async () => {
@@ -60,8 +66,11 @@ export default function ShareLinkDialog({ row, onClose }) {
                     style={{ width: "min(560px, calc(100vw - 32px))", margin: "12vh auto 0", padding: 24, boxSizing: "border-box" }}>
                     <h2 id="sl-title" style={{ margin: 0, fontSize: 19, color: t.text }}>Share “{row.title || "Untitled document"}”</h2>
                     <p style={{ margin: "8px 0 0", fontSize: 13.5, color: t.textMuted, lineHeight: 1.5 }}>
-                        Anyone with the link can open a read-only PDF of this version, without signing in, for 7 days.
-                        You can turn a link off at any time.</p>
+                        A read-only PDF of {revision ? `version ${revision.version}` : "this version"}, without signing in, for 7 days.
+                        Send the link yourself, by WhatsApp or email.</p>
+                    <div data-share-warning role="note" style={{ marginTop: 10, padding: "9px 12px", borderRadius: 10, fontSize: 13, lineHeight: 1.5, color: t.text,
+                        background: `color-mix(in srgb, ${t.warn || "#f2b33d"} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${t.warn || "#f2b33d"} 45%, transparent)` }}>
+                        Anyone who has the link can see this document. You can turn the link off after sharing.</div>
                     {made ? (
                         <div data-share-made style={{ marginTop: 16 }}>
                             <div style={{ display: "flex", gap: 8 }}>
@@ -69,11 +78,11 @@ export default function ShareLinkDialog({ row, onClose }) {
                                     style={{ flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg || "transparent", color: t.text, font: "inherit", fontSize: 13 }} />
                                 <Btn kind="primary" onClick={copy} data-share-copy>{copied ? "Copied" : "Copy"}</Btn>
                             </div>
-                            <div style={{ fontSize: 12.5, color: t.textMuted, marginTop: 6 }}>Works until {when(made.expires_at)}. This is the only time the link is shown.</div>
+                            <div style={{ fontSize: 12.5, color: t.textMuted, marginTop: 6 }}>{copied ? "Copied to your clipboard. " : ""}Works until {when(made.expires_at)}. This is the only time the link is shown.</div>
                         </div>
                     ) : (
                         <div style={{ marginTop: 16 }}>
-                            <Btn kind="primary" onClick={make} disabled={busy} data-share-make>{busy ? "Making a link…" : "Make a link"}</Btn>
+                            <Btn kind="primary" onClick={make} disabled={busy} data-share-make>{busy ? "Making a link…" : revision ? "Make and copy link" : "Make a link"}</Btn>
                         </div>
                     )}
                     {problem && <p role="alert" data-share-error style={{ color: t.danger, fontSize: 13.5, marginTop: 10 }}>{problem}</p>}

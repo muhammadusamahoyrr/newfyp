@@ -4210,6 +4210,24 @@ function useHireRequests(dep) {
     return byAppt;
 }
 
+/* The lawyer's view after the consultation (2026-12-10): written FOR the
+ * client, shown before Hire. The decision stays the client's. */
+const VIEW_WORDS = { proceed: "Worth going ahead", gather_papers: "Gather papers first", advise_against: "Advises against going ahead" };
+function LawyerViewNote({ appt, t }) {
+    const v = appt?.lawyer_view;
+    if (!v || !VIEW_WORDS[v.choice]) return null;
+    const first = String(appt.lawyer_name || "Your lawyer").split(" ")[0];
+    const tone = v.choice === "proceed" ? t.primary : v.choice === "gather_papers" ? t.warn : t.textMuted;
+    return (
+        <div data-lawyer-view={v.choice} style={{ padding: "10px 12px", borderRadius: 12, background: `${tone}14`, border: `1px solid ${tone}55`, marginTop: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: t.textMuted }}>{first}'s view after meeting you</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: t.text, marginTop: 2 }}>{VIEW_WORDS[v.choice]}</div>
+            {v.reason && <div style={{ fontSize: 13, color: t.text, marginTop: 2, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{v.reason}</div>}
+            <div style={{ fontSize: 12, color: t.textMuted, marginTop: 4 }}>Their professional view. You decide what to do next.</div>
+        </div>
+    );
+}
+
 /** [title, sub, href, cta, kind] for the hire step of a completed consultation. */
 function hireAction(appt, e) {
     const first = String(appt.lawyer_name || "your lawyer").split(" ")[0];
@@ -4746,6 +4764,7 @@ function AppointmentsHub(props) {
                                     </div>
                                     <b style={{ display: "block", fontSize: 16, color: t.text, marginTop: 2 }}>{title}</b>
                                     <div style={{ fontSize: 13, color: t.textMuted, marginTop: 2 }}>{sub}</div>
+                                    <LawyerViewNote appt={appt} t={t} />
                                 </div>
                                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                     {HIRE_HERE.has(e?.status || "none")
@@ -5200,6 +5219,7 @@ function AppointmentDetail({ appt, t, onBack, onReload, cancelErrors, setCancelE
                     {appt.status === "completed" && (
                         <section aria-label="Next step" style={{ ...box, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
                             {panelHead("check", "Consultation completed", `You met ${first} on ${formatPkt(appt.scheduled_at, { weekday: "short", day: "numeric", month: "short" })}. Here is what you can do next.`, t.primary)}
+                            <LawyerViewNote appt={appt} t={t} />
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
                                 {[(() => {
                                     // Where the hire request from THIS consultation stands (one rule: hireAction).

@@ -79,7 +79,10 @@ VISIBLE_MISMATCH = "visible_provision_mismatch"
 # An explicit provision named in prose: "Section 381", "s. 489-F", "section
 # 489F", "Article 199", "dafa 302", "Section 7(2)". A letter counts only when
 # attached or hyphenated, so "Section 302 PPC" is section 302.
-_MENTION = re.compile(r"\b(?:section|sec\.?|s\.|article|art\.?|dafa)\s*(\d+)(?:\s*-\s*([A-Z]{1,2})|([A-Z]{1,2}))?"
+_MENTION = re.compile(r"\b(?:section|sec\.?|s\.|article|art\.?|dafa)\s*(\d+)(?:\s*-\s*([A-Z]{1,2})|([A-Z]{1,2})"
+                      # "Section 489 F of the PPC": a spaced letter counts only when what
+                      # follows ends the reference, so "section 489 A person" stays 489.
+                      r"|\s+([A-Z])(?=\s*(?:[,.;:)]|$|of\b|PPC\b|CrPC\b|CPC\b)))?"
                       r"(?![A-Za-z])", re.IGNORECASE)
 
 
@@ -89,7 +92,7 @@ def mentioned_provisions(text: str) -> list[str]:
     from app.ai.corpus_index import canonical_section
     out = []
     for m in _MENTION.finditer(text or ""):
-        letter = (m.group(2) or m.group(3) or "").upper()
+        letter = (m.group(2) or m.group(3) or m.group(4) or "").upper()
         out.append(canonical_section(m.group(1) + (f"-{letter}" if letter else "")))
     return out
 
@@ -117,12 +120,17 @@ def _mismatch(text: str, allowed: set[str]) -> list[str]:
     return [p for p in mentioned_provisions(text) if p not in allowed]
 
 
-SUMMARY_WITHHELD = ("The legal summary could not be verified against the law sections found, so no legal "
-                    "conclusion is shown. Please have a qualified Pakistani lawyer review your matter.")
-LAWYER_REVIEW_STEP = ("Ask a qualified Pakistani lawyer which legal provision applies before taking any "
-                      "legal step; a suggested legal step was withheld because it could not be verified "
-                      "against the law sections found.")
+SUMMARY_WITHHELD = ("A legal summary is not shown for this case. A qualified lawyer can review the "
+                    "legal position with you.")
+LAWYER_REVIEW_STEP = ("Before taking any legal step, ask a qualified Pakistani lawyer which law applies "
+                      "to your case and what should be filed.")
 NO_LEGAL_CONTENT = "no_supported_legal_content"
+# 2026-12-10: a legal notice is offered as a question for the lawyer, never as a
+# step, unless the judge called that exact step fully supported. Its support
+# varied run to run (removed / plain / "partial" with a section named).
+NOTICE_QUESTION = "Ask your lawyer whether sending a legal notice first is a good idea in your case."
+NOTICE_AS_QUESTION = "legal_notice_as_question"
+_NOTICE = re.compile(r"\blegal\s+notice\b|قانونی\s*نوٹس|\bnotice\b(?:\W+\w+){0,3}?\W+bhej", re.IGNORECASE)
 _GROUNDED = ("supported", "partially_supported")
 
 
@@ -219,7 +227,9 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
         if is_legal:
             kind = "legal"
         reason = None
-        if omitted_targets and _mentions(t, omitted_targets):
+        if t != NOTICE_QUESTION and _NOTICE.search(t) and claim.get("support") != "supported":
+            reason = NOTICE_AS_QUESTION
+        elif omitted_targets and _mentions(t, omitted_targets):
             reason = "names_an_omitted_provision"
         elif is_legal and not grounded_gate:
             reason = "legal_action_without_admissible_law"
@@ -227,7 +237,8 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
             reason = "judged_unsupported"
         elif is_legal and (t in uncited or not claim or claim.get("citation_status") != "matched"):
             reason = "not_bound_to_evidence"
-        elif formal and (status == "partially_supported" or claim.get("support") == "partially_supported") \
+        elif formal and (status == "partially_supported"
+                         or claim.get("support") in ("partial", "partially_supported")) \
                 and claim.get("support") != "supported":
             reason = "formal_action_not_fully_supported"
         elif status == "partially_supported" and _unsupported_issue(t):
@@ -237,7 +248,11 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
         else:
             kept.append(text)
             kept_kinds.append(kind)
-    if any(r["kind"] == "legal" or r["reason"] == "names_an_omitted_provision" for r in removed) \
+    if any(r["reason"] == NOTICE_AS_QUESTION for r in removed) and NOTICE_QUESTION not in kept:
+        kept.append(NOTICE_QUESTION)
+        kept_kinds.append("general")
+    if any((r["kind"] == "legal" and r["reason"] != NOTICE_AS_QUESTION)
+           or r["reason"] == "names_an_omitted_provision" for r in removed) \
             and LAWYER_REVIEW_STEP not in kept:
         kept.append(LAWYER_REVIEW_STEP)
         kept_kinds.append("general")
@@ -282,9 +297,11 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
     # supported stands behind it.
     summary_withheld = unsupported_summary and (not supported_kept or status == "partially_supported")
     if summary_withheld:
+        # The model's short factual "situation" stands in, never the client's
+        # story pasted back (2026-12-10: that read as the system doing nothing).
         removed_sentences.append(summary)
-        own = " ".join(str(story or "").split())
-        summary = SUMMARY_WITHHELD + (f" Your account: \"{own}\"" if own else "")
+        situation = " ".join(str(analysis.get("situation") or "").split())
+        summary = situation or SUMMARY_WITHHELD
     if summary_withheld and not supported_kept:
         # Nothing supported remains: no law is shown at all.
         withheld, bound = withheld + bound, []
@@ -300,7 +317,7 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
     visible_mismatches = []
     final_kept, final_kinds = [], []
     for t, k in zip(kept, kept_kinds):
-        if t == LAWYER_REVIEW_STEP:
+        if t in (LAWYER_REVIEW_STEP, NOTICE_QUESTION):
             final_kept.append(t)
             final_kinds.append(k)
             continue
@@ -330,15 +347,17 @@ def enforce(analysis: dict, story: str | None = None) -> dict:
                 continue
             bad = _mismatch(sent, all_bound)
             if bad:
+                # Left out, not replaced by a notice (2026-12-10): a summary
+                # that read only "A section reference ... did not match" told
+                # the client nothing. The sentence stays in the audit record.
                 visible_mismatches.append({"where": "summary", "text": sent, "named": bad,
                                            "bound": sorted(all_bound)})
-                if not replaced:
-                    out_s.append(PROVISION_MISMATCH_SENTENCE)
-                    replaced = True
+                replaced = True
             else:
                 out_s.append(sent)
         if visible_mismatches and replaced:
-            summary = " ".join(out_s)
+            situation = " ".join(str(analysis.get("situation") or "").split())
+            summary = " ".join(out_s).strip() or situation or SUMMARY_WITHHELD
     if visible_mismatches:
         analysis["grounded"] = False
         if grounded_gate:

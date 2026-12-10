@@ -259,10 +259,10 @@ async def test_reset_password_actually_completes(mongo):
         {"token": "RESET-OK", "email": email,
          "created_at": datetime.now(timezone.utc)})
     try:
-        await auth_service.reset_password("RESET-OK", "BrandNewPass1")
+        await auth_service.reset_password("RESET-OK", "BrandNewPass1!")
 
         # the new password works and the old one does not
-        assert await auth_service.login(email, "BrandNewPass1")
+        assert await auth_service.login(email, "BrandNewPass1!")
         with pytest.raises(AuthError):
             await auth_service.login(email, "OldPassw0rd")
     finally:
@@ -285,7 +285,7 @@ async def test_an_expired_reset_token_is_rejected(mongo):
          "created_at": datetime.now(timezone.utc) - timedelta(hours=2)})
     try:
         with pytest.raises(AuthError):
-            await auth_service.reset_password("RESET-OLD", "BrandNewPass1")
+            await auth_service.reset_password("RESET-OLD", "BrandNewPass1!")
 
         # the old password must still work — nothing was changed
         assert await auth_service.login(email, "OldPassw0rd")
@@ -307,9 +307,9 @@ async def test_a_reset_token_is_single_use(mongo):
         {"token": "RESET-1U", "email": email,
          "created_at": datetime.now(timezone.utc)})
     try:
-        await auth_service.reset_password("RESET-1U", "BrandNewPass1")
+        await auth_service.reset_password("RESET-1U", "BrandNewPass1!")
         with pytest.raises(AuthError):
-            await auth_service.reset_password("RESET-1U", "AnotherPass1")
+            await auth_service.reset_password("RESET-1U", "AnotherPass1!")
     finally:
         await get_users_col().delete_one({"_id": uid})
         await get_password_reset_col().delete_many({"email": email})
@@ -342,7 +342,7 @@ async def test_a_refresh_token_issued_before_a_reset_is_rejected(mongo):
         stolen = _backdated_refresh_token(uid, minutes_ago=5)
         assert await auth_service.refresh(stolen), "should work before the reset"
 
-        await auth_service.reset_password("RESET-TOK", "BrandNewPass1")
+        await auth_service.reset_password("RESET-TOK", "BrandNewPass1!")
 
         with pytest.raises(AuthError):
             await auth_service.refresh(_backdated_refresh_token(uid, minutes_ago=5))
@@ -389,7 +389,7 @@ async def test_a_self_service_password_change_also_ends_sessions(mongo):
          "password_hash": hash_password("OldPassw0rd"), "is_active": True})
     try:
         stolen = _backdated_refresh_token(uid, minutes_ago=5)
-        await user_service.change_password(uid, "OldPassw0rd", "BrandNewPass1")
+        await user_service.change_password(uid, "OldPassw0rd", "BrandNewPass1!")
 
         with pytest.raises(AuthError):
             await auth_service.refresh(stolen)
@@ -408,8 +408,8 @@ async def test_a_token_issued_after_the_reset_still_works(mongo):
         {"_id": uid, "role": "client", "email": email,
          "password_hash": hash_password("OldPassw0rd"), "is_active": True})
     try:
-        await user_service.change_password(uid, "OldPassw0rd", "BrandNewPass1")
-        fresh = (await auth_service.login(email, "BrandNewPass1"))["refresh_token"]
+        await user_service.change_password(uid, "OldPassw0rd", "BrandNewPass1!")
+        fresh = (await auth_service.login(email, "BrandNewPass1!"))["refresh_token"]
 
         assert await auth_service.refresh(fresh)
     finally:

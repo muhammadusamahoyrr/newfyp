@@ -70,6 +70,15 @@ async def _payment(pid):
     return await get_payments_col().find_one({"_id": pid})
 
 
+async def _age_checkout(pid):
+    """A second Pay inside 30 minutes reuses the open checkout (payment QA2).
+    Age the first one past that window so a genuinely new checkout opens."""
+    from app.db.collections import get_payments_col
+    await get_payments_col().update_one(
+        {"_id": pid},
+        {"$set": {"checkout_started_at": datetime.now(timezone.utc) - timedelta(minutes=31)}})
+
+
 async def test_paying_in_the_first_of_two_checkout_tabs_still_settles(fee):
     """Pay pressed twice: the second checkout replaced the tracker, and the
     webhook for the FIRST tab was ignored while the money had been taken."""
@@ -77,6 +86,7 @@ async def test_paying_in_the_first_of_two_checkout_tabs_still_settles(fee):
 
     await ps.create_checkout(fee["payment_id"], fee["payer"])
     first_ref = (await _payment(fee["payment_id"]))["provider_ref"]
+    await _age_checkout(fee["payment_id"])
     await ps.create_checkout(fee["payment_id"], fee["payer"])
     assert (await _payment(fee["payment_id"]))["provider_ref"] != first_ref
 
@@ -370,6 +380,7 @@ async def test_a_late_failure_from_an_old_checkout_does_not_fail_the_new_one(fee
 
     await ps.create_checkout(fee["payment_id"], fee["payer"])
     old_ref = (await _payment(fee["payment_id"]))["provider_ref"]
+    await _age_checkout(fee["payment_id"])
     await ps.create_checkout(fee["payment_id"], fee["payer"])
 
     out = await ps.handle_webhook({}, _body(old_ref, f"evt-{_tag()}", status="failed"))

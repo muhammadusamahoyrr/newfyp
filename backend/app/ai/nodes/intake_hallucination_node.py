@@ -47,13 +47,13 @@ Return JSON with:
 Judge each claim only against the sections it names. Do not use knowledge beyond the sections provided."""
 
 _CAUTION = (
-    " Note: some parts of this analysis could not be fully verified against the "
-    "retrieved law sections — please confirm with a qualified Pakistani lawyer."
+    " Note: parts of this could not be checked against our law library. "
+    "Please confirm them with a qualified lawyer."
 )
 
 _CITATION_CAUTION = (
-    " Note: one or more statutes cited here could not be matched to the "
-    "retrieved law sections and must not be relied on without checking."
+    " Note: a legal reference that could not be checked against our law library "
+    "was left out. Please confirm the law with a qualified lawyer."
 )
 
 

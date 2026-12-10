@@ -187,7 +187,7 @@ def test_a_phantom_citation_is_flagged_in_the_summary(analyst, judge):
     produced, _ = analyst(_analysis(law_citations=[
         {"evidence_id": "99", "statute": "PPC", "section": "302"}]))
     verdict, _ = judge({**produced, "province": "punjab"})
-    assert "could not be matched" in json.loads(verdict["answer"])["summary"]
+    assert "could not be checked against our law library" in json.loads(verdict["answer"])["summary"]
 
 
 def test_the_claim_veto_overrides_a_grounded_verdict(analyst, judge):

@@ -261,8 +261,26 @@ class RescheduleProposalAccept(BaseModel):
     proposal_id: str = Field(min_length=4, max_length=64)
 
 
+class LawyerView(BaseModel):
+    """The lawyer's professional view for the client after a consultation
+    (2026-12-10). Optional. Seen by the client before hiring; the private
+    `lawyer_notes` stay private. A choice always comes with a short reason."""
+    choice: Literal["proceed", "gather_papers", "advise_against"]
+    reason: str = Field(min_length=1, max_length=400)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_text(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("Add a short reason for the client.")
+        return v
+
+
 class CompleteAppointmentRequest(BaseModel):
     lawyer_notes: str | None = Field(default=None, max_length=2000)
+    # Shown to the client (2026-12-10). Omit to share no view.
+    lawyer_view: LawyerView | None = None
     # Optional, and OMITTING IT LEAVES THE EXISTING LINK ALONE. Completion used
     # to write whatever it was given, so finishing a consultation without
     # resending the link erased it — destroying the record of where the

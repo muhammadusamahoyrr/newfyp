@@ -13,10 +13,11 @@ import base64
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.exceptions import (
     AppValidationError,
     ReviewLimitError,
@@ -1361,6 +1362,96 @@ async def preview_revision_v2(
             "X-Revision-Version": str(rev.get("version", "")),
         },
     )
+
+
+# ── Word copy and email to self (2026-12-10) ────────────────────────────────
+#
+# OWNER ONLY. The Word file is built from the revision's text (the editor's own
+# sanitised HTML); the email sends the stored PDF of that revision to the
+# owner's OWN registered address -- never to an address typed in a request, so
+# this cannot be used to send mail to anyone else.
+
+def _safe_name(title: str | None, version, ext: str) -> str:
+    import re as _re
+    base = _re.sub(r"[^A-Za-z0-9 _.-]+", "", str(title or "document")).strip()[:80] or "document"
+    return f"{base} v{version}.{ext}"
+
+
+async def _owner_revision(doc_id: str, revision_id: str, user: dict) -> tuple[dict, dict]:
+    _require_enabled()
+    doc = await _owner_document(doc_id, user)
+    rev = await revision_repo.find_by_id(revision_id)
+    if rev is None or rev.get("document_id") != doc_id:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Revision not found."})
+    if rev.get("status") != "generated":
+        raise HTTPException(status_code=409, detail={
+            "code": "revision_not_ready", "message": "That revision has not finished generating."})
+    return doc, rev
+
+
+@router.get("/{doc_id}/revisions/{revision_id}/docx")
+async def revision_docx_v2(doc_id: str, revision_id: str, current_user: dict = Depends(get_current_user)):
+    """A Word copy of ONE revision's text."""
+    doc, rev = await _owner_revision(doc_id, revision_id, current_user)
+    template = rev.get("template_type")
+    fields = rev.get("fields") or {}
+    if template in template_registry.FREEFORM:
+        html = _clean_draft_html(str(fields.get("body_html") or ""))
+    else:
+        html = await asyncio.to_thread(_text_view, template, fields)
+    if not html:
+        raise HTTPException(status_code=409, detail={
+            "code": "docx_unavailable",
+            "message": "A Word copy isn't available for this document. Download the PDF instead."})
+    from app.services.document_docx import html_to_docx
+    try:
+        data = await asyncio.to_thread(html_to_docx, doc.get("title"), html)
+    except ValueError:
+        raise HTTPException(status_code=409, detail={
+            "code": "docx_unavailable",
+            "message": "A Word copy isn't available for this document. Download the PDF instead."})
+    from urllib.parse import quote
+    name = _safe_name(doc.get("title"), rev.get("version", ""), "docx")
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+                 "Cache-Control": "private, no-store", "X-Revision-Id": revision_id},
+    )
+
+
+@router.post("/{doc_id}/revisions/{revision_id}/email")
+@limiter.limit("5/hour")
+async def email_revision_v2(request: Request, doc_id: str, revision_id: str,
+                            current_user: dict = Depends(get_current_user)):
+    """Email the PDF of ONE revision to the owner's own registered address."""
+    doc, rev = await _owner_revision(doc_id, revision_id, current_user)
+    to = (current_user.get("email") or "").strip()
+    if not to:
+        raise HTTPException(status_code=409, detail={
+            "code": "no_email", "message": "Your account has no email address to send to."})
+    if not rev.get("artifact_key"):
+        raise HTTPException(status_code=409, detail={
+            "code": "revision_not_ready", "message": "That revision has not finished generating."})
+    try:
+        pdf = artifact_store.open_final(rev["artifact_key"])
+    except Exception:
+        raise HTTPException(status_code=503, detail={
+            "code": "artifact_unavailable", "message": "The file for this revision could not be read."})
+    from app.utils.email import send_document_pdf_email
+    try:
+        sent = await send_document_pdf_email(
+            to, name=current_user.get("full_name"), title=doc.get("title") or "Document",
+            version=rev.get("version", ""), pdf=pdf,
+            filename=_safe_name(doc.get("title"), rev.get("version", ""), "pdf"))
+    except Exception:
+        raise HTTPException(status_code=502, detail={
+            "code": "email_failed", "message": "The email could not be sent. Try again later, or download the PDF."})
+    if not sent:
+        raise HTTPException(status_code=503, detail={
+            "code": "email_not_configured", "message": "Email isn't set up on this server yet. Download the PDF instead."})
+    masked = to[0] + "***" + to[to.index("@"):] if "@" in to else "your email"
+    return {"sent": True, "to": masked, "version": rev.get("version")}
 
 
 # ── share links (Module 6, 2026-12-05) ───────────────────────────────────────

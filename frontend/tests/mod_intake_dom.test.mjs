@@ -1787,3 +1787,48 @@ test("'New matter' starts a fresh intake without offering the old one", async ()
     assert.equal(dom.window.sessionStorage.getItem("attorney:intake-new"), null, "the request was not consumed");
     await unmount();
 });
+
+// ── the end summary as guidance, not an echo (2026-12-10) ──────────────────
+
+test("an older withheld summary no longer pastes the client's story back", async () => {
+    reset();
+    seedToken();
+    api.__respond("intakeGet", { data: convertedIntake({ ai_structured_case: {
+        summary: "The legal summary could not be verified against the law sections found, so no legal conclusion is shown. Please have a qualified Pakistani lawyer review your matter. Your account: \"I rented a flat in Lahore for two years.\"",
+        law_citations: [], recommended_actions: ["Gather the rent agreement."], recommended_action_kinds: ["general"],
+        risk_level: null, grounding_status: "no_supported_legal_content",
+    } }) });
+    const { container, unmount } = await mountIntake();
+    const summary = container.querySelector("[data-analysis-summary]").textContent;
+    assert.doesNotMatch(summary, /I rented a flat/, "the story was pasted back as the summary");
+    assert.match(summary, /A legal summary is not shown for this case/);
+    assert.equal(container.querySelector("[data-grounding-note]").textContent,
+        "These are general steps. A lawyer can tell you which law applies to your case.");
+    await unmount();
+});
+
+test("a left-out reference does not make the checked law on screen look wrong", async () => {
+    reset();
+    seedToken();
+    api.__respond("intakeGet", { data: convertedIntake({ ai_structured_case: {
+        summary: "You want to file a complaint about a cheque.",
+        law_citations: [{ statute: "CrPC 1898", section: "190", description: "Cognizance on a complaint.", status: "bound" }],
+        recommended_actions: ["Prepare a written complaint."], recommended_action_kinds: ["legal"],
+        risk_level: "medium", grounding_status: "citations_unverified",
+    } }) });
+    const { container, unmount } = await mountIntake();
+    const note = container.querySelector("[data-grounding-note]").textContent;
+    assert.match(note, /was left out\. The law shown here was checked/);
+    assert.doesNotMatch(note, /may not exist/);
+    assert.equal(container.querySelector("[data-unverified]"), null);
+    await unmount();
+});
+
+test("an older lawyer-review step is shown in plain words, not internal ones", async () => {
+    const { plainStep } = await import("../src/components/client/ModIntake.jsx");
+    const old = "Ask a qualified Pakistani lawyer which legal provision applies before taking any legal step; a suggested legal step was withheld because it could not be verified against the law sections found.";
+    const out = plainStep(old);
+    assert.ok(!/withheld|law sections found|could not be verified/i.test(out));
+    assert.match(out, /ask a qualified Pakistani lawyer which law applies/i);
+    assert.equal(plainStep("Collect your rent receipts."), "Collect your rent receipts.");
+});

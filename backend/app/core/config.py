@@ -117,6 +117,11 @@ class Settings(BaseSettings):
     # rewrite non-deterministic). Production keeps the single expanded query.
     # A request's retrieval_policy["multi_query"] overrides this.
     retrieval_multi_query: bool = False
+    # Intake-only retrieval experiments (2026-12-10). Defaults keep today's
+    # behaviour: the grader grades the top 8, no vector floor. Chat and research
+    # never read these.
+    intake_grader_window: int = 8
+    intake_dense_floor: int = 3   # variant B, eval 2026-12-10 (cited 10/24 -> 16/24)
     # Bounded agentic issue decomposition (app/ai/agentic_decomposition.py) is
     # an OFFLINE experiment. Not wired into any route; leave False.
     agentic_decomposition_enabled: bool = False

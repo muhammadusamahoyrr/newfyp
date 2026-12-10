@@ -368,11 +368,14 @@ export function HeroIcon({ name, warn }) {
   return <div className={`aa-hero${warn ? ' warn' : ''}`} aria-hidden="true">{Icon[name](30)}</div>;
 }
 
-// Mirrors backend validate_password_strength: 8+ chars, a digit, an uppercase.
+// Mirrors backend validate_password_strength: 8+ chars, a digit, an uppercase
+// and (2026-12-10) a special character -- anything not a letter, digit or space.
+export const hasSpecialChar = (pw) => /[^\p{L}\p{N}\s]/u.test(pw);
 export const passwordRules = (pw) => [
   ['8+ characters', pw.length >= 8],
   ['A capital letter', /[A-Z]/.test(pw)],
   ['A number', /\d/.test(pw)],
+  ['A special character (@ # ! -)', hasSpecialChar(pw)],
 ];
 // The server also caps the password at 72 BYTES (bcrypt; utils/validators.py),
 // not 72 characters: Urdu letters take 2 bytes each in UTF-8 and emoji take 4.
@@ -386,6 +389,7 @@ export const passwordProblem = (pw) => {
   }
   if (!/[0-9]/.test(pw)) return 'Include at least one number.';
   if (!/[A-Z]/.test(pw)) return 'Include at least one capital letter.';
+  if (!hasSpecialChar(pw)) return 'Include at least one special character, such as @ # ! or -.';
   return null;
 };
 

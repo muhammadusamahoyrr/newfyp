@@ -9,6 +9,7 @@ import { DARK, LIGHT, ThemeCtx, ToggleCtx, CaseCtx, NotifCtx } from "./theme.js"
 import { ToastContainer } from "@/components/lawyer/Toast.jsx";
 import { injectGS } from "./globalStyles.js";
 import { Sidebar, ActiveCaseBanner } from "./layout.jsx";
+import KycPendingBanner, { kycState, AWAITING_APPROVAL_PAGES } from "./KycPendingBanner.jsx";
 import { Icon, I } from "./icons.jsx";
 import { DashboardPage } from "./DashboardPage.jsx";
 import { CasesPage } from "./CasesPage.jsx";
@@ -88,6 +89,12 @@ export default function App({ initialPage = "dashboard" }) {
     const dock = useChatDock();
     useEffect(() => { dock?.setDark(isDark); }, [dock, isDark]);
     const [page, setPage] = useState(HIDDEN_PAGES.has(initialPage) ? "dashboard" : initialPage);
+    // Admin approval (2026-12-10): null = not known yet / approved.
+    const [kyc, setKyc] = useState(null);
+    const refreshKyc = async () => {
+        const { data } = await getMe();
+        if (data) setKyc(kycState(data));
+    };
     useEffect(() => {
         if (HIDDEN_PAGES.has(page)) setPage("dashboard");
     }, [page]);
@@ -130,6 +137,7 @@ export default function App({ initialPage = "dashboard" }) {
             }
 
             const onboarded = isLawyerOnboarded(data);
+            setKyc(kycState(data));
             try { localStorage.setItem(ONBOARDED_KEY, onboarded ? "1" : "0"); } catch {}
 
             setPage(prev => {
@@ -456,10 +464,14 @@ export default function App({ initialPage = "dashboard" }) {
                                 <Sidebar page={page} setPage={setPage} collapsed={collapsed} setCollapsed={setCollapsed}
                                     unreadMsgs={unreadMsgs} unreadAppts={unreadAppts} pendingReviews={pendingReviews} toggleTheme={toggle} isDark={isDark}
                                     mobileOpen={navOpen} onNavigate={() => setNavOpen(false)}
-                                    reviewQueueOn={reviewQueueOn} />
+                                    reviewQueueOn={reviewQueueOn}
+                                    waitingIds={kyc && page !== "onboarding" ? AWAITING_APPROVAL_PAGES : null} />
                             </>
                         )}
                         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0, position: "relative", zIndex: 1 }}>
+                            {kyc && page !== "onboarding" && (
+                                <KycPendingBanner kyc={kyc} dark={isDark} onOpenSettings={() => setPage("settings")} />
+                            )}
                             <AnnouncementBanner />
                             {/* Active case banner — visible on all pages except ai-legal */}
                             {activeCase && !hideTopbar && page !== "ai-legal" && (
@@ -470,6 +482,7 @@ export default function App({ initialPage = "dashboard" }) {
                                 {page === "onboarding"
                                     ? <OnboardingPage t={t} role="lawyer" onComplete={() => {
                                         try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch {}
+                                        refreshKyc();
                                         setPage("dashboard");
                                     }} />
                                     : moduleOn?.[page] === false ? <ModuleOff label={MODULE_LABEL[page] || "This feature"} /> : <Page />

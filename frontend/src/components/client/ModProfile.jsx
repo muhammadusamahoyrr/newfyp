@@ -9,6 +9,7 @@ import { updateMe, changePassword, closeAccount, myDocumentsV2 } from "@/lib/api
 import NotificationSettings from "@/components/shared/NotificationSettings.jsx";
 import { useLang } from "@/lib/i18n.jsx";
 import { ThemedInput, ConfirmDialog } from "@/components/shared/shared.jsx";
+import { passwordProblem } from "@/components/auth/AuthShell.jsx";
 import { DOCS_FONT } from "./documents/ui.jsx";
 
 /* The client Profile (2026-10-11, the approved "Profile v2" design).
@@ -221,7 +222,7 @@ const ModProfile = () => {
 
     const handlePasswordUpdate = async () => {
         if (!pwdData.current) { toast.show("Please enter your current password.", "warn", 2500); return; }
-        if (pwdData.next.length < 8) { toast.show("New password must be at least 8 characters.", "warn", 2500); return; }
+        { const weak = passwordProblem(pwdData.next); if (weak) { toast.show(weak, "warn", 3500); return; } }
         if (pwdData.next !== pwdData.confirm) { toast.show("Passwords don't match.", "warn", 2500); return; }
         setSaving(true);
         const { error } = await changePassword(pwdData.current, pwdData.next);
