@@ -357,6 +357,7 @@ const INTAKE_CSS = `[data-intake] .in-head{display:flex;align-items:flex-end;gap
 [data-intake] .in-compose textarea{display:block;width:100%;box-sizing:border-box;min-height:150px;resize:vertical;padding:14px 16px;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:14.5px;line-height:1.6}
 [data-intake] .in-compose textarea::placeholder{color:var(--faint)}
 [data-intake] .in-compose-foot{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--faint)}
+[data-intake] .in-compose-foot .in-next{padding:8px 16px;font-size:13px}
 [data-intake] .in-ghost{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;border:1px solid transparent;background:var(--chip-n);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s}
 [data-intake] .in-ghost:hover{background:var(--hover-tint)}
 [data-intake] .in-detect{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-top:14px;padding:10px 14px;border-radius:14px;font-size:13.5px;color:var(--ink);background:color-mix(in srgb,var(--brand-text) 7%,transparent);border:1px dashed color-mix(in srgb,var(--brand-text) 40%,transparent)}
@@ -1492,7 +1493,11 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
     const intakeLanguage = () => {
         if (answerLang === "ur" || answerLang === "en") return answerLang;
         if (lang === "ur") return "ur";
-        if (/[\u0600-\u06FF]/.test(description)) return "ur";
+        // Urdu only when Urdu letters outnumber Latin ones (as the server's
+        // _script_of does): one stray "؟" in a Roman Urdu story is not Urdu.
+        const urdu = (description.match(/[\u0600-\u06FF]/g) || []).length;
+        const latin = (description.match(/[A-Za-z]/g) || []).length;
+        if (urdu > latin) return "ur";
         return "en";
     };
 
@@ -2716,6 +2721,13 @@ ${!aiStructured?.risk_level && aiStructured?.risk_level_basis === RISK_NOT_ASSES
                                 <span style={{ flex: 1 }} />
                                 <button type="button" className="in-ghost" onClick={() => setInputType("voice")}>
                                     <Ic n="mic" s={14} c="var(--brand-text)" />{T("Speak instead", "بول کر بتائیں")}
+                                </button>
+                                {/* Same Continue as the footer, beside the story so the client need not scroll down. */}
+                                <button type="button" className="in-next" data-step2-continue-inline
+                                    title={storyTooShort ? T("Describe what happened (at least a few sentences) to continue.", "جاری رکھنے کے لیے بتائیں کیا ہوا (کم از کم چند جملے)۔") : undefined}
+                                    disabled={advancing || !intakeToken || storyTooShort || evidenceFiles.some(f => f.uploading)} onClick={() => handleStep2Continue()}>
+                                    {T("Continue", "جاری رکھیں")}
+                                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                                 </button>
                             </div>
                         </div>

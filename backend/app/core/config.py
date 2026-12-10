@@ -159,7 +159,10 @@ class Settings(BaseSettings):
 
     # Cache TTLs (seconds). Safety net — the AI cache also invalidates on
     # embedding/chunking/collection version changes before TTL.
-    cache_result_ttl: int = 600       # full-pipeline result cache (10 min)
+    # 24 h (2026-12-10, was 10 min): a checked, grounded answer is served again
+    # for the same generic question, so asking it twice gives the same answer.
+    # Version checks still drop entries when the corpus or rules change.
+    cache_result_ttl: int = 86400     # full-pipeline result cache (24 h)
     cache_chunk_ttl: int = 300        # retrieval chunk cache (5 min)
     embedding_cache_ttl: int = 3600   # per-session intent embeddings (1 hour)
 

@@ -73,7 +73,9 @@ for (const [name, path] of Object.entries(SURFACES)) {
             // client); the trail shows the full id, rating still sends it.
             assert.match(code, /request_id: m\.requestId/, `${name} rates answers without saying which one`);
             assert.match(code, /row\("Request", v\.request_id\)/, `${name} no longer shows the id in the audit trail`);
-            assert.match(code, /aria-label="Audit trail"/, `${name} lost the way to open the audit trail`);
+            // 2026-12-10: the audit icon is hidden from the action row (the
+            // lawyer asked for the client's row); the trail panel code stays.
+            assert.doesNotMatch(code, /<AuditButton /, `${name} shows the audit trail icon again`);
         } else {
             assert.match(code, /shortRequestId|copyText/,
                 `${name} shows an id nobody can copy`);

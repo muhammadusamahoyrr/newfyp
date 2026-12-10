@@ -199,6 +199,13 @@ def _resolved_case_type(state: AgentState) -> str:
     if hinted and hinted != "unknown" and (state.get("classifier_confidence") or 0) > 0:
         return hinted
 
+    # The case a lawyer linked to the thread says what kind of matter it is,
+    # when the question itself ("give me info on this case") does not.
+    from app.ai.graph.edges import linked_case_type
+    linked = linked_case_type(state)
+    if linked:
+        return linked
+
     return "unknown"
 
 

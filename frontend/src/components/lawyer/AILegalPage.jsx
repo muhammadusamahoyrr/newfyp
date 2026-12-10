@@ -2,6 +2,7 @@
 // Lawyer AI Legal Page — paste your code here
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { pktToday } from "@/lib/bookingTime.js";
+import { isLessVerified } from "@/lib/regenerateChoice.js";
 import VoiceButton, { SendArrow } from "@/components/shared/VoiceButton.jsx";
 import { useToast as useLawyerToast } from "@/components/lawyer/Toast.jsx";
 import { useTheme, ThemeCtx } from "./theme.js";
@@ -1047,7 +1048,9 @@ function AILegalScreen() {
 
     // `override`: the text to send instead of the box's (Regenerate). A click
     // hands an event, which is not text, so the box is used then.
-    const send = async (override) => {
+    // `opts.regenOf`: index of the answer a Regenerate replaces; a less
+    // verified regeneration is folded away and that answer stays shown.
+    const send = async (override, opts = {}) => {
         const fromBox = typeof override !== "string";
         const q = (fromBox ? query : override).trim();
         if (!q || loading || startingRef.current) return;
@@ -1093,7 +1096,14 @@ function AILegalScreen() {
         const fill = (patch) => setMsgs(p => {
             const next = [...p];
             const last = next[next.length - 1];
-            if (last?.streaming) next[next.length - 1] = { ...last, streaming: false, ...patch };
+            if (last?.streaming) {
+                let done = { ...last, streaming: false, ...patch };
+                const prev = opts.regenOf != null ? p[opts.regenOf] : null;
+                if (prev && !patch.clarification && !patch.notice && isLessVerified(done, prev)) {
+                    done = { ...done, lessVerified: true, collapsed: true, regenOf: opts.regenOf, fresh: false };
+                }
+                next[next.length - 1] = done;
+            }
             return next;
         });
 
@@ -1782,7 +1792,26 @@ function AILegalScreen() {
                                 </div>
                             )}
                             <style>{BUBBLE_CSS}</style>
-                            {msgs.map((m, i) => (
+                            {msgs.map((m, i) => m.lessVerified && m.collapsed ? (
+                                <div key={i} data-regen-kept style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginLeft: 46, padding: "10px 14px", borderRadius: 12, border: `1px solid ${t.border}`, background: t.surface, color: t.textMuted, fontSize: 13 }}>
+                                    <span style={{ flex: 1, minWidth: 220 }}>
+                                        The regenerated answer was less verified than the earlier one, so the earlier answer is kept above.
+                                    </span>
+                                    <button type="button" onClick={() => setMsgs(prev => prev.map((x, xi) => xi === i ? { ...x, collapsed: false } : x))}
+                                        style={{ border: `1px solid ${t.border}`, background: "transparent", color: t.text, borderRadius: 999, padding: "5px 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+                                        Show it
+                                    </button>
+                                    {i === msgs.length - 1 && !loading && (() => {
+                                        const q = msgs.slice(0, i).reverse().find(x => x.role === "user")?.content;
+                                        return q ? (
+                                            <button type="button" onClick={() => send(q, { regenOf: m.regenOf })}
+                                                style={{ border: 0, background: t.primary, color: "#fff", borderRadius: 999, padding: "6px 13px", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+                                                Regenerate again
+                                            </button>
+                                        ) : null;
+                                    })()}
+                                </div>
+                            ) : (
                                 <div key={i} data-msg-role={m.role} style={{ display: "flex", flexDirection: m.role === "user" ? "row-reverse" : "row", gap: 10, alignItems: "flex-start" }} className="fade-in">
                                     {m.role === "assistant" && (
                                         <div style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -1818,6 +1847,11 @@ function AILegalScreen() {
                                                 </div>
                                             )}
                                             {/* Labelled: not from the verified library (ai/general_guidance.py). */}
+                                            {m.role === "assistant" && m.lessVerified && !m.streaming && (
+                                                <div data-regen-less-verified style={{ fontSize: 11, color: "#e8b84b", fontWeight: 800, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                                                    Regenerated · less verified than the earlier answer
+                                                </div>
+                                            )}
                                             {m.role === "assistant" && m.convergenceStatus === "general_guidance" && !m.streaming && (
                                                 <div data-general-guidance style={{ fontSize: 11, color: "#e8b84b", fontWeight: 800, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" }}>
                                                     General guidance · not from the library · verify before relying
@@ -2047,14 +2081,11 @@ function AILegalScreen() {
                                                         }).then(({ error }) => setMsgs(prev => prev.map((x, xi) => xi === i
                                                             ? (error ? { ...x, rateError: true } : { ...x, rated: r, rateError: false })
                                                             : x)))}
-                                                        onRegenerate={question ? () => send(question) : null} />
-                                                    {m.requestId && !m.document && (
-                                                        <span data-msg-actions style={{ "--ma-ink": t.textMuted, "--ma-strong": t.text, "--ma-hover": t.border }}>
-                                                            <AuditButton open={!!m.auditOpen}
-                                                                onToggle={() => setMsgs(prev => prev.map(
-                                                                    (x, xi) => xi === i ? { ...x, auditOpen: !x.auditOpen } : x))} />
-                                                        </span>
-                                                    )}
+                                                        onRegenerate={question ? () => send(question, { regenOf: i }) : null} />
+                                                    {/* The audit trail icon is hidden (2026-12-10): the row
+                                                        matches the client's Copy / Helpful / Not helpful /
+                                                        Regenerate. The trail is still recorded server-side
+                                                        (GET /ai/provenance); AuditButton is kept unused. */}
                                                     {m.rateError && <span style={{ fontSize: 11, color: t.danger, marginTop: 6, marginLeft: 6 }}>feedback not saved</span>}
                                                 </div>
                                             );

@@ -7,7 +7,7 @@ import { Card, Btn, Badge } from "./components.jsx";
 import { Icon, I } from "./icons.jsx";
 import { DRAFTING_TOKENS_CSS, draftingMode } from "./draftingTheme.js";
 import { useAuth } from "@/context/AuthContext.jsx";
-import { listAgreements, getAgreement, signAgreement, declineAgreement, downloadExecutedAgreement, requestAgreementAmendment } from "@/lib/api.js";
+import { listAgreements, getAgreement, signAgreement, declineAgreement, downloadExecutedAgreement, requestAgreementAmendment, archiveAgreement, unarchiveAgreement } from "@/lib/api.js";
 import SignaturePad from "./SignaturePad.jsx";
 import { DraftComposer } from "./DraftComposer.jsx";
 import AgreementBody from "@/components/shared/AgreementBody.jsx";
@@ -279,6 +279,49 @@ export function FollowupStrip({ doc, T, onOpen }) {
     return <div data-followup-strip style={box}>{parts.reduce((acc, p, i) => i ? [...acc, <div key={`sep${i}`} style={{ height: 8 }} />, p] : [p], [])}</div>;
 }
 
+/* "⋮" on a row (2026-12-10): Download (signed only) and Remove from my list.
+ * Removing is the caller's own archive: the agreement and the other party's
+ * copy are untouched, and the Archived tab brings it back. Never offered while
+ * it still waits for MY signature, so a pending sign cannot be lost. Signed
+ * text is never deleted or edited here: changes go through Request amendment. */
+function RowMenu({ a, archivedView, T, onDownload, onArchive, onRestore }) {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (!open) return undefined;
+        const close = () => setOpen(false);
+        document.addEventListener("click", close);
+        return () => document.removeEventListener("click", close);
+    }, [open]);
+    const canDownload = a.status === "Executed";
+    const canArchive = archivedView || !a.needsMySig;
+    if (!canDownload && !canArchive) return null;
+    const item = (label, fn, tone) => (
+        <button type="button" role="menuitem" onClick={e => { e.stopPropagation(); setOpen(false); fn(); }}
+            style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 14px", background: "transparent", border: 0,
+                color: tone || T.text, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}
+            onMouseEnter={e => { e.currentTarget.style.background = T.inputBg; }}
+            onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}>{label}</button>
+    );
+    return (
+        <span style={{ position: "relative", display: "inline-flex" }} data-agreement-menu>
+            <button type="button" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={open}
+                onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
+                style={{ width: 34, height: 34, borderRadius: 999, border: `1px solid ${T.border}`, background: T.inputBg,
+                    color: T.text, cursor: "pointer", fontSize: 18, fontWeight: 800, lineHeight: 1, display: "grid", placeItems: "center" }}>⋮</button>
+            {open && (
+                <div role="menu" onClick={e => e.stopPropagation()} style={{ position: "absolute", top: 40, right: 0, zIndex: 40, minWidth: 200,
+                    background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: T.shadowCard, padding: "5px 0" }}>
+                    {canDownload && item("Download signed copy", onDownload)}
+                    {canDownload && canArchive && <div style={{ height: 1, background: T.border, margin: "5px 0" }} />}
+                    {canArchive && (archivedView
+                        ? item("Restore to my list", onRestore)
+                        : item("Remove from my list", onArchive, T.danger))}
+                </div>
+            )}
+        </span>
+    );
+}
+
 export function AgreementsPage() {
     const { t: T } = useTheme();
     const { user } = useAuth();
@@ -339,6 +382,8 @@ export function AgreementsPage() {
     const [pages, setPages] = useState(1);
     const [page, setPage] = useState(1);
     const [statusFilter, setStatusFilter] = useState(null);
+    // "Archived" is a view over every status: the agreements I removed from my list.
+    const [archivedView, setArchivedView] = useState(false);
     const [folder, setFolder] = useState("all");
     const [query, setQuery] = useState("");
     // One unfiltered read for the folder counts. Re-read after a sign or a
@@ -352,7 +397,7 @@ export function AgreementsPage() {
         // rather than `data` -- an `Array.isArray(data)` check would now be
         // false for every successful response and the screen would render
         // "no agreements" to someone who has forty.
-        listAgreements({ page, page_size: PAGE_SIZE, status: statusFilter })
+        listAgreements({ page, page_size: PAGE_SIZE, status: statusFilter, archived: archivedView })
             .then(({ data, error }) => {
                 // A failed read said "Nothing is waiting for your signature"
                 // (2026-12-09) -- false when something was.
@@ -370,7 +415,7 @@ export function AgreementsPage() {
                 }
                 setLoading(false);
             }).catch(() => { setLoadError("Your agreements could not be loaded."); setLoading(false); });
-    }, [user?._id, page, statusFilter]);
+    }, [user?._id, page, statusFilter, archivedView]);
     useEffect(() => { reload(); }, [reload]);
     // The other side signing, declining or sending moves this page too
     // (2026-12-09): rows and counts stayed as they were until reopened.
@@ -610,12 +655,25 @@ export function AgreementsPage() {
     const partial = summary.total > summary.rows.length;   // counts read from the first SUMMARY_SIZE rows
     const countOf = key => key === "all" ? summary.total : `${summary.rows.filter(a => inFolder(a, key)).length}${partial ? "+" : ""}`;
     const chooseFolder = (key) => {
+        if (key === "archived") { setArchivedView(true); setFolder("all"); changeFilter(null); return; }
+        setArchivedView(false);
         const next = FOLDERS.find(f => f.key === key) || ALL_FOLDER;
         setFolder(next.key);
         changeFilter(next.status);
     };
+    const rowDownload = async (a) => {
+        const { error } = await downloadExecutedAgreement(a.id, `${a.title || "agreement"}.pdf`);
+        if (error) showToast(error.message || "The signed copy could not be downloaded.");
+    };
+    const rowArchive = async (a, restore = false) => {
+        const { error } = restore ? await unarchiveAgreement(a.id) : await archiveAgreement(a.id);
+        if (error) { showToast(error.message || "That could not be changed. Try again."); return; }
+        showToast(restore ? "Restored to your list." : "Removed from your list. Find it under Archived.");
+        setItems(prev => prev.filter(x => x.id !== a.id));
+        setSummarySeq(s => s + 1);
+    };
     const q = query.trim().toLowerCase();
-    const shown = items.filter(a => inFolder(a, current.key))
+    const shown = items.filter(a => archivedView || inFolder(a, current.key))
         .filter(a => !q || a.title.toLowerCase().includes(q) || a.counterparts.toLowerCase().includes(q));
     const openRow = (a) => {
         focusSeq.current += 1; setFocusMissing(false);
@@ -672,11 +730,12 @@ export function AgreementsPage() {
 
             <div className="al-seg" role="group" aria-label="Filter by status">
                 {tabs.map(k => (
-                    <button key={k} type="button" data-folder={k} aria-pressed={folder === k} onClick={() => chooseFolder(k)}>
+                    <button key={k} type="button" data-folder={k} aria-pressed={!archivedView && folder === k} onClick={() => chooseFolder(k)}>
                         {TAB_LABEL[k]}
                         {k === "action" && summary.ready && needCount > 0 && <span className="n" data-folder-count="action">{countOf("action")}</span>}
                     </button>
                 ))}
+                <button type="button" data-folder="archived" aria-pressed={archivedView} onClick={() => chooseFolder("archived")}>Archived</button>
             </div>
 
             <div className="al-table" aria-label={current.label}>
@@ -693,7 +752,7 @@ export function AgreementsPage() {
                         <Btn onClick={() => { setLoading(true); reload(); }}>Try again</Btn>
                     </div>
                 ) : shown.length === 0 ? (
-                    <div className="al-empty">{q ? <>Nothing matches &ldquo;{query.trim()}&rdquo; here.</> : current.empty}</div>
+                    <div className="al-empty">{q ? <>Nothing matches &ldquo;{query.trim()}&rdquo; here.</> : archivedView ? "Nothing archived. Agreements you remove from your list appear here." : current.empty}</div>
                 ) : shown.map(a => {
                     const lk = look(a);
                     const sender = (a.parties || []).find(p => p.user_id === a.raw?.created_by) || (a.parties || []).find(p => p.user_id !== myId);
@@ -734,6 +793,12 @@ export function AgreementsPage() {
                                     <button type="button" className="al-btn" style={{ "--a": "#b9a6f2" }} onClick={() => openRow(a)}>Open</button>
                                 ) : (
                                     <button type="button" className="al-btn" style={{ "--a": "var(--teal-ink)" }} onClick={() => openRow(a)}>{a.isDraft ? "Edit draft" : "Open"}</button>
+                                )}
+                                {!a.isDraft && (
+                                    <RowMenu a={a} archivedView={archivedView} T={T}
+                                        onDownload={() => rowDownload(a)}
+                                        onArchive={() => rowArchive(a)}
+                                        onRestore={() => rowArchive(a, true)} />
                                 )}
                             </div>
                         </div>

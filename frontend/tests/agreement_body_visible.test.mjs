@@ -737,7 +737,7 @@ test("lawyer: folders count from the server, and Action required shows only what
     assert.match(ui.host.querySelector("[data-agreements-count]").textContent, /^3 agreements · 1 needs your signature$/);
     assert.equal(ui.host.querySelector('[data-folder-count="action"]').textContent, "1");
     assert.deepEqual([...ui.host.querySelectorAll("[data-folder]")].map(b => b.textContent.replace(/\d+$/, "")),
-        ["All", "Needs my signature", "Pending", "Signed", "Declined"]);
+        ["All", "Needs my signature", "Pending", "Signed", "Declined", "Archived"]);
     assert.equal(ui.host.querySelector('[data-folder="drafts"]'), null, "a Drafts tab for a lawyer who cannot draft");
 
     await ui.click(ui.host.querySelector('[data-folder="action"]'));

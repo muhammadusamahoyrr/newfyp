@@ -74,6 +74,31 @@ _OWN_MATTER = re.compile(
     r"میرا|میری|میرے|مجھے|مجھ\s|ہمارا|ہماری|ہمارے|میں\s*نے|ہم\s*نے", re.IGNORECASE)
 
 
+_CASE_TYPES = ("civil", "criminal", "family", "constitutional")
+
+
+def linked_case_type(state) -> str | None:
+    """The case type of the case a lawyer linked to this research thread."""
+    ctx = state.get("case_context") or {}
+    value = str(ctx.get("case_type") or "").strip().lower()
+    return value if value in _CASE_TYPES else None
+
+
+def is_case_linked_research(state) -> bool:
+    """A lawyer research turn with a linked case that carries facts.
+
+    The case on file IS the context: "give me info on this case" must not be
+    answered with "please share the case number" (2026-12-10). The facts come
+    from the case record, so no clarification or fact-gap question is asked.
+    """
+    if state.get("surface") != "research":
+        return False
+    ctx = state.get("case_context") or {}
+    has_facts = bool(str(ctx.get("description") or ctx.get("title") or "").strip())
+    known = state.get("case_type") not in (None, "", "unknown") or linked_case_type(state)
+    return has_facts and bool(known)
+
+
 def is_general_question(query: str | None) -> bool:
     """An educational question about the law, not one about the asker's matter."""
     q = (query or "").strip()
@@ -116,6 +141,10 @@ def route_after_triage(state: AgentState) -> str:
     # The same holds for a CLIENT asking what the law is ("What is khula and
     # how can a wife get it?", 2026-10-20): it is answered, not questioned.
     if state.get("surface") in ("research", "client") and is_general_question(state.get("query")):
+        return "fact_gap_node"
+
+    # A case linked from the top bar supplies the facts, type and province.
+    if is_case_linked_research(state):
         return "fact_gap_node"
 
     routing_mode = state.get("routing_mode", "single")

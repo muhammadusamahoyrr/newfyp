@@ -37,6 +37,22 @@ def has_urdu_script(text: str) -> bool:
     return bool(_URDU.search(text or ""))
 
 
+# Urdu punctuation and digits the model often copies over unchanged. They are
+# not words, so they are swapped for their Latin forms instead of failing the
+# whole transliteration (2026-12-10: every "؟" or "۔" made it fall back).
+_URDU_MARKS = str.maketrans({
+    "\u061F": "?", "\u06D4": ".", "\u060C": ",", "\u061B": ";", "\u066A": "%",
+    "\u06F0": "0", "\u06F1": "1", "\u06F2": "2", "\u06F3": "3", "\u06F4": "4",
+    "\u06F5": "5", "\u06F6": "6", "\u06F7": "7", "\u06F8": "8", "\u06F9": "9",
+    "\u0660": "0", "\u0661": "1", "\u0662": "2", "\u0663": "3", "\u0664": "4",
+    "\u0665": "5", "\u0666": "6", "\u0667": "7", "\u0668": "8", "\u0669": "9",
+})
+
+
+def _latin_marks(text: str) -> str:
+    return (text or "").translate(_URDU_MARKS)
+
+
 def _plausible(source: str, out: str) -> bool:
     """A transliteration keeps the length roughly, carries no Urdu script, and
     keeps every number of the source."""
@@ -62,7 +78,9 @@ async def to_roman(text: str) -> str:
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": text},
     ])
-    out = (getattr(res, "content", "") or "").strip().strip('"').strip()
+    out = _latin_marks((getattr(res, "content", "") or "").strip().strip('"').strip())
     if not _plausible(text, out):
+        logger.info("romanize rejected: urdu_left=%s ratio=%.2f",
+                    has_urdu_script(out), len(out) / max(1, len(text)))
         raise ValueError("transliteration did not look faithful")
     return out

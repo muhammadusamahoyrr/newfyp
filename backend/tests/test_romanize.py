@@ -68,3 +68,19 @@ def test_the_route_keeps_the_urdu_when_the_model_fails(monkeypatch):
     assert exc.value.status_code == 503 and "Urdu text is kept" in exc.value.detail
     out = asyncio.run(v.romanize_text.__wrapped__(Req(), v.RomanizeRequest(text="already roman"), current_user={"_id": "u"}))
     assert out == {"text": "already roman", "changed": False}
+
+
+def test_urdu_punctuation_left_by_the_model_is_made_latin(monkeypatch):
+    # 2026-12-10: the model kept "؟" and "۔"; the whole answer was refused and
+    # the client saw "Couldn't write it in Roman Urdu".
+    llm, _ = _llm("Kya tum is mamle mein rehnumai kar sakte ho؟ Mujhe kya batana chahiye۔ 2، 3")
+    monkeypatch.setattr("app.ai.llm.get_fast_llm", lambda **k: llm)
+    out = asyncio.run(ro.to_roman("کیا تم اس معاملے میں رہنمائی کر سکتے ہو؟ مجھے کیا بتانا چاہیے۔ ۲، ۳"))
+    assert out == "Kya tum is mamle mein rehnumai kar sakte ho? Mujhe kya batana chahiye. 2, 3"
+
+
+def test_urdu_words_left_by_the_model_are_still_refused(monkeypatch):
+    llm, _ = _llm("Kya tum is معاملے mein rehnumai kar sakte ho?")
+    monkeypatch.setattr("app.ai.llm.get_fast_llm", lambda **k: llm)
+    with pytest.raises(ValueError):
+        asyncio.run(ro.to_roman("کیا تم اس معاملے میں رہنمائی کر سکتے ہو؟"))

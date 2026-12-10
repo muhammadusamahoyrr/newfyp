@@ -90,8 +90,15 @@ async def fact_gap_node(state: AgentState) -> dict:
     # It asks what the law is, not about the asker's matter: answered, not
     # questioned. When the exact answer turns on a fact, the answer itself ends
     # with one question for it (ai/response_policy.py) (2026-10-21).
-    from app.ai.graph.edges import is_general_question
+    from app.ai.graph.edges import is_general_question, is_case_linked_research
     if state.get("surface") in ("research", "client") and is_general_question(state.get("query")):
+        return {
+            "fact_delta":          len(known_facts),
+            "needs_clarification": False,
+        }
+
+    # ── Linked case (lawyer research): the case record holds the facts ───────
+    if is_case_linked_research(state):
         return {
             "fact_delta":          len(known_facts),
             "needs_clarification": False,
