@@ -77,9 +77,9 @@ test("lists the lawyer's own documents with their folder, and counts the folders
     assert.match(rows[0].textContent, /Bail matters/);
     assert.match(rows[1].textContent, /—/);
     assert.match(p.container.querySelector('[data-vault-stat="Folders Created"]').textContent, /1/);
-    const upload = p.container.querySelector('[data-vault-soon="Upload File"]');
-    assert.equal(upload.disabled, true, "Upload has no backend and must not look like a working action");
-    assert.match(upload.textContent, /Soon/);
+    // 2026-12-10: Upload has no backend, so no "Soon" button is shown at all.
+    assert.equal(p.container.querySelector('[data-vault-soon="Upload File"]'), null);
+    assert.doesNotMatch(p.container.textContent, /tracked once uploads/);
     await p.unmount();
 });
 

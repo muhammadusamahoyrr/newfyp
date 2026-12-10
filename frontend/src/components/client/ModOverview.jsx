@@ -398,7 +398,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                             <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: "var(--muted)" }}>
                                 {proposals.state === "error" ? "Could not check for meetings your lawyer proposed." : "Could not check everything that may need you (fees, documents, agreements)."}
                             </div>
-                            <button type="button" className="ov-btn" onClick={() => { setProposalsSeq(x => x + 1); setTodoSeq(x => x + 1); }}>Retry</button>
+                            <button type="button" className="ov-btn tl" onClick={() => { setProposalsSeq(x => x + 1); setTodoSeq(x => x + 1); }}>Retry</button>
                         </div>
                     ) : proposals.state === "loading" || todoSrc.state === "loading" ? (
                         <div className="ov-well ov-need calm" data-need="loading">
@@ -417,7 +417,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                         <button data-module-link="intake" type="button" className="ov-btn go" onClick={() => { requestNewMatter(); router.push("/intake"); }}>
                             <span style={{ display: "inline-flex" }}><Svg d={I.plus} s={15} w={2.4} /></span>Start a new case
                         </button>
-                        <button data-module-link="chatbot" type="button" className="ov-btn chat" onClick={() => router.push("/chat")}><span style={{ display: "inline-flex" }}><Svg d={I.chat} s={15} /></span>Ask AI</button>
+                        <button data-module-link="chatbot" type="button" className="ov-btn chat tl" onClick={() => router.push("/chat")}><span style={{ display: "inline-flex" }}><Svg d={I.chat} s={15} /></span>Ask AI</button>
                     </div>
                 </div>
 
@@ -586,8 +586,8 @@ const ModOverview = ({ onOpenNotifications }) => {
                                 </div>
                             </div>
                             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                                <button type="button" className="ov-btn sm" style={{ flex: 1, "--a": "var(--brand-text)" }} onClick={() => router.push(matterHref(lawyer.c._id || lawyer.c.id))}>Open case</button>
-                                <button type="button" className="ov-btn sm" style={{ flex: 1 }} data-book-lawyer onClick={() => router.push(lawyer.id
+                                <button type="button" className="ov-btn sm tl" style={{ flex: 1, "--a": "var(--brand-text)" }} onClick={() => router.push(matterHref(lawyer.c._id || lawyer.c.id))}>Open case</button>
+                                <button type="button" className="ov-btn sm cy" style={{ flex: 1 }} data-book-lawyer onClick={() => router.push(lawyer.id
                                     // This lawyer's booking, as My Cases opens it, not the whole list.
                                     ? `/lawyers?lawyer=${encodeURIComponent(lawyer.id)}&lawyer_name=${encodeURIComponent(lawyer.name || "")}&action=book`
                                     : "/lawyers")}>Book a meeting</button>
@@ -595,7 +595,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                             {working.length > 1 && <div style={{ marginTop: 8, fontSize: 12, color: "var(--faint)" }}>+ {working.length - 1} more lawyer{working.length > 2 ? "s" : ""} on your cases</div>}
                         </>) : (<>
                             <div className="ov-empty" style={{ paddingTop: 0 }}>No lawyer is working with you yet.</div>
-                            <button data-module-link="lawyers" type="button" className="ov-btn sm"  onClick={() => router.push("/lawyers")}>Find a lawyer →</button>
+                            <button data-module-link="lawyers" type="button" className="ov-btn sm cy" onClick={() => router.push("/lawyers")}>Find a lawyer →</button>
                         </>)}
                     </section>
 
@@ -618,7 +618,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                         )) : (
                             <div className="ov-empty">No activity yet.</div>
                         )}
-                        {feed.length > 0 && <button type="button" className="ov-btn sm" data-see-all-updates onClick={() => onOpenNotifications?.()}>See all updates →</button>}
+                        {feed.length > 0 && <button type="button" className="ov-btn sm tl" data-see-all-updates onClick={() => onOpenNotifications?.()}>See all updates →</button>}
                     </section>
                 </div>
             </div>

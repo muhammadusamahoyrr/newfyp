@@ -66,5 +66,5 @@ test("#15 #16 #19 #25", () => {
     assert.match(dash, /data-mark-all-read style=\{\{[^}]*background: t\.primary,/);
     const ov = read("components/client/ModOverview.jsx");
     assert.match(ov, /data-feed-row=\{n\.id\}/);
-    assert.match(ov, /className="ov-btn sm" data-see-all-updates/);
+    assert.match(ov, /className="ov-btn sm tl" data-see-all-updates/);
 });

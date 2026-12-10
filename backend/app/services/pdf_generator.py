@@ -1102,7 +1102,7 @@ def power_of_attorney(doc_id: str, f: dict) -> Path:
         _draft_banner(s),
         P(title, s["title"]),
         P(f"Date: {f.get('issue_date') or _today()}"
-          + (f" &nbsp;&nbsp; Executed at: {f.get('country_of_execution')}" if f.get("country_of_execution") else ""),
+          + (f"\u00a0\u00a0\u00a0 Executed at: {f.get('country_of_execution')}" if f.get("country_of_execution") else ""),
           ParagraphStyle("center", parent=s["body"], alignment=TA_CENTER)),
         _hr(),
     ]
@@ -1278,7 +1278,7 @@ def wasiyyat_nama(doc_id: str, f: dict) -> Path:
         P("WASIYYAT NAMA", s["title"]),
         P("(Islamic Will — Sunni law, as applied in Pakistan)",
           ParagraphStyle("center", parent=s["small"], alignment=TA_CENTER)),
-        P(f"Date: {f.get('date', _today())}" + (f" &nbsp;&nbsp; Place: {f.get('place')}" if f.get("place") else ""),
+        P(f"Date: {f.get('date', _today())}" + (f"\u00a0\u00a0\u00a0 Place: {f.get('place')}" if f.get("place") else ""),
           ParagraphStyle("center", parent=s["body"], alignment=TA_CENTER)),
         _hr(),
     ]
@@ -1552,8 +1552,8 @@ def guardianship_petition(doc_id: str, f: dict) -> Path:
 
     # s.10(1)(a)
     story += [P(head("PARTICULARS OF THE MINOR"), s["heading"]),
-              P(f"Name: {stated('minor_name')} &nbsp;&nbsp; Sex: {stated('minor_sex')}", s["body"]),
-              P(f"Religion: {stated('minor_religion')} &nbsp;&nbsp; "
+              P(f"Name: {stated('minor_name')}\u00a0\u00a0\u00a0 Sex: {stated('minor_sex')}", s["body"]),
+              P(f"Religion: {stated('minor_religion')}\u00a0\u00a0\u00a0 "
                 f"Date of birth: {stated('minor_dob')}", s["body"]),
               P(f"Ordinarily resides at: {stated('minor_residence')}", s["body"])]
 

@@ -596,7 +596,7 @@ export default function DocumentsHome({
                                     <div style={{ display: "flex", gap: 8 }}>
                                         <IconBtn label={`Preview ${spec.label}`} onClick={() => setPreview(i)} style={roundBtn} className={onTokens ? "ch-ib" : undefined}><LIcon name="eye" size={18} /></IconBtn>
                                         {dedicated ? (
-                                            <Btn href={dedicatedToolHref(spec)} style={{ flex: 1, minHeight: 38, color: t.primary }}>Open dedicated calculator</Btn>
+                                            <Btn kind="primary" className={onTokens ? "ch-card-use" : undefined} href={dedicatedToolHref(spec)} style={{ flex: 1, minHeight: 38 }}>Open dedicated calculator</Btn>
                                         ) : (
                                             spec.locked ? (
                                                 <Btn kind="primary" disabled data-template-locked title={`Templates on the ${spec.plan_name || "Professional"} plan are for lawyers on that plan.`} style={{ flex: 1, minHeight: 38 }}>{`Available on the ${spec.plan_name || "Professional"} plan`}</Btn>

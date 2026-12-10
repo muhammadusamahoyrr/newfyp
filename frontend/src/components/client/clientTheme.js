@@ -22,7 +22,7 @@ export const CLIENT_TOKENS_CSS = `@import url('https://fonts.googleapis.com/css2
 @media (prefers-reduced-motion:reduce){[data-client-theme] .ch-tcard{transition:background .2s,border-color .2s}[data-client-theme] .ch-tcard:hover,[data-client-theme] .ch-tcard:focus-within{transform:none}}
 [data-client-theme] .ch-tcard .ch-ib{background:transparent!important;border:1px solid var(--line)!important;color:var(--muted)!important;transition:color .15s,border-color .15s}
 [data-client-theme] .ch-tcard .ch-ib:hover{color:var(--brand-text)!important;border-color:color-mix(in srgb,var(--brand-text) 40%,transparent)!important}
-[data-client-theme] .ch-card-use{background:color-mix(in srgb,var(--brand-text) 10%,transparent)!important;color:var(--brand-text)!important;border:1px solid color-mix(in srgb,var(--brand-text) 35%,transparent)!important;transition:background .18s,color .18s,border-color .18s}
+[data-client-theme] .ch-card-use{background:var(--brand-solid)!important;color:var(--on-brand)!important;border:1px solid transparent!important;transition:background .18s,color .18s,border-color .18s}
 [data-client-theme] .ch-tcard:hover .ch-card-use,[data-client-theme] .ch-tcard:focus-within .ch-card-use{background:var(--brand-solid)!important;color:var(--on-brand)!important;border-color:transparent!important}
 [data-client-theme] .ch-tcard .ch-card-use:hover{background:var(--brand-solid-hover)!important}
 [data-client-theme] .ch-chip{min-height:38px!important;padding:0 8px 0 16px!important;gap:10px!important;font-size:14px!important;border:1px solid transparent!important;background:var(--chip-n)!important;color:var(--ink)!important;transition:background .15s,color .15s}

@@ -282,8 +282,8 @@ _META: dict[str, tuple[str, str, str]] = {
         "basis shown."),
     "urdu_pleading": (
         "Urdu Pleading", CIVIL,
-        "A pleading rendered in Urdu. Its text cannot be checked against the "
-        "English statute corpus, so no citation verification runs on it."),
+        "A court pleading written in Urdu. Fill in the details and download it; "
+        "have it checked before filing."),
     "wakalatnama_checklist": (
         # NOT "Vakalatnama". The builder produces the execution checklist under
         # Order III Rule 4 CPC and states on its face that it is not the

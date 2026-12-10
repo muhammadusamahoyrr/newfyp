@@ -159,12 +159,28 @@ export const Modal = ({ open, onClose, title, children, T }) => {
 // ─── Input ────────────────────────────────────────────────────────────────────
 export const Input = ({ label, value, onChange, type = "text", placeholder, T, maxLength, autoComplete }) => {
   const [f, setF] = useState(false);
+  // Password fields get a show/hide eye (2026-12-10).
+  const [shown, setShown] = useState(false);
+  const isPw = type === "password";
   return (
     <div style={{ marginBottom: 14 }}>
       {label && <label style={{ display: "block", color: T.textMuted, fontSize: 11.5, fontWeight: 700, marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.6 }}>{label}</label>}
-      <input type={type} value={value} onChange={onChange} placeholder={placeholder} maxLength={maxLength} autoComplete={autoComplete}
+      <div style={{ position: "relative" }}>
+      <input type={isPw && shown ? "text" : type} value={value} onChange={onChange} placeholder={placeholder} maxLength={maxLength} autoComplete={autoComplete}
         onFocus={() => setF(true)} onBlur={() => setF(false)}
-        style={{ width: "100%", background: f ? T.inputFocus : T.inputBg, border: `1px solid ${f ? T.primary : T.border}`, borderRadius: 9, padding: "9px 13px", color: T.text, fontSize: 13.5, outline: "none", transition: "all 0.18s", boxSizing: "border-box" }} />
+        style={{ width: "100%", background: f ? T.inputFocus : T.inputBg, border: `1px solid ${f ? T.primary : T.border}`, borderRadius: 9, padding: isPw ? "9px 42px 9px 13px" : "9px 13px", color: T.text, fontSize: 13.5, outline: "none", transition: "all 0.18s", boxSizing: "border-box" }} />
+      {isPw && (
+        <button type="button" data-pw-eye onClick={() => setShown(v => !v)}
+          aria-label={shown ? "Hide password" : "Show password"} title={shown ? "Hide password" : "Show password"}
+          style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 32, height: 30, display: "grid", placeItems: "center", border: "none", borderRadius: 7, background: "transparent", color: T.textMuted, cursor: "pointer" }}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {shown
+              ? <><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" /><path d="M1 1l22 22" /></>
+              : <><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></>}
+          </svg>
+        </button>
+      )}
+      </div>
     </div>
   );
 };

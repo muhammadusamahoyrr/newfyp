@@ -77,11 +77,10 @@ test("only the real templates are carded, with no usage or page counts", async (
     await p.unmount();
 });
 
-test("Upload template has no backend: disabled and labelled, never a working action", async () => {
+test("Upload template has no backend, so no button is shown for it (2026-12-10)", async () => {
     const p = await mount();
-    const up = p.container.querySelector("[data-upload-template]");
-    assert.equal(up.disabled, true);
-    assert.match(up.textContent, /Soon/);
+    assert.equal(p.container.querySelector("[data-upload-template]"), null);
+    assert.doesNotMatch(p.container.textContent, /\bSoon\b/);
     await p.unmount();
 });
 

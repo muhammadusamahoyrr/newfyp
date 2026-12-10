@@ -85,6 +85,16 @@ export function sortRows(rows, how) {
     if (how === "name") return copy.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
     return copy.sort((a, b) => when(b) - when(a));
 }
+/* The newest change among the listed documents, as "9 Dec" — or "—" when there is none. */
+export function lastUpdatedLabel(items) {
+    let best = 0;
+    for (const r of items || []) {
+        const d = new Date(r.updated_at || r.created_at || 0).getTime();
+        if (!Number.isNaN(d) && d > best) best = d;
+    }
+    return best ? new Date(best).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—";
+}
+
 export function addedThisWeek(items, now = new Date()) {
     const since = now.getTime() - 7 * 86400000;
     return (items || []).filter(r => {
@@ -546,7 +556,7 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
     const stats = [
         ["Total Documents", String(docs.items.length) + (docs.hasMore ? "+" : ""), !docs.loaded ? "Loading…" : folder ? `in “${folder.name}”` : `+${week} this week`, G.stack, "var(--brand-text)"],
         ["Folders Created", String(folders.length), "to organize by case or client", G.folder, "var(--gold)"],
-        ["Storage Used", "—", "tracked once uploads are connected", G.cloud, "var(--teal-ink)"],
+        ["Last Updated", lastUpdatedLabel(docs.items), "your most recent change", G.cloud, "var(--teal-ink)"],
     ];
     const tabs = [["all", "All documents", folder ? null : docs.items.length + (docs.hasMore ? "+" : "")], ["folders", "Folders", folders.length],
         ...(rrEnabled ? [["requests", "Review requests", null]] : []), ["trash", "Recently deleted", null]];
@@ -571,10 +581,6 @@ export default function DocsVault({ onBack, onEdit, reviewLink = null, previewId
                         <p>Keep the documents you draft in one place, and organize them into folders by case, court or client.</p>
                     </div>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        {/* No upload backend yet: shown disabled and labelled, never as a working action. */}
-                        <button type="button" className="cv-btn hd" disabled data-vault-soon="Upload File" title="Uploading files isn't connected yet — coming soon.">
-                            {svg(G.cloud, 16)} Upload File <span className="cv-soon">Soon</span>
-                        </button>
                         <button type="button" className="cv-cta k3d hd" data-create-folder onClick={() => setNaming({ mode: "create" })}>
                             {svg(G.folderPlus, 17)} Create Folder
                         </button>

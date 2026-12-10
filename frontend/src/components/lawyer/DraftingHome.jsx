@@ -337,10 +337,6 @@ export default function DraftingHome({ onSelect, drafts = [], onOpenDraft, onDel
                         <p>Pakistani drafts, each citing its law — review before filing. <b>{TEMPLATES.length}</b> templates in {cats.length} categories.</p>
                     </div>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        <button type="button" className="dh-btn" disabled data-upload-template
-                            title="Uploading your own templates is not available yet">
-                            <Icon d={I.upload} size={16} />Upload template<span className="dh-soon">Soon</span>
-                        </button>
                         <button type="button" className="dh-btn primary" data-new-document onClick={() => onSelect(BLANK_TEMPLATE)}>
                             <Icon d={I.plus} size={16} />New document
                         </button>

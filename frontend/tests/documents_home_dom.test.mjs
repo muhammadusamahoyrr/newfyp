@@ -812,10 +812,10 @@ test("the vault header, stats and sort follow the lawyer Vault (2026-10-10)", as
     assert.match(p.container.querySelector("h1").textContent, /^Document vault$/);
     assert.ok(p.container.querySelector("[data-create-folder]"), "Create Folder works for a client too");
     const stats = [...p.container.querySelectorAll("[data-vault-stat]")].map(s => s.dataset.vaultStat);
-    assert.deepEqual(stats, ["Total Documents", "Folders Created", "Storage Used"]);
+    assert.deepEqual(stats, ["Total Documents", "Folders Created", "Last Updated"]);
     assert.match(p.container.querySelector('[data-vault-stat="Total Documents"]').textContent, /2/);
-    // Storage is not known to the server: it must not be invented.
-    assert.match(p.container.querySelector('[data-vault-stat="Storage Used"]').textContent, /—/);
+    // 2026-12-10: a real stat (newest change) replaced the empty "Storage Used" tile.
+    assert.doesNotMatch(p.container.querySelector('[data-vault-stat="Last Updated"]').textContent, /tracked once/);
 
     const sorter = p.container.querySelector("select[data-vault-sort]");
     await act(async () => {

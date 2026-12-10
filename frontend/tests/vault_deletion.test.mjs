@@ -139,14 +139,11 @@ test("from the Vault: delete moves it to Recently deleted, and Restore brings it
     assert.match(toasts.join(" "), /is back in your Vault/);
 });
 
-test("Upload File has no backend: disabled and labelled; Create Folder is real (2026-10-10)", async () => {
+test("Upload File has no backend so it is not shown; Create Folder is real (2026-12-10)", async () => {
     api.__respond("myDocumentsV2", { data: { items: [ROW], has_more: false } });
     api.__respond("listReviewRequests", { data: null, status: 404, error: { code: "feature_disabled" } });
     const p = await mount(h(DocsVault, { onBack: () => {}, onOpen: () => {} }));
-    const upload = p.container.querySelector('[data-vault-soon="Upload File"]');
-    assert.ok(upload, "Upload File is missing");
-    assert.equal(upload.disabled, true, "Upload File looks clickable");
-    assert.match(upload.textContent, /Soon/);
+    assert.equal(p.container.querySelector('[data-vault-soon="Upload File"]'), null, "a dead Upload button is shown");
     // Folders have a backend for clients too (documents_v2_folders.py): no "Soon".
     const create = p.container.querySelector("[data-create-folder]");
     assert.ok(create && !create.disabled, "Create Folder is not offered");
