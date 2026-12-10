@@ -364,11 +364,11 @@ const WORKSPACE_CSS = `[data-document-workspace] .qr-list{container-type:inline-
 @keyframes askSpin{to{transform:rotate(360deg)}}
 @keyframes askDots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 [data-document-workspace] .rq-veil{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:24px;background:rgba(6,12,14,.66);backdrop-filter:blur(3px);animation:rqFade .16s ease}
-[data-document-workspace] .rq-card{width:min(500px,100%);border-radius:20px;background:var(--qs);border:1px solid var(--qb);box-shadow:0 40px 90px -30px rgba(0,0,0,.9);animation:rqRise .2s ease}
+[data-document-workspace] .rq-card{width:min(500px,100%);border-radius:20px;background:var(--qs);border:1px solid var(--qb);box-shadow:0 40px 90px -30px rgba(0,0,0,.9);animation:rqRise .2s ease;font-family:inherit}
 [data-document-workspace] .rq-head{display:flex;gap:12px;align-items:center;padding:16px 18px 14px;border-bottom:1px solid var(--qb)}
-[data-document-workspace] .rq-av{width:42px;height:42px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(135deg,#12897f,#1c9c66)}
-[data-document-workspace] .rq-eyebrow{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--qm)}
-[data-document-workspace] .rq-name{margin:1px 0 0;font-size:18px;font-weight:800;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-document-workspace] .rq-av{width:40px;height:40px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:13.5px;color:#fff;background:linear-gradient(135deg,#12897f,#1c9c66)}
+[data-document-workspace] .rq-eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--qm)}
+[data-document-workspace] .rq-name{margin:1px 0 0;font-size:16px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-document-workspace] .rq-meta{margin-top:2px;font-size:12.5px;color:var(--qm)}
 [data-document-workspace] .rq-x{width:34px;height:34px;flex-shrink:0;align-self:flex-start;border-radius:10px;border:0;background:transparent;color:var(--qm);cursor:pointer;display:grid;place-items:center}
 [data-document-workspace] .rq-x:hover{background:color-mix(in srgb,currentColor 10%,transparent);color:inherit}
@@ -379,15 +379,15 @@ const WORKSPACE_CSS = `[data-document-workspace] .qr-list{container-type:inline-
 [data-document-workspace] .rq-sum dt{font-size:12px;color:var(--qm)}
 [data-document-workspace] .rq-sum dd{margin:0;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:12.5px;min-width:0}
 [data-document-workspace] .rq-sum dd svg{width:13px;height:13px;align-self:center;color:var(--qa);flex-shrink:0}
-[data-document-workspace] .rq-sum dd b{font-size:13px;font-weight:800}
-[data-document-workspace] .rq-sum dd span{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-document-workspace] .rq-sum dd b{font-size:13px;font-weight:600}
+[data-document-workspace] .rq-sum dd span{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-document-workspace] .rq-sum dd em{font-style:normal;font-size:11.5px;color:var(--qm)}
-[data-document-workspace] .rq-field textarea{width:100%;box-sizing:border-box;margin-top:6px;resize:none;padding:9px 12px;border-radius:12px;border:1px solid var(--qb);background:var(--qi);color:inherit;font:inherit;font-size:14px;line-height:1.5;outline:none;transition:border-color .15s,box-shadow .15s}
+[data-document-workspace] .rq-field textarea{width:100%;box-sizing:border-box;margin-top:6px;resize:none;padding:9px 12px;border-radius:12px;border:1px solid var(--qb);background:var(--qi);color:inherit;font:inherit;font-size:13.5px;line-height:1.5;outline:none;transition:border-color .15s,box-shadow .15s}
 [data-document-workspace] .rq-field textarea:focus{border-color:var(--qa);box-shadow:0 0 0 3px color-mix(in srgb,var(--qa) 18%,transparent)}
 [data-document-workspace] .rq-label{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-[data-document-workspace] .rq-label label{font-size:13.5px;font-weight:800}
+[data-document-workspace] .rq-label label{font-size:13px;font-weight:600}
 [data-document-workspace] .rq-label span{font-size:12px;color:var(--qm)}
-[data-document-workspace] .rq-confirm{position:relative;display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--qb);font-size:13.5px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
+[data-document-workspace] .rq-confirm{position:relative;display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--qb);font-size:13.5px;font-weight:400;cursor:pointer;transition:border-color .15s,background .15s}
 [data-document-workspace] .rq-confirm:hover{border-color:color-mix(in srgb,var(--qa) 45%,transparent)}
 [data-document-workspace] .rq-confirm.on{border-color:color-mix(in srgb,var(--qa) 60%,transparent);background:color-mix(in srgb,var(--qa) 8%,transparent)}
 [data-document-workspace] .rq-confirm input{position:absolute;opacity:0;width:1px;height:1px}
@@ -396,33 +396,36 @@ const WORKSPACE_CSS = `[data-document-workspace] .qr-list{container-type:inline-
 [data-document-workspace] .rq-confirm input:focus-visible + .rq-tick{box-shadow:0 0 0 3px color-mix(in srgb,var(--qa) 30%,transparent)}
 [data-document-workspace] .rq-issue{font-size:13px;color:#F2C35E}
 [data-document-workspace] .rq-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 18px 16px}
-[data-document-workspace] .rq-cancel{height:42px;padding:0 18px;border-radius:12px;border:1px solid var(--qb);background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s}
+[data-document-workspace] .rq-cancel{height:38px;padding:0 18px;border-radius:999px;border:1px solid var(--qb);background:color-mix(in srgb,currentColor 7%,transparent);color:inherit;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
 [data-document-workspace] .rq-cancel:hover{background:color-mix(in srgb,currentColor 7%,transparent);border-color:color-mix(in srgb,currentColor 30%,transparent)}
-[data-document-workspace] .rq-send{height:42px;padding:0 18px;border-radius:12px;border:0;display:inline-flex;align-items:center;justify-content:center;gap:9px;font:inherit;font-size:14px;font-weight:800;color:#fff;background:linear-gradient(135deg,#12897f,#1c9c66);box-shadow:0 10px 22px -12px rgba(28,156,102,.9);cursor:pointer;transition:filter .15s,transform .12s,box-shadow .15s}
+[data-document-workspace] .rq-send{height:38px;padding:0 18px;border-radius:999px;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:13.5px;font-weight:600;color:#04212A;background:linear-gradient(135deg,#3EE0A1,#2EC4D6);box-shadow:0 10px 22px -12px rgba(28,156,102,.9);cursor:pointer;transition:filter .15s,transform .12s,box-shadow .15s}
 [data-document-workspace] .rq-send:hover:not(:disabled){filter:brightness(1.08)}
 [data-document-workspace] .rq-send:active:not(:disabled){transform:scale(.97)}
 [data-document-workspace] .rq-send:disabled{background:color-mix(in srgb,currentColor 10%,transparent);color:var(--qm);box-shadow:none;cursor:not-allowed}
 @keyframes rqFade{from{opacity:0}}
 @keyframes rqRise{from{opacity:0;transform:translateY(10px) scale(.98)}}
-[data-document-workspace] .qr-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;grid-template-areas:"av info terms act";gap:10px 22px;align-items:center;background:var(--qs);border:1px solid var(--qb);cursor:pointer;transition:transform .18s ease,background .18s ease,border-color .18s ease,box-shadow .18s ease}
-[data-document-workspace] .qr-row:hover,[data-document-workspace] .qr-row:focus-within{transform:translateY(-3px);background:color-mix(in srgb,var(--qa) 7%,var(--qs));border-color:color-mix(in srgb,var(--qa) 40%,transparent);box-shadow:0 16px 30px -22px color-mix(in srgb,var(--qa) 60%,#000)}
-[data-document-workspace] .qr-row:active,[data-document-workspace] .qr-row[data-selected]{transform:translateY(-1px);background:color-mix(in srgb,var(--qa) 12%,var(--qs));border-color:var(--qa)}
+[data-document-workspace] .qr-list{border:1px solid var(--qb);border-radius:16px;overflow:hidden;background:var(--qs)}
+[data-document-workspace] .qr-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto auto;grid-template-areas:"av info terms act";gap:8px 18px;align-items:center;background:var(--qs);border-bottom:1px solid var(--qb);cursor:pointer;transition:background .15s ease}
+[data-document-workspace] .qr-row:last-child{border-bottom:0}
+[data-document-workspace] .qr-row:hover,[data-document-workspace] .qr-row:focus-within{background:color-mix(in srgb,var(--qa) 6%,var(--qs))}
+[data-document-workspace] .qr-row:active,[data-document-workspace] .qr-row[data-selected]{background:color-mix(in srgb,var(--qa) 11%,var(--qs))}
 [data-document-workspace] .qr-av{grid-area:av;transition:background .18s,color .18s}
 [data-document-workspace] .qr-row:hover .qr-av,[data-document-workspace] .qr-row[data-selected] .qr-av{background:linear-gradient(135deg,#12897f,#1c9c66) !important;color:#fff !important;box-shadow:none !important}
 [data-document-workspace] .qr-info{grid-area:info}
 [data-document-workspace] .qr-chip{padding:2px 9px;border-radius:999px;background:color-mix(in srgb,currentColor 10%,transparent);font-size:12px;font-weight:700}
-[data-document-workspace] .qr-terms{grid-area:terms;display:flex;align-items:center;gap:18px}
+[data-document-workspace] .qr-terms{grid-area:terms;display:flex;align-items:center;gap:26px}
 [data-document-workspace] .qr-terms div{display:flex;flex-direction:column;line-height:1.2}
-[data-document-workspace] .qr-terms b{font-size:16px;font-weight:800;white-space:nowrap}
-[data-document-workspace] .qr-terms span{font-size:12px;opacity:.65;margin-top:3px;white-space:nowrap}
-[data-document-workspace] .qr-terms i{width:1px;height:30px;background:var(--qb)}
-[data-document-workspace] .qr-ask{grid-area:act;height:40px;padding:0 16px 0 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--qa) 35%,transparent);background:color-mix(in srgb,var(--qa) 18%,var(--qs));color:var(--qa);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;transition:background .18s,color .18s,border-color .18s,box-shadow .18s}
+[data-document-workspace] .qr-terms div{min-width:72px}
+[data-document-workspace] .qr-terms b{font-size:14px;font-weight:600;white-space:nowrap}
+[data-document-workspace] .qr-terms span{font-size:11.5px;opacity:.65;margin-top:2px;white-space:nowrap}
+[data-document-workspace] .qr-terms i{display:none}
+[data-document-workspace] .qr-ask{grid-area:act;height:34px;padding:0 16px;border-radius:999px;border:0;background:linear-gradient(135deg,#3EE0A1,#2EC4D6);color:#04212A;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;transition:background .18s,color .18s,border-color .18s,box-shadow .18s}
 [data-document-workspace] .qr-ask svg{transition:transform .2s}
-[data-document-workspace] .qr-ask:hover:not(:disabled),[data-document-workspace] .qr-row[data-selected] .qr-ask{background:linear-gradient(135deg,#12897f,#1c9c66);border-color:transparent;color:#fff;box-shadow:0 8px 18px -10px rgba(28,156,102,.9)}
+[data-document-workspace] .qr-ask:hover:not(:disabled),[data-document-workspace] .qr-row[data-selected] .qr-ask{box-shadow:0 8px 18px -10px rgba(28,156,102,.9);filter:brightness(1.04)}
 [data-document-workspace] .qr-ask:hover:not(:disabled) svg{transform:translateX(3px)}
 [data-document-workspace] .qr-ask:active:not(:disabled){transform:scale(.97)}
 [data-document-workspace] .qr-ask:disabled{opacity:.5;cursor:not-allowed}
-@container (max-width:760px){[data-document-workspace] .qr-row{grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"av info info" "av terms act";align-items:start}[data-document-workspace] .qr-ask{align-self:center}[data-document-workspace] .qr-terms{margin-top:4px}}
+@container (max-width:760px){[data-document-workspace] .qr-row{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"av info info" "av terms act";align-items:start}[data-document-workspace] .qr-ask{align-self:center}[data-document-workspace] .qr-terms{margin-top:4px}}
 [data-document-workspace] .ws-header{background:transparent;border-bottom:1px solid var(--line)}
 [data-document-workspace] .ws-tools{background:transparent;border-bottom:1px solid var(--line)}
 [data-document-workspace] .ws-main{background:radial-gradient(1000px 420px at 50% -140px,color-mix(in srgb,var(--brand-text) 8%,transparent),transparent 70%) no-repeat,var(--bg)}
@@ -1745,7 +1748,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         // An engaged lawyer is sent to directly, so is not offered a quick review.
         const others = (reviewers || []).filter(l => !engagedIds.has(l.id))
             .filter(l => !q || `${l.name} ${l.spec} ${l.place}`.toLowerCase().includes(q));
-        const label = { fontSize: 12, fontWeight: 800, letterSpacing: ".08em", color: t.textMuted };
+        const label = { fontSize: 12, fontWeight: 600, letterSpacing: ".08em", color: t.textMuted };
         const stat = { fontSize: 11, fontWeight: 800, letterSpacing: ".05em", color: t.textMuted };
         const pill = { height: 40, borderRadius: 999, fontFamily: "inherit", cursor: "pointer", fontSize: 13.5 };
         const clip = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
@@ -1766,16 +1769,14 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const reviewerRow = l => (
             <article key={l.id} data-reviewer={l.id} className="qr-row" data-selected={qrAsk?.id === l.id ? "" : undefined}
                 onClick={() => { if (!dirty) openRequestDialog(l); }}
-                style={{ "--qa": t.primary, "--qs": t.surface, "--qb": t.border, padding: "14px 18px", borderRadius: 18 }}>
-                <span aria-hidden="true" className="qr-av" style={{ width: 52, height: 52, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 16, background: `${t.primary}1f`, color: t.primary, boxShadow: `inset 0 0 0 1px ${t.primary}33` }}>{initials(l.name)}</span>
-                <div className="qr-info" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                    <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.25, ...clip }} title={l.name}>{l.name}</div>
-                    <div style={{ fontSize: 13, color: t.textMuted, ...clip }}>{[l.spec, l.place].filter(Boolean).join(" · ")}</div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 3 }}>
-                        {l.exp > 0 && <span className="qr-chip">{l.exp} yrs experience</span>}
-                        <span className="qr-chip">
-                            {l.reviews ? <><span style={{ color: "#F2C35E" }}>★</span> {Number(l.rating).toFixed(1)} · {l.reviews} reviews</> : "New on AttorneyAI"}
-                        </span>
+                style={{ "--qa": t.primary, "--qs": t.surface, "--qb": t.border, padding: "12px 16px" }}>
+                <span aria-hidden="true" className="qr-av" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 600, fontSize: 13.5, background: `${t.primary}1f`, color: t.primary }}>{initials(l.name)}</span>
+                <div className="qr-info" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.25, ...clip }} title={l.name}>{l.name}</div>
+                    {/* One line (2026-12-10): practice · place · experience · rating. */}
+                    <div style={{ fontSize: 12.5, color: t.textMuted, ...clip }}>
+                        {[l.spec, l.place, l.exp > 0 ? `${l.exp} yrs` : null].filter(Boolean).join(" · ")}
+                        {" · "}{l.reviews ? <><span style={{ color: "#D9A21B" }}>★</span> {Number(l.rating).toFixed(1)} ({l.reviews})</> : "New on AttorneyAI"}
                     </div>
                 </div>
                 <div className="qr-terms">
@@ -1785,7 +1786,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                 </div>
                 <button type="button" data-ask-review className="qr-ask" onClick={e => { e.stopPropagation(); openRequestDialog(l); }} disabled={dirty}
                     title={dirty ? "Save your changes first" : undefined}>
-                    Request review<LIcon name="arrowRight" size={15} />
+                    Request review
                 </button>
             </article>
         );
@@ -1805,42 +1806,28 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                 {lastClosed && <div role="note" data-request-closed style={{ padding: "12px 16px", borderRadius: 14, border: `1px dashed ${t.danger}66`, fontSize: 13.5, color: t.text, lineHeight: 1.5 }}>{closedText(lastClosed)}</div>}
                 {reviewers === null && <div style={{ fontSize: 13, color: t.textMuted }}>Finding lawyers…</div>}
                 {reviewers && others.length === 0 && <div style={{ fontSize: 13.5, color: t.textMuted }}>{q ? "No lawyer matches that search." : "No lawyer is offering quick reviews right now. Book a consultation to hire one for your case."}</div>}
-                {others.length > 0 && <div className="qr-list" style={{ display: "flex", flexDirection: "column", gap: 10 }}>{others.slice(0, 12).map(reviewerRow)}</div>}
+                {others.length > 0 && <div className="qr-list" style={{ display: "flex", flexDirection: "column" }}>{others.slice(0, 12).map(reviewerRow)}</div>}
             </section>
         );
         /* No lawyer yet: the document and how a quick review works on the left. */
         const docAside = (
-            <aside data-send-doc-card style={{ position: "sticky", top: 0, display: "flex", flexDirection: "column", gap: 16, padding: 18, borderRadius: 20, border: `1px solid ${t.border}`, background: t.surface }}>
-                <div aria-hidden="true" style={{ height: 200, borderRadius: 12, background: t.bg, display: "grid", placeItems: "center" }}>
-                    <div style={{ width: 136, height: 176, borderRadius: 4, background: "#F2F4F3", padding: "16px 14px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 6, boxShadow: "0 14px 30px -12px rgba(0,0,0,.7)" }}>
-                        <span style={{ height: 7, width: "70%", alignSelf: "center", background: "#2b3a3e", borderRadius: 2, marginBottom: 6 }} />
-                        {[100, 100, 60, 100, 85, 100, 45, 100, 75].map((w, i) => <span key={i} style={{ height: 4, width: `${w}%`, borderRadius: 2, background: blankRow && (i === 2 || i === 6) ? "#F2C35E" : "#c4cccd" }} />)}
-                    </div>
-                </div>
+            <aside data-send-doc-card style={{ position: "sticky", top: 0, display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.surface }}>
                 <div>
-                    <div style={{ fontSize: 17, fontWeight: 800, ...clip }}>{workspace.title || "Untitled document"}</div>
+                    <div style={{ fontSize: 15, fontWeight: 600, ...clip }}>{workspace.title || "Untitled document"}</div>
                     <div style={{ fontSize: 13, color: t.textMuted }}>Version {workspace.base_version}</div>
                 </div>
                 {blankRow && <button type="button" data-ready="details" onClick={() => { setPanel(null); openFill(); }}
-                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, border: "none", background: `${t.warn}1f`, color: t.warn, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
-                    <b style={{ fontSize: 15 }}>!</b><span style={{ flex: 1 }}>{blankRow.value}</span><span style={{ textDecoration: "underline" }}>Fill now</span></button>}
-                {dirty && <div style={{ fontSize: 13, fontWeight: 800, color: t.warn }}>Save your changes first</div>}
-                <div style={{ height: 1, background: t.border }} />
-                <div data-no-engaged-lawyer role="note" style={{ fontSize: 13, color: t.textMuted, lineHeight: 1.5 }}>
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, border: "none", background: `${t.warn}1f`, color: t.warn, fontSize: 13, fontWeight: 500, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                    <b style={{ fontSize: 14, fontWeight: 600 }}>!</b><span style={{ flex: 1 }}>{blankRow.value}</span><span style={{ textDecoration: "underline" }}>Fill now</span></button>}
+                {dirty && <div style={{ fontSize: 13, fontWeight: 600, color: t.warn }}>Save your changes first</div>}
+                <div data-no-engaged-lawyer role="note" style={{ fontSize: 13.5, color: t.textMuted, lineHeight: 1.55 }}>
                     {docCaseId && (lawyers || []).length ? "No lawyer is engaged on this document's case yet — ask one for a quick review." : "You have no lawyer engaged yet — ask one for a quick review, no meeting needed."}
                 </div>
-                <div style={label}>HOW IT WORKS</div>
-                <ol aria-label="How it works" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-                    {[["1", "Request a review", "They see only the title and your note."],
-                      ["2", "They accept within 24 hours", "Otherwise it closes — nothing is shared."],
-                      ["3", "Approved, or back with edits", "You see every change they made."]].map(([n, title, sub], i) => (
-                        <li key={n} style={{ display: "flex", gap: 10 }}>
-                            <b style={{ width: 24, height: 24, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 12, background: i === 0 ? t.primary : "transparent", color: i === 0 ? onPrimary(t) : t.textMuted, border: i === 0 ? "none" : `1.5px solid ${t.border}` }}>{n}</b>
-                            <span><span style={{ display: "block", fontSize: 13.5, fontWeight: 800 }}>{title}</span><span style={{ display: "block", fontSize: 12.5, color: t.textMuted, lineHeight: 1.45 }}>{sub}</span></span>
-                        </li>
-                    ))}
-                </ol>
-                <div style={{ fontSize: 12.5, color: t.textMuted }}>Your draft stays saved — leave any time.</div>
+                {/* How it works, said in one short paragraph (2026-12-10). */}
+                <div data-how-it-works style={{ fontSize: 13, color: t.textMuted, lineHeight: 1.55 }}>
+                    They see only the title and your note until they accept, within 24 hours; otherwise nothing is shared.
+                    It comes back approved, or with every change marked. Your draft stays saved.
+                </div>
             </aside>
         );
         /* A request is waiting: where it stands, and the ways out. */
@@ -1960,11 +1947,11 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                     <header style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
                         <button type="button" className="ws-back" onClick={() => setPanel(null)} aria-label="Back to the document" title="Back to the document"><LIcon name="back" size={19} /></button>
                         <div style={{ flex: 1, minWidth: 260 }}>
-                            <h1 style={{ margin: 0, fontFamily: SERIF, fontSize: 25, fontWeight: 600, lineHeight: 1.2 }}>
+                            <h1 style={{ margin: 0, font: "600 23px/1.25 Nunito, 'Hanken Grotesk', sans-serif" }}>
                                 {openReq ? "Review requested" : hasLawyer ? "Who should review your document?" : "Get this document reviewed"}
                             </h1>
-                            {!hasLawyer && !openReq && <div style={{ fontSize: 13.5, color: t.textMuted }}>No meeting needed — a lawyer reads it and sends it back approved or with changes.</div>}
-                            {openReq && <div style={{ fontSize: 13.5, color: t.textMuted }}>We'll notify you as soon as {openReq.lawyer_name} answers.</div>}
+                            {!hasLawyer && !openReq && <div style={{ fontSize: 14, color: t.textMuted, marginTop: 3 }}>A lawyer reads it and sends it back approved or with changes. No meeting needed.</div>}
+                            {openReq && <div style={{ fontSize: 14, color: t.textMuted, marginTop: 3 }}>We'll notify you as soon as {openReq.lawyer_name} answers.</div>}
                         </div>
                         {hasLawyer && !openReq && (
                             <div data-send-doc style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 42, padding: "0 6px 0 6px", borderRadius: 999, border: `1px solid ${t.border}`, background: t.surface, maxWidth: "100%" }}>
@@ -2006,10 +1993,10 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                                                 <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setSendForm(f => ({ ...f, lawyerId: l.id }))}
                                                     style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, maxWidth: "100%", padding: many ? "6px 12px 6px 6px" : 0, borderRadius: 999, textAlign: "left", cursor: "pointer", color: t.text, fontFamily: "inherit",
                                                         border: many ? `1px solid ${on ? t.primary : t.border}` : "none", background: many ? (on ? `${t.primary}1f` : `color-mix(in srgb, ${t.text} 8%, ${t.surface})`) : "transparent" }}>
-                                                    <span aria-hidden="true" style={{ width: 44, height: 44, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 15, fontWeight: 700, background: on ? t.primary : `${t.primary}22`, color: on ? onPrimary(t) : t.primary }}>{initials(l.name)}</span>
+                                                    <span aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 13.5, fontWeight: 600, background: on ? t.primary : `${t.primary}22`, color: on ? onPrimary(t) : t.primary }}>{initials(l.name)}</span>
                                                     <span style={{ minWidth: 0, flex: 1 }}>
-                                                        <span style={{ display: "block", fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>{l.name}</span>
-                                                        <span title={l.sub} style={{ display: "block", marginTop: 2, fontSize: 12.5, fontWeight: 500, color: t.textMuted, ...clip, maxWidth: 520 }}>{l.sub.replace(/^Engaged on:/, "Your lawyer on:")}</span>
+                                                        <span style={{ display: "block", fontSize: 14.5, fontWeight: 600, lineHeight: 1.25 }}>{l.name}</span>
+                                                        <span title={l.sub} style={{ display: "block", marginTop: 2, fontSize: 12.5, fontWeight: 400, color: t.textMuted, ...clip, maxWidth: 520 }}>{l.sub.replace(/^Engaged on:/, "Your lawyer on:")}</span>
                                                     </span>
                                                     {on && many && <span aria-hidden="true" style={{ width: 20, height: 20, flexShrink: 0, borderRadius: "50%", background: t.primary, color: onPrimary(t), display: "grid", placeItems: "center" }}><LIcon name="check" size={12} /></span>}
                                                 </button>
@@ -2020,7 +2007,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                                         {URGENCIES.map(([value, text, colour]) => {
                                             const on = sendForm.urgency === value;
                                             return <button key={value} type="button" role="radio" aria-checked={on} onClick={() => setSendForm(f => ({ ...f, urgency: value }))}
-                                                style={{ height: 32, padding: "0 14px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
+                                                style={{ height: 30, padding: "0 13px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5, fontWeight: 600,
                                                     background: on ? colour : `color-mix(in srgb, ${colour} 16%, ${t.surface})`, color: on ? "#06211a" : colour }}>{text}</button>;
                                         })}
                                     </div>
@@ -2041,7 +2028,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                                             You can withdraw it until they decide · <button type="button" onClick={download} style={{ border: "none", background: "transparent", padding: 0, color: t.primary, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}>Download the PDF instead</button>
                                         </div>
                                     </div>
-                                    <Btn kind="primary" data-send-submit onClick={() => submitForReview(false)} disabled={!canSend} style={{ minWidth: 240, minHeight: 42, borderRadius: 999, fontSize: 14 }}>
+                                    <Btn kind="primary" data-send-submit onClick={() => submitForReview(false)} disabled={!canSend} style={{ minWidth: 220, minHeight: 38, borderRadius: 999, fontSize: 13.5, fontWeight: 600 }}>
                                         <LIcon name="send" size={15} />{sending ? "Sending…" : chosen ? `Send to ${chosen.name} →` : "Choose a lawyer"}
                                     </Btn>
                                 </div>

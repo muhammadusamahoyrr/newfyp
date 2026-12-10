@@ -40,7 +40,8 @@ test("#8 an expired agreement is not 'needs my signature' anywhere", () => {
 
 test("#9 #10 the lawyer page: decline reason, live list, reload after a refusal", () => {
     assert.match(lawyer, /data-declined-reason/);
-    assert.match(lawyer, /startsWith\("agreement_"\)\) \{ reload\(\); setSummarySeq/);
+    // The handler also re-reads the open agreement now (2026-12-09 QA 2).
+    assert.match(lawyer, /startsWith\("agreement_"\)\) \{\s*reload\(\); setSummarySeq/);
     assert.match(read("components/lawyer/DashboardPage.jsx"), /useEffect\(\(\) => onNotification/);
 });
 
@@ -51,7 +52,8 @@ test("#11 #12 unsaved work asks first", () => {
 });
 
 test("#13 #14 #15 #16 follow-ups and Request changes", () => {
-    assert.match(client, /\(viewing\.createdBy === user\?\._id \|\| doc\?\.authorIsLawyer\) && DIY_BUILDER_ENABLED\s+&& !\(doc\?\.followups/);
+    // Not when cancelled by the relationship ending (2026-12-09 QA 2).
+    assert.match(client, /\(viewing\.createdBy === user\?\._id \|\| doc\?\.authorIsLawyer\) && DIY_BUILDER_ENABLED\s+&& viewing\.declined\.kind !== "cancelled"\s+&& !\(doc\?\.followups/);
     assert.match(client, /data-request-changes/);
     assert.match(client, /declineAgreement\(viewing\.id, declineReason, changes\)/);
     assert.match(client, /disabled=\{!matterOptions \|\| matterOptions\.state !== "ready" \|\| !!followup\}/);

@@ -351,6 +351,8 @@ test("Propose new time sends a PKT time; a client's proposal can be accepted, ke
     const ui2 = await mount([appointment({ status: "confirmed", reschedule_proposal: proposal })]);
     assert.ok(ui2.container.querySelector('[data-proposal="client"]'), "the client's proposal is not shown");
     assert.equal(ui2.container.querySelector("[data-propose-time]"), null, "a second proposal must wait");
+    // The proposal is a button on the card that opens a popup (2026-12-09).
+    await ui2.press(ui2.container.querySelector("[data-proposal-open]"));
     await ui2.press(ui2.container.querySelector("[data-accept-proposal]"));
     assert.deepEqual(api.__calls("acceptNewTime").at(-1)?.args, ["apt-1", "p1"]);
     await ui2.unmount();

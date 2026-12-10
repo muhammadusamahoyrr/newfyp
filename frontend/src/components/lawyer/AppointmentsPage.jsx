@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useState, useEffect, useCallback, useRef, forwardRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
     formatPkt, isPktToday, pktHourMinute, pktDayKey, pktSlotToUtcISO, isPktSlotPast,
     pktMonthGridKeys, pktWeekDayKeys, shiftMonth, pktToday, dayOfMonth, pktMaxDate, BOOKING_HORIZON_DAYS,
@@ -2573,6 +2574,14 @@ export const APPTS_THEME_CSS = `[data-appts-ws]{height:100%;box-sizing:border-bo
 [data-appts-ws] .lc-needs{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;color:#e8b84b;background:rgba(232,184,75,.12);border:1px solid rgba(232,184,75,.4)}
 [data-appts-ws] .lc-prop{margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:10px 12px;border-radius:12px;border:1px solid rgba(106,221,235,.35);background:rgba(106,221,235,.08);font-size:13px;color:var(--ink)}
 [data-appts-ws] .lc-prop-acts{display:flex;gap:8px}
+[data-appts-ws] .lc-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+[data-appts-ws] .lc-pills:empty{display:none}
+[data-appts-ws] .lc-pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+[data-appts-ws] .lc-pill:hover{border-color:var(--hover-line)}
+[data-appts-ws] .lc-pill svg{color:var(--muted)}
+[data-appts-ws] .lc-pill.prop{border-color:rgba(106,221,235,.5);background:rgba(106,221,235,.12)}
+[data-appts-ws] .lc-pill.prop.theirs{border-color:rgba(232,184,75,.6);background:rgba(232,184,75,.14)}
+[data-appts-ws] .ld-text{white-space:pre-wrap;line-height:1.6;font-size:14px;color:var(--ink)}
 [data-appts-ws] .ad-prop{padding:10px 12px;border-radius:12px;border:1px solid rgba(106,221,235,.35);background:rgba(106,221,235,.08);font-size:13px;color:var(--ink)}
 @keyframes lcFlash{0%,60%{box-shadow:0 0 0 2px #6addeb,0 0 26px rgba(106,221,235,.45)}100%{box-shadow:none}}
 [data-appts-ws] .lc.case-meet{border-left:4px solid #5ab3ff;padding-left:17px}
@@ -2771,22 +2780,15 @@ function LawyerApptCard({ apt, now, clashes, caseTitle, gates, on, engagement = 
                         : <span title={apt.caseId && !caseTitle ? "This case is the client's; you can open it once they hire you" : undefined}><Icon d={I.fileText} size={14} />{apt.caseId ? (caseTitle || "Client's case") : "General consultation"}</span>}
                 </div>
                 {apt.note && <p className="lc-note" title={apt.note}>“{apt.note}”</p>}
-                {/* What the client shared, on the card the lawyer decides from. */}
-                <ClientSummary apt={apt} />
+                {/* What the client shared, and a proposed new time: a small
+                    button each that opens a popup (2026-12-09). Shown in full
+                    on the card, the client's long text pushed the whole row
+                    out of shape. */}
+                <div className="lc-pills">
+                    <ClientSummary apt={apt} compact />
+                    {apt.status === "Upcoming" && apt.proposal && on.proposal && <ProposalPill apt={apt} on={on} />}
+                </div>
                 <ClientFiles apt={apt} />
-                {apt.status === "Upcoming" && apt.proposal && on.proposal && (
-                    <div className="lc-prop" data-proposal={apt.proposal.by}>
-                        <span><b>{apt.proposal.by === "lawyer" ? "You proposed" : `${String(apt.client || "The client").split(" ")[0]} proposed`}</b> moving it to {formatPkt(apt.proposal.scheduled_at, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{apt.proposal.note ? ` — “${apt.proposal.note}”` : ""}. The current time stands until it is accepted.</span>
-                        <span className="lc-prop-acts">
-                            {apt.proposal.by === "lawyer"
-                                ? <button type="button" className="ad-btn lc-btn" data-withdraw-proposal onClick={() => on.proposal("withdraw", apt)}>Withdraw</button>
-                                : <>
-                                    <button type="button" className="ad-btn lc-btn" data-decline-proposal onClick={() => on.proposal("decline", apt)}>Decline</button>
-                                    <button type="button" className="ad-btn primary lc-btn" data-accept-proposal onClick={() => on.proposal("accept", apt)}>Accept new time</button>
-                                </>}
-                        </span>
-                    </div>
-                )}
                 {apt.status === "Pending" && apt.timeSuggestion?.options?.length > 0 && (
                     <p className="lc-note" data-suggested-times style={{ fontStyle: "normal" }}>
                         <b>You suggested:</b> {apt.timeSuggestion.options.map(o => formatPkt(o, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })).join(" · ")} — waiting for {String(apt.client || "the client").split(" ")[0]} to pick one.
@@ -2955,14 +2957,88 @@ function AcceptDialog({ apt, clashes, caseTitle, onClose, onConfirm }) {
 
 /* What the client CHOSE to share for this appointment (2026-10-19): their
  * approved summary snapshot. The server decides; this only shows it. */
-function ClientSummary({ apt }) {
+/* A popup over the workspace, for the list card's small buttons. Portaled to
+ * the workspace root so no card layout can clip it. */
+function CardPopup({ title, sub, initials, onClose, children, actions = null }) {
+    useEffect(() => {
+        const esc = e => { if (e.key === "Escape") onClose(); };
+        window.addEventListener("keydown", esc);
+        return () => window.removeEventListener("keydown", esc);
+    }, [onClose]);
+    const root = typeof document !== "undefined" ? document.querySelector("[data-appts-ws]") : null;
+    const body = (
+        <div className="ld-backdrop" onClick={onClose}>
+            <div role="dialog" aria-modal="true" aria-label={title} className="ld-card" onClick={e => e.stopPropagation()}>
+                <div className="ld-head">
+                    {initials && <div className="lc-av" aria-hidden="true">{initials}</div>}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <h2>{title}</h2>
+                        {sub && <small>{sub}</small>}
+                    </div>
+                    <button type="button" className="ad-x" aria-label="Close" onClick={onClose}>✕</button>
+                </div>
+                <div className="ld-body">{children}</div>
+                {actions && <div className="ld-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "14px 22px", borderTop: "1px solid var(--line)" }}>{actions}</div>}
+            </div>
+        </div>
+    );
+    return root ? createPortal(body, root) : body;
+}
+
+/* A proposed new time on a confirmed appointment: a button on the card, the
+ * details and the answer in a popup (2026-12-09). */
+function ProposalPill({ apt, on }) {
+    const [open, setOpen] = useState(false);
+    const p = apt.proposal;
+    const mine = p.by === "lawyer";
+    const first = String(apt.client || "The client").split(" ")[0];
+    const when = formatPkt(p.scheduled_at, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const act = kind => { setOpen(false); on.proposal(kind, apt); };
+    return (<>
+        <button type="button" className={`lc-pill prop${mine ? "" : " theirs"}`} data-proposal={p.by} data-proposal-open onClick={() => setOpen(true)}>
+            <Icon d={I.calendar} size={14} />{mine ? "You proposed a new time" : `${first} proposed a new time`}
+        </button>
+        {open && (
+            <CardPopup title={mine ? "Your proposed new time" : `${first} proposed a new time`} sub={apt.client} initials={apt.initials}
+                onClose={() => setOpen(false)}
+                actions={mine
+                    ? <button type="button" className="ad-btn" data-withdraw-proposal onClick={() => act("withdraw")}>Withdraw</button>
+                    : <>
+                        <button type="button" className="ad-btn" data-decline-proposal onClick={() => act("decline")}>Decline</button>
+                        <button type="button" className="ad-btn primary" data-accept-proposal onClick={() => act("accept")}>Accept new time</button>
+                    </>}>
+                <dl className="ld-rows">
+                    <div><dt>Now</dt><dd>{apt.at ? formatPkt(apt.at, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—"} PKT</dd></div>
+                    <div><dt>Proposed</dt><dd>{when} PKT</dd></div>
+                    {p.note && <div><dt>Note</dt><dd>“{p.note}”</dd></div>}
+                </dl>
+                <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>The current time stands until {mine ? `${first} accepts` : "you accept"} the new one.</p>
+            </CardPopup>
+        )}
+    </>);
+}
+
+function ClientSummary({ apt, compact = false }) {
     const [s, setS] = useState(null);
     useEffect(() => {
         let alive = true;
         readSharedSummary(apt.id).then(({ data }) => { if (alive) setS(data || null); });
         return () => { alive = false; };
     }, [apt.id, apt.status]);
+    const [open, setOpen] = useState(false);
     if (!s?.shared) return null;
+    if (compact) {
+        return (<>
+            <button type="button" className="lc-pill" data-client-summary-open onClick={() => setOpen(true)}>
+                <Icon d={I.fileText} size={14} />Client's summary
+            </button>
+            {open && (
+                <CardPopup title="Shared by the client" sub={apt.client} initials={apt.initials} onClose={() => setOpen(false)}>
+                    <div className="ld-text" data-client-summary>{s.text}</div>
+                </CardPopup>
+            )}
+        </>);
+    }
     return (
         <div className="ad-files" data-client-summary>
             <div className="ad-files-h">Shared by the client</div>
@@ -3871,8 +3947,9 @@ function AppointmentsScreen() {
 
     const canAccept = (apt) => startedAt(apt) !== null && now < startedAt(apt);
     const canNoShow = (apt) => startedAt(apt) !== null && now >= +startedAt(apt) + NO_SHOW_GRACE_MS;
+    // Met in the video room, even before the booked start (2026-12-10).
     const canComplete = (apt) => (endedAt(apt) !== null && now >= endedAt(apt))
-        || (apt.videoMet === true && startedAt(apt) !== null && now >= startedAt(apt));
+        || apt.videoMet === true;
 
     const whyNotAccept = (apt) => (canAccept(apt) ? undefined
         : startedAt(apt) === null ? "This appointment has no scheduled time"

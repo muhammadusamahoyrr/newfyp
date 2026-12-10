@@ -106,6 +106,10 @@ def captured(monkeypatch):
     # would only make the third assertion in a run depend on the first two.
     from app.core.rate_limit import limiter
     monkeypatch.setattr(limiter, "enabled", False, raising=False)
+    # The drafts-send route is behind lawyer authoring, off by default
+    # (2026-12-09); what is tested here is the IP it forwards.
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "agreements_lawyer_authoring_enabled", True, raising=False)
 
     def _recorder(name):
         async def _fn(**kwargs):

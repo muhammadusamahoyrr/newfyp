@@ -649,7 +649,7 @@ function DashboardPage() {
                     <div className="ds-row c5">
                         <Metric lead tone="mint" label="Agreements" value={agrCount(() => true)} icon="pen" />
                         <Metric tone="gold" label="Waiting on you" value={agrCount(onMe)} icon="clock" />
-                        <Metric tone="cyan" label="Waiting on others" value={agrCount(a => a.status === "pending" && !onMe(a))} icon="users" />
+                        <Metric tone="cyan" label="Waiting on others" value={agrCount(a => a.status === "pending" && !a.expired && !onMe(a))} icon="users" />
                         <Metric tone="mint" label="Fully signed" value={agrCount(a => a.status === "executed")} icon="check" />
                         <Metric tone="red" label="Cancelled" value={agrCount(a => a.status === "cancelled")} icon="alert" />
                     </div>
@@ -659,7 +659,7 @@ function DashboardPage() {
                         </ChartCard>
                         <ChartCard title="Agreements by status" sub="Where each agreement stands">
                             <VBars onTip={setTip} rows={[
-                                { label: "On you", value: num(agrCount(onMe)), tone: "gold" }, { label: "On others", value: num(agrCount(a => a.status === "pending" && !onMe(a))), tone: "blue" },
+                                { label: "On you", value: num(agrCount(onMe)), tone: "gold" }, { label: "On others", value: num(agrCount(a => a.status === "pending" && !a.expired && !onMe(a))), tone: "blue" },
                                 { label: "Signed", value: num(agrCount(a => a.status === "executed")), tone: "mint" }, { label: "Cancelled", value: num(agrCount(a => a.status === "cancelled")), tone: "red" }]} />
                         </ChartCard>
                     </div>

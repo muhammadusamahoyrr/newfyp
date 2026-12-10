@@ -455,6 +455,10 @@ class Settings(BaseSettings):
     # Turning it on requires counsel-reviewed templates first
     # (AGREEMENTS_PRODUCT_PLAN.md D1 / Phase 4.3), not just a deployment.
     agreements_diy_builder_enabled: bool = False
+    # Lawyers writing agreements in the app (the /agreements/drafts routes).
+    # Off: only authors write wording, and lawyers do not author (2026-12-09).
+    # It was off only in the frontend, so the routes still answered.
+    agreements_lawyer_authoring_enabled: bool = False
 
     english_ocr_enabled: bool = False
     # Identifier of the reviewed benchmark/evidence used to approve production

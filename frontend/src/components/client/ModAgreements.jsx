@@ -25,7 +25,7 @@ import { onNotification, matterHref } from "@/lib/notificationTarget.js";
 import { useClientRouter } from "./clientNav.js";
 import { isDraftCase, isEndedCase } from "@/lib/caseStatus.js";
 import { AGREEMENT_TEMPLATES } from "./agreementTemplates.js";
-import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement, getAgreementPrefill, requestAgreementAmendment } from "@/lib/api.js";
+import { getCase, listCases, listEngagements, previewAgreementBody, createAgreement, getAgreement, signAgreement, declineAgreement, listAgreements, searchLawyers, downloadExecutedAgreement, idempotencyKey, reissueAgreementInvitation, archiveAgreement, unarchiveAgreement, getAgreementPrefill, requestAgreementAmendment, withdrawAgreement } from "@/lib/api.js";
 
 /* ══════════════════════════════════════════════════════
    MODULE: AGREEMENTS — 5-Step Wizard
@@ -1651,12 +1651,18 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                         </div>
                         {/* Soft brand tint, no border: an "add" action, in the
                             same colour as each lawyer's "+ Add" (2026-11-25). */}
+                        {followup ? (
+                            <div data-signers-locked style={{ fontSize: 12.5, color: t.textMuted, maxWidth: 260, textAlign: "right" }}>
+                                A revision or amendment goes to the same people as the original.
+                            </div>
+                        ) : (
                         <Btn onClick={addEmailSigner} disabled={signers.length >= MAX_SIGNERS} data-invite-email className="ag-tint"
                             style={{ height: 38, padding: "0 18px", borderRadius: 999, gap: 8, fontSize: 13, fontWeight: 700, border: 0,
                                 background: "var(--brand-soft, rgba(62,224,161,.13))", color: "var(--brand-text, #5EE6B0)",
                                 opacity: signers.length >= MAX_SIGNERS ? 0.5 : 1 }}>
                             <LIcon name="mail" size={16} stroke={2} /> Invite by email
                         </Btn>
+                        )}
                     </div>
 
                     {/* Chosen signers */}
@@ -1710,12 +1716,12 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                                 }}>
                                     <div>
                                         <div style={{ fontSize: 11.5, fontWeight: 700, color: t.textMuted, textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: 4 }}>Full name</div>
-                                        <Input value={sg.name} maxLength={200} placeholder="Their name"
+                                        <Input value={sg.name} maxLength={200} placeholder="Their name" readOnly={!!followup}
                                             onChange={e => updateSigner(i, { name: e.target.value })} />
                                     </div>
                                     <div>
                                         <div style={{ fontSize: 11.5, fontWeight: 700, color: t.textMuted, textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: 4 }}>Email address</div>
-                                        <Input value={sg.email} placeholder="signer@example.com"
+                                        <Input value={sg.email} placeholder="signer@example.com" readOnly={!!followup}
                                             onChange={e => updateSigner(i, { email: e.target.value })} />
                                     </div>
                                 </div>
@@ -1752,7 +1758,7 @@ const PageCreate = ({ template, onNavigate, onDone, matter: startMatter = null, 
                         </div>
                     )}
 
-                    {signers.length < MAX_SIGNERS && (
+                    {!followup && signers.length < MAX_SIGNERS && (
                         <>
                             <div style={{ fontSize: 12, fontWeight: 700, color: t.textMuted, textTransform: "uppercase", letterSpacing: "0.7px", margin: "18px 0 8px" }}>
                                 Or choose a registered lawyer
@@ -2433,7 +2439,7 @@ const RowMenu = ({ agreement, archivedView, onOpen, onDownload, onArchive, onUna
     );
 };
 
-const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId = null, onFollowup = null }) => {
+const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId = null, onFollowup = null, onFocusClear = null }) => {
     const t = useTheme();
     const toast = useToast();
     const { user } = useAuth();
@@ -2524,8 +2530,30 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
         const token = ++liveSeq.current;
         const { data } = await getAgreement(id);
         if (token !== liveSeq.current) return;
-        if (data && viewingRef.current?.id === id) setViewing(mapAgreement(data, user?._id));
+        if (data && viewingRef.current?.id === id) { setViewing(mapAgreement(data, user?._id)); applyDoc(data); }
     }), [user?._id]);
+    // The open document's follow-ups, decline and expiry, from a fresh read
+    // (2026-12-09): a new amendment request or a decline by another party only
+    // showed after reopening.
+    const applyDoc = (data) => setDoc(d => (d ? { ...d, followups: data.followups || [], amendments: data.amendment_requests || [],
+        declined: data.declined || null, expiresAt: data.expires_at || null } : d));
+    const refreshOpen = async (id) => {
+        const { data } = await getAgreement(id);
+        if (data && viewingRef.current?.id === id) { setViewing(mapAgreement(data, user?._id)); applyDoc(data); }
+        reload?.();
+    };
+    // #12: the sender withdraws an agreement still waiting (2026-12-09).
+    const [withdrawBusy, setWithdrawBusy] = useState(false);
+    const doWithdraw = async () => {
+        if (!viewing || withdrawBusy) return;
+        if (typeof window !== "undefined" && !window.confirm("Withdraw this agreement? Nobody will be able to sign it. You can revise it and send it again.")) return;
+        setWithdrawBusy(true);
+        const { error } = await withdrawAgreement(viewing.id);
+        setWithdrawBusy(false);
+        if (error) toast.show("❌ " + (error.message || "Could not withdraw the agreement"), "danger");
+        else toast.show("Agreement withdrawn.", "success");
+        await refreshOpen(viewing.id);
+    };
 
     /* Open a row: fetch the document, never trust the row. Sign and decline
        are gated on this having succeeded, so a failed load cannot leave
@@ -2673,6 +2701,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
     const needMine = agmts.filter(a => a.needsMySig).length;
 
     const closeView = () => {
+        onFocusClear?.();
         openSeq.current += 1; setViewing(null); setDoc(null);
         setSignOpen(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null);
         setDeclineOpen(false); setDeclineReason(""); setSignConsent(false);
@@ -2694,7 +2723,7 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
         const { data, error } = await signAgreement(
             viewing.id, adopted.method, adopted.data, true);
         setSignBusy(false);
-        if (error) { toast.show("❌ " + (error.message || "Failed to sign"), "danger"); return; }
+        if (error) { toast.show("❌ " + (error.message || "Failed to sign"), "danger"); await refreshOpen(viewing.id); return; }
         // The window stays open and says so (like the lawyer side): the
         // header behind it takes the server's answer, not the old Pending.
         setDoneInfo({ executed: data?.status === "executed" });
@@ -2927,7 +2956,8 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                 const others = (viewing.parties || []).filter(p => p.user_id !== myId);
                 const waitingFor = others.filter(p => !p.signed);
                 const statusLine = viewing.rawStatus === "executed" ? "Signed by everyone"
-                    : viewing.rawStatus === "cancelled" ? "Declined — this agreement has ended"
+                    : viewing.rawStatus === "cancelled" ? (viewing.declined?.kind === "withdrawn" ? "Withdrawn — this agreement has ended"
+                        : viewing.declined?.kind === "cancelled" ? "Cancelled — this agreement has ended" : "Declined — this agreement has ended")
                     : viewing.expired ? "Expired — it can no longer be signed. Ask the sender for a new one if you still need it."
                     : viewing.needsMySig ? `From ${names(others) || "the other party"} — waiting for your signature`
                     : waitingFor.length ? `You signed — waiting for ${names(waitingFor)}` : "Waiting for the other signatures";
@@ -3003,7 +3033,10 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                         background: `${t.danger || "#FF6B7A"}14`, border: `1px solid ${t.danger || "#FF6B7A"}45`,
                                     }}>
                                         <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}>
-                                            {viewing.declined.by_user_id && viewing.declined.by_user_id === user?._id
+                                            {viewing.declined.kind === "cancelled" ? "Cancelled because the engagement or case ended"
+                                                : viewing.declined.kind === "withdrawn"
+                                                ? (viewing.declined.by_user_id === user?._id ? "You withdrew this agreement" : `Withdrawn by ${viewing.declined.by_name || "the sender"}`)
+                                                : viewing.declined.by_user_id && viewing.declined.by_user_id === user?._id
                                                 ? "You declined this agreement"
                                                 : `Declined by ${viewing.declined.by_name || "a party"}`}
                                             {viewing.declined.at ? ` on ${new Date(viewing.declined.at).toLocaleDateString("en-GB", AG_PKT_DAY)}` : ""}
@@ -3025,12 +3058,33 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                             write in the app, so on theirs the party may
                                             (2026-12-09). */}
                                         {(viewing.createdBy === user?._id || doc?.authorIsLawyer) && DIY_BUILDER_ENABLED
+                                            && viewing.declined.kind !== "cancelled"
                                             && !(doc?.followups || []).length && (
                                             <button type="button" data-revise-resend disabled={followBusy} onClick={() => startFollowup("revise")}
                                                 style={{ ...mint, height: 36, fontSize: 13, marginTop: 10 }}>
                                                 {followBusy ? "Opening…" : "Revise & resend"}
                                             </button>
                                         )}
+                                    </div>
+                                )}
+
+                                {/* The sender's own exits (2026-12-09): withdraw one still
+                                    waiting, send an expired one again. */}
+                                {viewing.createdBy === user?._id && viewing.rawStatus === "pending" && (
+                                    <div data-sender-actions style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: t.textMuted }}>
+                                        {viewing.expired ? (<>
+                                            <span style={{ flex: 1, minWidth: 200 }}>It expired before everyone signed. You can send it again.</span>
+                                            {DIY_BUILDER_ENABLED && !(doc?.followups || []).length && (
+                                                <button type="button" data-resend-expired disabled={followBusy} onClick={() => startFollowup("revise")}
+                                                    style={{ ...mint, height: 36, fontSize: 13 }}>{followBusy ? "Opening…" : "Send it again"}</button>
+                                            )}
+                                        </>) : (<>
+                                            <span style={{ flex: 1, minWidth: 200 }}>Sent to the wrong person, or a mistake in it? You can withdraw it.</span>
+                                            <button type="button" data-withdraw-agreement disabled={withdrawBusy} onClick={doWithdraw}
+                                                style={{ ...chipBtn, height: 36, fontSize: 13, background: t.danger || "#E5484D", color: "#fff" }}>
+                                                {withdrawBusy ? "Withdrawing…" : "Withdraw"}
+                                            </button>
+                                        </>)}
                                     </div>
                                 )}
 
@@ -3292,9 +3346,9 @@ const PageAllAgreements = ({ onNavigate, initialFilter = "All", focusAgreementId
                                         <div data-change-rows style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
                                             {changeRows.map((r, i) => (
                                                 <div key={i} style={{ display: "flex", gap: 8 }}>
-                                                    <Input placeholder="Clause (optional)" value={r.clause} maxLength={200}
+                                                    <Input placeholder="Clause (optional)" value={r.clause} maxLength={120}
                                                         onChange={e => setChangeRows(rows => rows.map((x, j) => j === i ? { ...x, clause: e.target.value } : x))} style={{ width: 160 }} />
-                                                    <Input placeholder="What should change" value={r.request} maxLength={1000}
+                                                    <Input placeholder="What should change" value={r.request} maxLength={600}
                                                         onChange={e => setChangeRows(rows => rows.map((x, j) => j === i ? { ...x, request: e.target.value } : x))} style={{ flex: 1 }} />
                                                     {changeRows.length > 1 && (
                                                         <button type="button" aria-label="Remove this change" onClick={() => setChangeRows(rows => rows.filter((_, j) => j !== i))} style={neutral}>✕</button>
@@ -3511,6 +3565,18 @@ function ModAgreements() {
                             matter={caseParam ? matterState.matter : null} onBackToMatter={backToMatter} />
                     )}
                     {page === "all" && <PageAllAgreements key={allFilter} onNavigate={navigate} initialFilter={allFilter} focusAgreementId={focusId || agreementParam}
+                        onFocusClear={() => {
+                            // Opened from a link once (2026-12-09): it kept reopening
+                            // on every visit to the list, and after Revise & resend.
+                            setFocusId(null);
+                            if (typeof window !== "undefined") {
+                                const u = new URL(window.location.href);
+                                if (u.searchParams.has("agreement")) {
+                                    u.searchParams.delete("agreement");
+                                    window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+                                }
+                            }
+                        }}
                         onFollowup={(pre) => { setFollowup(pre); setPage("create"); }} />}
                 </div>
             </div>

@@ -58,6 +58,9 @@ export function agreementStatusLine(a, myId) {
         const d = a.declined || a.raw?.declined;
         if (d?.kind === "declined") return `Declined by ${d.by_name || "a party"}${d.reason ? ` — “${d.reason}”` : ""}`;
         if (d?.kind === "changes_requested") return `${d.by_name || "A party"} asked for changes`;
+        // Withdrawn by the sender, or ended with the engagement / case (2026-12-09).
+        if (d?.kind === "withdrawn") return `Withdrawn by ${d.by_name || "the sender"}${d.reason ? ` — “${d.reason}”` : ""}`;
+        if (d?.kind === "cancelled") return `Cancelled${d.reason ? ` — ${d.reason}` : ""}`;
         return "Declined or cancelled";
     }
     if (a.expired) return "Expired — it can no longer be signed";
@@ -343,13 +346,18 @@ export function AgreementsPage() {
     const [summary, setSummary] = useState({ rows: [], total: 0, ready: false });
     const [summarySeq, setSummarySeq] = useState(0);
 
+    const [loadError, setLoadError] = useState(null);
     const reload = useCallback(() => {
         // 3F: the response is a page, not a bare array. Reading `data.items`
         // rather than `data` -- an `Array.isArray(data)` check would now be
         // false for every successful response and the screen would render
         // "no agreements" to someone who has forty.
         listAgreements({ page, page_size: PAGE_SIZE, status: statusFilter })
-            .then(({ data }) => {
+            .then(({ data, error }) => {
+                // A failed read said "Nothing is waiting for your signature"
+                // (2026-12-09) -- false when something was.
+                if (error) { setLoadError(error.message || "Your agreements could not be loaded."); setLoading(false); return; }
+                setLoadError(null);
                 const rows = data?.items;
                 if (Array.isArray(rows)) {
                     const mapped = rows.map(a => mapAgreement(a, user?._id));
@@ -361,13 +369,16 @@ export function AgreementsPage() {
                     setPages(data.pages ?? 1);
                 }
                 setLoading(false);
-            }).catch(() => setLoading(false));
+            }).catch(() => { setLoadError("Your agreements could not be loaded."); setLoading(false); });
     }, [user?._id, page, statusFilter]);
     useEffect(() => { reload(); }, [reload]);
     // The other side signing, declining or sending moves this page too
     // (2026-12-09): rows and counts stayed as they were until reopened.
     useEffect(() => onNotification(n => {
-        if (String(n?.type || "").startsWith("agreement_")) { reload(); setSummarySeq(s => s + 1); }
+        if (String(n?.type || "").startsWith("agreement_")) {
+            reload(); setSummarySeq(s => s + 1);
+            refreshActiveRef.current?.(n?.payload?.agreement_id);
+        }
     }), [reload]);
     useEffect(() => { setReadToEnd(false); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); }, [active?.id]);
     useEffect(() => { if (!doc || doc.loading) return undefined; const id = setTimeout(checkRead, 0); return () => clearTimeout(id); }, [doc, checkRead]);
@@ -444,6 +455,14 @@ export function AgreementsPage() {
     const dropOpen = () => { focusSeq.current += 1; openSeq.current += 1; setActive(null); setDoc(null); setSignConsent(false); setDeclineOpen(false); setDeclineReason(""); setSignOpen(false); setGateDone(false); setAdopted(null); setMenuOpen(false); setDoneInfo(null); setChangeDlg(null); };
     const activeRef = useRef(null);
     activeRef.current = active;
+    // The open agreement, re-read (2026-12-09): a decline or expiry by
+    // someone else left "Finish" on screen until the window was closed.
+    const refreshActiveRef = useRef(null);
+    refreshActiveRef.current = async (id) => {
+        if (!id || activeRef.current?.id !== id) return;
+        const { data } = await getAgreement(id);
+        if (data && activeRef.current?.id === id) setActive(mapAgreement(data, user?._id));
+    };
 
     const myId = user?._id;
     useEffect(() => {
@@ -497,6 +516,7 @@ export function AgreementsPage() {
             // Where it stands now (2026-12-09): a declined or expired one kept
             // saying "Review & sign".
             reload(); setSummarySeq(n => n + 1);
+            refreshActiveRef.current?.(active.id);
             return;
         }
         // Step 4: the window stays open on "You're all set" (or, when someone
@@ -667,6 +687,11 @@ export function AgreementsPage() {
                 </div>
                 {loading ? (
                     <div className="al-empty">Loading agreements…</div>
+                ) : loadError ? (
+                    <div className="al-empty" role="alert" data-agreements-error>
+                        {loadError}{" "}
+                        <Btn onClick={() => { setLoading(true); reload(); }}>Try again</Btn>
+                    </div>
                 ) : shown.length === 0 ? (
                     <div className="al-empty">{q ? <>Nothing matches &ldquo;{query.trim()}&rdquo; here.</> : current.empty}</div>
                 ) : shown.map(a => {

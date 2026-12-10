@@ -1055,7 +1055,11 @@ async def _convert_claimed_intake(
         evidence_files=intake.get("evidence_files") or [],
         form_facts=intake_forms.form_facts(ai_case_type, subtype, form_answers),
     )
-    sections = [base_description, *ledger_sections(understanding)]
+    # Two texts from one ledger (2026-12-09): the case description people read
+    # gets plain labels; the analysis keeps the model's instructions.
+    people_ledger = ledger_sections(understanding, for_people=True)
+    model_ledger = ledger_sections(understanding)
+    sections = [base_description, *people_ledger]
 
     readiness = None
     # Only answers for documents on the CURRENT list: answers given for another
@@ -1106,6 +1110,8 @@ async def _convert_claimed_intake(
         sections.append(f"Additional notes:\n{notes}")
 
     description = "\n\n".join(s for s in sections if s)
+    analysis_input = "\n\n".join(
+        s for s in [base_description, *model_ledger, *sections[1 + len(people_ledger):]] if s)
 
     case_data = {
         # The client's pick when they chose a category card; otherwise the
@@ -1131,6 +1137,9 @@ async def _convert_claimed_intake(
         # client is the plaintiff in this matter" would read as generated.
         "title":                _case_title(base_description) or description[:80],
         "description":          description,
+        # What the analysis reads (the ledger with the model's instructions);
+        # kept for a retry, never shown.
+        "analysis_input":       analysis_input,
         "intake_id":            intake["_id"],
         # Carried onto the case so downstream work — matching, drafting, the
         # lawyer's own view — can see which side the client is on and what they
@@ -1220,7 +1229,7 @@ async def _convert_claimed_intake(
 
     # Run AI structured analysis using the AI-verified case type
     ai_data = await _run_intake_ai(
-        query=description,
+        query=analysis_input,
         case_type=ai_case_type,
         province=step1.get("province", "federal"),
         session_id=token,
@@ -1393,7 +1402,7 @@ async def retry_analysis(token: str, client_id: str, language: str = "en") -> di
                         if retry_sub else None),
         )
         ai_data = await _run_intake_ai(
-            query=case.get("description") or "",
+            query=case.get("analysis_input") or case.get("description") or "",
             case_type=case.get("case_type") or "civil",
             province=case.get("province") or "federal",
             session_id=token,

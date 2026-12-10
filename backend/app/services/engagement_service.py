@@ -912,6 +912,13 @@ async def release_for_deactivated_lawyer(lawyer_id: str) -> int:
         except Exception:  # noqa: BLE001
             logger.exception("releasing engagement %s of deactivated lawyer %s failed",
                              row["_id"], lawyer_id)
+    # Their pending agreements with no engagement behind them (2026-12-09):
+    # one they had signed could still be signed into force.
+    try:
+        from app.services.agreement_service import cancel_pending_for_user
+        await cancel_pending_for_user(lawyer_id, reason=reason, source="account_deactivated")
+    except Exception:  # noqa: BLE001
+        logger.exception("cancelling agreements of deactivated lawyer %s failed", lawyer_id)
     return done
 
 
@@ -950,6 +957,18 @@ async def _end_relationship_extras(eng: dict, *, code: str, body: str, close_fil
             case_id=eng.get("case_id"), engagement_id=eng["_id"])
     except Exception:  # noqa: BLE001
         logger.exception("engagement %s: ending its document reviews failed", eng.get("_id"))
+    # And the agreements still waiting between them on the case (2026-12-09),
+    # as termination does: they sat unsignable for 90 days.
+    if not close_files:
+        try:
+            from app.services.agreement_service import cancel_pending_for_relationship
+            await cancel_pending_for_relationship(
+                None, case_id=eng.get("case_id"), client_id=eng["client_id"],
+                lawyer_id=eng["lawyer_id"], actor_id="system",
+                reason="The engagement was completed.", source="engagement_completed",
+                now=now, engagement_id=eng["_id"])
+        except Exception:  # noqa: BLE001
+            logger.exception("engagement %s: cancelling its pending agreements failed", eng.get("_id"))
 
 
 async def terminate_engagement(engagement_id: str, user_id: str, reason: str) -> dict:

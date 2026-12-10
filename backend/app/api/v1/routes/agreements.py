@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from app.core.client_ip import client_ip, ip_is_verifiable
 from app.core.config import settings
@@ -70,6 +71,13 @@ async def create_agreement(
         raise HTTPException(status_code=422, detail={
             "code": "missing_idempotency_key",
             "message": "The Idempotency-Key header is required."})
+    # The builder is the CLIENT's (2026-12-09). Any account could call it: a
+    # lawyer -- even one whose verification was removed -- wrote, signed and
+    # sent an agreement, though lawyers do not author in the app.
+    if current_user.get("role") != "client":
+        raise HTTPException(status_code=403, detail={
+            "code": "clients_only",
+            "message": "Only clients write and send agreements in the app."})
     return await agreement_service.create_and_send_agreement(
         title=body.title,
         body_html=body.body_html,
@@ -320,6 +328,21 @@ async def sign_agreement(
     )
 
 
+class _WithdrawBody(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{agreement_id}/withdraw", response_model=AgreementOut)
+async def withdraw_agreement(
+    agreement_id: str,
+    body: _WithdrawBody | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """The sender takes back an agreement still waiting for signatures (2026-12-09)."""
+    return await agreement_service.withdraw_agreement(
+        agreement_id, current_user["_id"], (body.reason if body else None))
+
+
 @router.post("/{agreement_id}/decline", response_model=AgreementOut)
 async def decline_agreement(
     agreement_id: str,
@@ -422,11 +445,20 @@ async def revoke_invitation(
 # case relationship (D2) on BOTH create and send, because drafting and sending
 # are separated in time and either can lapse in between.
 
+def _require_lawyer_authoring() -> None:
+    """Lawyer authoring is off (2026-12-09): it was off only in the frontend."""
+    if not settings.agreements_lawyer_authoring_enabled:
+        raise HTTPException(status_code=403, detail={
+            "code": "lawyer_authoring_off",
+            "message": "Lawyers do not write agreements in the app."})
+
+
 @router.post("/drafts", response_model=AgreementOut, status_code=201)
 async def create_draft(
     body: DraftCreate,
     current_user: dict = Depends(require_lawyer),
 ):
+    _require_lawyer_authoring()
     return await agreement_service.create_draft(
         title=body.title,
         body_html=body.body_html,
@@ -477,6 +509,7 @@ async def sign_and_send_draft(
     current_user: dict = Depends(require_lawyer),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
+    _require_lawyer_authoring()
     """Sign and send in ONE call.
 
     The parked wizard did this in two -- create, then sign -- and a failure

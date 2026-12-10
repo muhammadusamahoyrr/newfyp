@@ -139,7 +139,11 @@ async def _send(world, parties):
     with `by_alias=True`, and `AgreementOut.id` is aliased from `_id`. The
     frontend reads `a.id || a._id` for exactly this reason.
     """
-    async with _as(world["lawyer"]) as http:
+    # Only clients send through the builder (2026-12-09): the client sends,
+    # and the case's lawyer stands where the tests name the client.
+    parties = [{"user_id": world["lawyer"]} if p.get("user_id") == world["client"] else p
+               for p in parties]
+    async with _as(world["client"], "client") as http:
         r = await http.post("/agreements",
                             headers={"Idempotency-Key": secrets.token_urlsafe(12)},
                             json={"title": "Retainer",
@@ -257,7 +261,8 @@ async def test_a_registered_signer_is_notified_instead(world):
         {"payload.data.agreement_id": body["_id"]}).to_list(None)
     recipients = {e["payload"]["recipient_id"] for e in parked}
 
-    assert recipients == {world["client"]}, (
+    # The client sends now (2026-12-09), so the registered signer is the lawyer.
+    assert recipients == {world["lawyer"]}, (
         "the registered signer must be notified, the creator must not be, and "
         f"the invited signer has no account to notify; got {recipients}")
 
@@ -294,7 +299,7 @@ async def test_a_second_invited_signer_needs_a_slot_the_client_does_not_hold(wor
     allows a party to be ADDED, never swapped out, and that is what this
     refusal is -- not a limitation of invitations.
     """
-    async with _as(world["lawyer"]) as http:
+    async with _as(world["client"], "client") as http:   # only clients send (2026-12-09)
         r = await http.post("/agreements",
                             headers={"Idempotency-Key": secrets.token_urlsafe(12)},
                             json={"title": "Retainer",

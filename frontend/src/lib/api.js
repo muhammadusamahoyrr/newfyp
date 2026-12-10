@@ -2001,6 +2001,14 @@ export async function signAgreement(agreement_id, method, signature_data, consen
 // reach. A legal product that lets someone commit but not refuse is one-sided.
 //
 // `reason` is optional and bounded at 2000 chars server-side (AgreementDecline).
+/* The sender takes back an agreement still waiting for signatures (2026-12-09). */
+export async function withdrawAgreement(agreement_id, reason = null) {
+  return apiFetch(`/agreements/${encodeURIComponent(agreement_id)}/withdraw`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: (typeof reason === 'string' && reason.trim()) || null }),
+  });
+}
+
 export async function declineAgreement(agreement_id, reason = null, changes = null) {
   const trimmed = typeof reason === 'string' ? reason.trim() : '';
   return apiFetch(`/agreements/${agreement_id}/decline`, {

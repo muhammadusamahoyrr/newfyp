@@ -842,6 +842,11 @@ async def end_case(case_id: str, status: str, reason: str,
             {"$set": {"status": "cancelled", "cancelled_by": "support",
                       "updated_at": now, "responded_at": now}},
             session=session)
+        # Agreements still waiting on the case end with it (2026-12-09).
+        from app.services.agreement_service import cancel_pending_on_case
+        await cancel_pending_on_case(
+            session, case_id=case_id, actor_id=str((actor or {}).get("_id") or "support"),
+            reason=f"The case was {status} by support.", source="case_ended", now=now)
         return await support_cancellations.cancel_upcoming(
             {"case_id": case_id}, code="case_ended_by_support",
             reason=f"The case was {status} by support", session=session, now=now)

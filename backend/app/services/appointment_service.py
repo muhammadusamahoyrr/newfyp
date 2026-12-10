@@ -1165,7 +1165,7 @@ async def complete_appointment(
     # alone allows completion, as it always has.
     now = datetime.now(timezone.utc)
     if (not video_met(appt) and str(appt.get("mode")) == "video"
-            and _as_utc(appt["scheduled_at"]) <= now < _as_utc(appt["end_at"])):
+            and now < _as_utc(appt["end_at"])):
         from app.services import appointment_video
         if await appointment_video.verify_attendance(appt, now=now):
             appt = await _load_for_actor(appt_id, lawyer_id, "lawyer")

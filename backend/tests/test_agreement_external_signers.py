@@ -470,6 +470,12 @@ async def test_declining_beside_two_invited_signers_is_not_a_500(world):
     from app.services import agreement_service
 
     doc, _tokens = await _caseless_with_two_guests()
+    # A party who signed can no longer decline (2026-12-09), and the sender
+    # signs at send: the sender's slot is unsigned here so the decline this
+    # test is about (two invited parties beside it) can happen.
+    from app.db.collections import get_agreements_col
+    await get_agreements_col().update_one({"_id": doc["_id"], "parties.user_id": LAWYER},
+                                          {"$set": {"parties.$.signed": False}})
     await agreement_service.decline_agreement(
         agreement_id=doc["_id"], user_id=LAWYER, reason="Changed my mind",
         ip_address=None)

@@ -142,7 +142,9 @@ def timing_error(
             "This appointment time has already passed and can no longer be "
             "confirmed. Cancel it instead."
         )
-    if target is COMPLETED and now < end_at and not (met and now >= scheduled_at):
+    # A meeting both joined in its video room may be completed even before its
+    # booked start (2026-12-10): they met early, and it took place.
+    if target is COMPLETED and now < end_at and not met:
         # Completion is a statement about a consultation that finished. Before
         # the scheduled end there is nothing to report on yet.
         return (

@@ -65,6 +65,8 @@ def _public_case(case: dict | None) -> dict | None:
     case.pop("messages", None)
     case.pop("tasks", None)
     case.pop("case_embedding", None)
+    # The analysis prompt's copy of the description (2026-12-09): internal.
+    case.pop("analysis_input", None)
     case.pop("intake_conversion_owner", None)
     case.pop("intake_conversion_epoch", None)
     # The lawyer-facing AI summary, as it may be shown (batch 7): a summary
@@ -186,6 +188,8 @@ async def create_case(client_id: str, data: dict,
         "evidence_count",
         "intake_conversion_owner",
         "intake_conversion_epoch",
+        # The analysis prompt's copy of the description (2026-12-09).
+        "analysis_input",
         # Sub-type forms (2026-12-08): who chose the category, the AI's view
         # kept as a note, and the client's own form answers.
         "category_source",

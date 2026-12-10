@@ -244,7 +244,7 @@ async def join(appt_id: str, user: dict, now: datetime | None = None) -> dict:
 # participants with the `user_id` from their token, a join time and a duration.
 
 def _sessions_path(appt: dict) -> str:
-    since = int((_as_utc(appt["scheduled_at"]) - JOIN_MET_WINDOW).timestamp())
+    since = int((_as_utc(appt["scheduled_at"]) - JOIN_EARLY).timestamp())
     return f"/meetings?room={room_name(appt)}&timeframe_start={since}&limit=100"
 
 
@@ -270,7 +270,11 @@ def _overlap(appt: dict, lawyer: list, client: list) -> tuple[datetime, datetime
     """The first moment both were in the room together, inside the meeting's
     window (from 15 minutes before the start to 15 minutes after the end), as
     (lawyer's join, client's join) -- or None."""
-    lo = _as_utc(appt["scheduled_at"]) - JOIN_MET_WINDOW
+    # From the moment the room opens (2026-12-10, the user's choice): a lawyer
+    # and client who met early, in this appointment's own room, met. Before,
+    # only 15 minutes before the start counted, so an early call left no
+    # evidence -- it could not be completed and could even be marked a no-show.
+    lo = _as_utc(appt["scheduled_at"]) - JOIN_EARLY
     hi = _as_utc(appt["end_at"]) + AFTER_END
     for l_in, l_out in lawyer:
         for c_in, c_out in client:

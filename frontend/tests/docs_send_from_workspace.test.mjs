@@ -354,7 +354,8 @@ test("with no lawyer hired, the send page lists lawyers who review documents, wi
     assert.match(panel(p.container).textContent, /Get this document reviewed.*No meeting needed/s);
     const row = p.container.querySelector('[data-reviewer="LX"]');
     assert.ok(row, "no reviewer listed");
-    assert.match(row.textContent, /Hina Malik.*Family, Civil · Punjab.*9 yrs experience.*4\.6 · 12 reviews/s);
+    // One compact line since 2026-12-10: practice · place · years · ★ rating (reviews).
+    assert.match(row.textContent, /Hina Malik.*Family, Civil · Punjab · 9 yrs · ★ 4\.6 \(12\)/s);
     assert.match(row.textContent, /Rs 3,000.*48 hrs/s);
     // Nothing to hire, and no direct send: only a request.
     assert.equal(p.container.querySelector("[data-send-submit]"), null);

@@ -275,6 +275,11 @@ async def test_the_deciding_lawyer_keeps_revision_scoped_access(
         enabled, tmp_path):
     doc = await _legacy(tmp_path, status="approved", pdf=True,
                         reviewer=LAWYER["_id"])
+    # A past reviewer keeps access for 30 days from the decision (2026-12-09,
+    # PAST_REVIEW_ACCESS), so the decision needs a date inside that window.
+    from datetime import datetime, timezone
+    await get_documents_col().update_one(
+        {"_id": doc["_id"]}, {"$set": {"reviewed_at": datetime.now(timezone.utc)}})
     await _migrate_one(doc["_id"])
     revision_id = mig.planned_revision_id(doc["_id"])
 

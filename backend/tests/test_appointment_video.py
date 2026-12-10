@@ -232,8 +232,10 @@ async def test_someone_still_in_the_call_counts_until_now(_setup):
     [("L", 0, 30)],
     # never at the same time: the lawyer left before the client arrived
     [("L", 0, 5), ("C", 10, 10)],
-    # together, but a day early (camera test), not at the meeting
-    [("L", -24 * 60, 10), ("C", -24 * 60, 10)],
+    # together, but before the room even opened (24 h before the start).
+    # Together early INSIDE the room's window now counts (2026-12-10, the
+    # user's choice) -- see test_meeting_early_in_the_room_counts.
+    [("L", -25 * 60, 10), ("C", -25 * 60, 10)],
     # someone else in the room is not the client
     [("L", 0, 20), ("X", 0, 20)],
 ])
@@ -268,8 +270,19 @@ async def test_completion_before_the_end_needs_both_to_have_met():
     mid = START + timedelta(minutes=10)
     assert tr.timing_error(AppointmentStatus.COMPLETED, scheduled_at=START, end_at=END, now=mid), "completed early without meeting"
     assert tr.timing_error(AppointmentStatus.COMPLETED, scheduled_at=START, end_at=END, now=mid, met=True) is None
+    # Before the start: only when they met in the room (2026-12-10).
     assert tr.timing_error(AppointmentStatus.COMPLETED, scheduled_at=START, end_at=END,
-                           now=START - timedelta(minutes=5), met=True), "completed before it even started"
+                           now=START - timedelta(hours=3), met=True) is None
+    assert tr.timing_error(AppointmentStatus.COMPLETED, scheduled_at=START, end_at=END,
+                           now=START - timedelta(hours=3)), "completed before it started, without meeting"
+
+
+async def test_meeting_early_in_the_room_counts(_setup):
+    """Both in the room together hours before the start: they met (2026-12-10)."""
+    _setup.meetings = {"data": [{"participants": [
+        _p(LAWYER["_id"], START - timedelta(hours=5), 20),
+        _p(CLIENT["_id"], START - timedelta(hours=5) + timedelta(minutes=1), 20)]}]}
+    assert await av.verify_attendance(await _row(), now=START - timedelta(hours=4)) is True
 
 
 async def test_the_appointment_response_says_whether_they_met():

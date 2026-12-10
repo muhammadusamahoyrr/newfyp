@@ -97,7 +97,10 @@ async def get_my_subscription(lawyer_id: str) -> dict:
         )
         sub["status"] = SubscriptionStatus.EXPIRED.value
     sub = dict(sub)
-    sub["id"] = sub.pop("_id")
+    # The upsert in activate() gives a first subscription a Mongo ObjectId, and
+    # SubscriptionResponse.id is a string: GET /billing/subscription answered
+    # 500 for every lawyer right after their first plan (2026-12-10).
+    sub["id"] = str(sub.pop("_id"))
     return sub
 
 

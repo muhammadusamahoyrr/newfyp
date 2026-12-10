@@ -429,9 +429,14 @@ test("once both joined the video, the meeting can be completed before its booked
     await ui.unmount();
 });
 
-test("met in the video but not yet started: still nothing to record", async () => {
+// Met in the video room before the booked start: it took place, and can be
+// recorded now (2026-12-10, the user's choice). Without that proof, nothing yet.
+test("met in the video before the start: the outcome can be recorded", async () => {
     setClock("2026-09-20T11:50:00Z");
     const ui = await mountAppointments([appointment({ video_met: true })]);
-    assert.equal(ui.find("Record outcome"), undefined);
+    assert.ok(ui.find("Record outcome"), "met early should offer Record outcome");
     await ui.unmount();
+    const ui2 = await mountAppointments([appointment({ video_met: false })]);
+    assert.equal(ui2.find("Record outcome"), undefined);
+    await ui2.unmount();
 });

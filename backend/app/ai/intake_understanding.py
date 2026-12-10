@@ -201,24 +201,47 @@ def retrieval_text(u: dict) -> str:
     return "\n".join(p for p in parts if p and p.strip()).strip()
 
 
-def ledger_sections(u: dict) -> list[str]:
-    """The clarification ledger as labelled blocks (no story, no outcome)."""
+# Labels for PEOPLE (2026-12-09). The case description is read by the lawyer,
+# shared in appointment summaries and printed in the case PDF; it carried the
+# model's instructions ("do not contradict or rewrite them", "do not assume
+# either way"). The analysis prompt keeps them (analysis_context).
+_MODEL_LABELS = {
+    "form": "The client's own answers in the intake form (state them as the client's answers; "
+            "do not contradict or rewrite them):",
+    "confirmed": "Facts the client CONFIRMED:",
+    "negated": "Facts the client said are NOT the case (do not treat them as true):",
+    "stated": "The client's answers to clarifying questions (the QUESTIONS are not facts):",
+    "unknown": "Unknown to the client (do not assume either way):",
+}
+_PEOPLE_LABELS = {
+    "form": "The client's answers in the intake form:",
+    "confirmed": "Facts the client confirmed:",
+    "negated": "Facts the client said are not the case:",
+    "stated": "The client's answers to follow-up questions:",
+    "unknown": "Not known to the client:",
+}
+
+
+def ledger_sections(u: dict, *, for_people: bool = False) -> list[str]:
+    """The clarification ledger as labelled blocks (no story, no outcome).
+
+    `for_people`: plain labels, for text a person reads (the case description)."""
+    L = _PEOPLE_LABELS if for_people else _MODEL_LABELS
     out = []
     stated_form = [a for a in u.get("form_answers") or [] if a.get("answer")]
     if stated_form:
-        out.append("The client's own answers in the intake form (state them as the client's answers; "
-                   "do not contradict or rewrite them):\n"
+        out.append(L["form"] + "\n"
                    + "\n".join(f"- {a['question']}: {a['answer']}" for a in stated_form))
     confirmed = [humanize(f["fact_key"]) for f in u.get("facts") or [] if f.get("status") == "confirmed"]
     negated = [humanize(f["fact_key"]) for f in u.get("facts") or [] if f.get("status") == "negated"]
     if confirmed:
-        out.append("Facts the client CONFIRMED:\n" + "\n".join(f"- {c}" for c in confirmed))
+        out.append(L["confirmed"] + "\n" + "\n".join(f"- {c}" for c in confirmed))
     if negated:
-        out.append("Facts the client said are NOT the case (do not treat them as true):\n"
-                   + "\n".join(f"- NOT: {c}" for c in negated))
+        out.append(L["negated"] + "\n"
+                   + "\n".join((f"- {c}" if for_people else f"- NOT: {c}") for c in negated))
     stated = [s for s in u.get("statements") or [] if s.get("answer")]
     if stated:
-        out.append("The client's answers to clarifying questions (the QUESTIONS are not facts):\n"
+        out.append(L["stated"] + "\n"
                    + "\n".join(f'- Asked: "{s["question"]}" — client answered: "{s["answer"]}"' for s in stated))
     # Only KEYED unknowns are listed: an unkeyed one would carry the AI's
     # question text, and "unknown" must not reintroduce its vocabulary.
@@ -228,7 +251,7 @@ def ledger_sections(u: dict) -> list[str]:
     unknown += [s["label"] for s in u.get("unknown_facts") or []
                 if not s.get("fact_key") and s.get("source") == "intake_form" and s.get("label")]
     if unknown:
-        out.append("Unknown to the client (do not assume either way):\n" + "\n".join(f"- {k}" for k in unknown))
+        out.append(L["unknown"] + "\n" + "\n".join(f"- {k}" for k in unknown))
     return out
 
 

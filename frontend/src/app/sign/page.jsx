@@ -230,11 +230,20 @@ function InvitationSigner() {
     <Shell>
       {declined && (
         <Card data-declined style={{ background: t.danger + '12', borderColor: t.danger + '40', marginBottom: 16 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: t.danger, marginBottom: 4 }}>This agreement was declined</div>
+          {/* Withdrawn by the sender, or cancelled with the engagement or
+              case (2026-12-09): it said "declined" with no reason. */}
+          <div style={{ fontSize: 14, fontWeight: 700, color: t.danger, marginBottom: 4 }}>
+            {declined.kind === 'withdrawn' ? 'This agreement was withdrawn'
+              : declined.kind === 'cancelled' ? 'This agreement was cancelled' : 'This agreement was declined'}
+          </div>
           <div style={{ fontSize: 12.5, color: t.textMuted, lineHeight: 1.7 }}>
-            {declined.by_name ? <><strong style={{ color: t.text }}>{declined.by_name}</strong> declined it. </> : null}
+            {declined.kind === 'withdrawn'
+              ? (declined.by_name ? <><strong style={{ color: t.text }}>{declined.by_name}</strong> withdrew it. </> : <>The sender withdrew it. </>)
+              : declined.kind === 'cancelled' ? null
+              : declined.by_name ? <><strong style={{ color: t.text }}>{declined.by_name}</strong> declined it. </> : null}
             {declined.reason ? <>Reason: “{declined.reason}”. </> : null}
-            It can no longer be signed. The sender has been told.
+            {declined.kind === 'withdrawn' || declined.kind === 'cancelled'
+              ? 'It can no longer be signed.' : 'It can no longer be signed. The sender has been told.'}
           </div>
         </Card>
       )}
