@@ -32,6 +32,36 @@ Example for 5 chunks: [1,0,1,1,0]
 No explanation. No other text."""
 
 
+def _low_reasoning(llm):
+    """Ask Groq's gpt-oss models for LOW reasoning effort on the grader (2026-12-11).
+
+    gpt-oss spends output tokens on hidden reasoning. On the grader that reasoning
+    ran into the 2,000-token cap (logged tokens_out=2000), the JSON array never
+    arrived, and the node degraded to lexical-only grading -- which dropped PPC
+    s.379 from a "punishment for theft" answer. Grading is a short classification,
+    so low effort is enough. Applied per provider, ONLY to ChatGroq gpt-oss runnables:
+    Cerebras and Gemini are left exactly as built. Any surprise -> the chain as given.
+    """
+    try:
+        from langchain_core.runnables import RunnableWithFallbacks
+
+        def wrap(r):
+            inner = r
+            while hasattr(inner, "bound"):
+                inner = inner.bound
+            if type(inner).__name__ == "ChatGroq" and "gpt-oss" in str(getattr(inner, "model_name", "")):
+                return r.bind(reasoning_effort="low")
+            return r
+
+        if isinstance(llm, RunnableWithFallbacks):
+            return RunnableWithFallbacks(runnable=wrap(llm.runnable),
+                                         fallbacks=[wrap(f) for f in llm.fallbacks],
+                                         exceptions_to_handle=llm.exceptions_to_handle)
+        return wrap(llm)
+    except Exception:  # noqa: BLE001 -- never let a tuning step break grading
+        return llm
+
+
 def _reorder_by_topic(chunks: list[dict], query: str) -> list[dict]:
     """Let statute-scope disambiguation have the last word on ordering.
 
@@ -121,7 +151,7 @@ async def retrieval_grader_node(state: AgentState) -> dict:
 
     try:
         import json
-        llm      = get_fast_llm(purpose=PURPOSE_RETRIEVAL_GRADER)
+        llm      = _low_reasoning(get_fast_llm(purpose=PURPOSE_RETRIEVAL_GRADER))
         response = await asyncio.to_thread(llm.invoke, [
             {"role": "system", "content": _SYSTEM},
             {"role": "user",   "content": (
