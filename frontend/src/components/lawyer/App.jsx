@@ -83,7 +83,8 @@ const MODULE_LABEL = { appointments: "Appointments", cases: "Cases", clients: "C
 
 export default function App({ initialPage = "dashboard" }) {
     const moduleOn = useMyModules();
-    const [isDark, setIsDark] = useState(true);
+    // Light by default for every role (2026-12-11); the toggle still switches to dark.
+    const [isDark, setIsDark] = useState(false);
     const t = isDark ? DARK : LIGHT;
     // The chat windows (in the layout) follow this page's light / dark.
     const dock = useChatDock();

@@ -50,8 +50,10 @@ const PAGE_MAP = {
   system:    SystemSettings,
 };
 
-// v2 (2026-12-09): the admin now opens in the lawyer apps' look by default.
-const THEME_KEY = 'aai-admin-theme-v2';
+// v2 (2026-12-09): the admin opened in the lawyer apps' look by default.
+// v3 (2026-12-11): light by default for every role; versioned so a saved old
+// default starts in Light once.
+const THEME_KEY = 'aai-admin-theme-v3';
 const THEME_PREFS = ['light', 'system', 'dark'];
 const THEME_NOTE = { light: 'Light theme', system: 'The client and lawyer apps’ theme', dark: 'Dark theme' };
 
@@ -59,7 +61,7 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
   // Light, System or Dark, remembered per browser, like the client's Theme
   // menu (2026-12-06). As there, "System" is the app's own theme: the look the
   // client and lawyer apps use (APP). It is a dark-family theme.
-  const [pref, setPref] = useState('system');
+  const [pref, setPref] = useState('light');
   useEffect(() => {
     try { const m = localStorage.getItem(THEME_KEY); if (THEME_PREFS.includes(m)) setPref(m); } catch { /* storage blocked */ }
   }, []);

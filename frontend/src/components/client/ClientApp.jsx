@@ -13,8 +13,10 @@ import { ToastContainer } from '@/components/shared/Toast.jsx';
 //   'system' — the app's OWN original theme, exactly as it was (dark);
 //   'dark'   — the refined dark theme.
 // Kept under its own key; 'aai-theme' still holds the resolved 'dark'/'light'.
-// With nothing saved, the app opens in its original theme, as it always did.
-const PREF_KEY = 'aai-client-theme-pref';
+// With nothing saved, the app opens in LIGHT (2026-12-11: light by default for
+// every role). The key is versioned so a browser that saved the old default
+// (System) also starts in Light once; a choice made after that is kept.
+const PREF_KEY = 'aai-client-theme-pref-v2';
 const PREFS = ['light', 'system', 'dark'];
 
 // Mounted ONCE by app/(client)/layout.jsx and kept alive across client URLs;
@@ -25,14 +27,12 @@ export default function ClientApp({ initialTab }) {
   const pathname = usePathname();
   const [startTab] = useState(() => initialTab || tabForPath(pathname) || 'overview');
   const { logout } = useAuth();
-  const [themePref, setThemePref] = useState('system');
+  const [themePref, setThemePref] = useState('light');
 
   useEffect(() => {
     try {
       const pref = localStorage.getItem(PREF_KEY);
-      const saved = localStorage.getItem('aai-theme');
       if (PREFS.includes(pref)) setThemePref(pref);
-      else if (saved === 'light') setThemePref('light');
     } catch {}
   }, []);
 

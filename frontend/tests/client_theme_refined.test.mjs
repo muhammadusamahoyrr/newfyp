@@ -57,8 +57,7 @@ test("Light, System (the app's original theme) and Dark: chosen in the account m
     api.__reset();
     api.__respond("bootstrapAuth", true);
     api.__respond("getMe", { data: { _id: "c1", role: "client", full_name: "Ayesha Khan", email: "a@x.pk" }, error: null });
-    localStorage.removeItem("aai-client-theme-pref");
-    localStorage.setItem("aai-theme", "light");          // a choice saved before this change
+    localStorage.removeItem("aai-client-theme-pref-v2");
 
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -67,7 +66,7 @@ test("Light, System (the app's original theme) and Dark: chosen in the account m
     await settle(250);
 
     const body = document.body;
-    assert.equal(body.getAttribute("data-mode"), "light", "the old saved choice was not kept");
+    assert.equal(body.getAttribute("data-mode"), "light", "a first visit does not open in Light");
     assert.ok(body.hasAttribute("data-refined"), "Light is not the refined theme");
 
     const me = container.querySelector("[data-client-account] .cs-me");
@@ -85,7 +84,7 @@ test("Light, System (the app's original theme) and Dark: chosen in the account m
     assert.equal(body.getAttribute("data-mode"), "dark");
     assert.ok(!body.hasAttribute("data-refined"), "System must be the original theme");
     assert.ok(!container.querySelector("[data-client-theme][data-refined]"));
-    assert.equal(localStorage.getItem("aai-client-theme-pref"), "system");
+    assert.equal(localStorage.getItem("aai-client-theme-pref-v2"), "system");
     assert.equal(note(), "The app’s original theme");
     assert.equal(pos(), "1");
     assert.ok(body.classList.contains("aai-theme-anim"), "the switch had no visible transition");
@@ -94,7 +93,7 @@ test("Light, System (the app's original theme) and Dark: chosen in the account m
     await click(pick("dark"));
     assert.equal(body.getAttribute("data-mode"), "dark");
     assert.ok(body.hasAttribute("data-refined"), "Dark is not the refined theme");
-    assert.equal(localStorage.getItem("aai-client-theme-pref"), "dark");
+    assert.equal(localStorage.getItem("aai-client-theme-pref-v2"), "dark");
     assert.equal(pick("dark").getAttribute("aria-checked"), "true");
     assert.equal(note(), "New dark theme, easier to read");
     assert.equal(pos(), "2");
@@ -103,24 +102,23 @@ test("Light, System (the app's original theme) and Dark: chosen in the account m
     container.remove();
     assert.ok(!body.hasAttribute("data-refined"), "the attribute outlived the dashboard");
     localStorage.removeItem("aai-theme");
-    localStorage.removeItem("aai-client-theme-pref");
+    localStorage.removeItem("aai-client-theme-pref-v2");
 });
 
-test("with nothing saved, the app opens in its original theme, as before", async () => {
+test("with nothing saved, the app opens in Light (2026-12-11)", async () => {
     api.__reset();
     api.__respond("bootstrapAuth", true);
     api.__respond("getMe", { data: { _id: "c1", role: "client", full_name: "Ayesha Khan", email: "a@x.pk" }, error: null });
-    localStorage.removeItem("aai-client-theme-pref");
+    localStorage.removeItem("aai-client-theme-pref-v2");
     localStorage.removeItem("aai-theme");
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => { root.render(h(AuthProvider, null, h(ClientApp, { initialTab: "profile" }))); });
     await settle(250);
-    assert.equal(document.body.getAttribute("data-mode"), "dark");
-    assert.ok(!document.body.hasAttribute("data-refined"));
+    assert.equal(document.body.getAttribute("data-mode"), "light");
     await act(async () => root.unmount());
     container.remove();
     localStorage.removeItem("aai-theme");
-    localStorage.removeItem("aai-client-theme-pref");
+    localStorage.removeItem("aai-client-theme-pref-v2");
 });
