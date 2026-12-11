@@ -874,6 +874,9 @@ const ModLawyers = () => {
     // is what lets the profile distinguish "not loaded" from "none", rather
     // than telling a client that a lawyer with five reviews has none.
     const [reviews, setReviews] = useState(null);
+    // Bumped after the client adds or removes their review, so the list and the
+    // "Reviews N (N)" header re-read the server (2026-12-11: they stayed at 0).
+    const [reviewsSeq, setReviewsSeq] = useState(0);
     // A review row for the profile; the date is Pakistan's (2026-12-09).
     const toReviewRow = (r) => ({
         user: r.reviewer,
@@ -893,12 +896,21 @@ const ModLawyers = () => {
             // unavailable rather than claiming there are none.
             if (!error && data) {
                 setReviews((data.items || []).map(toReviewRow));
+                // Keep the header in step with the list the server just sent.
+                const total = Number.isFinite(data.total) ? data.total : null;
+                if (total !== null) {
+                    const items = data.items || [];
+                    const avg = items.length && items.length === total
+                        ? Math.round(items.reduce((a, r) => a + (Number(r.stars) || 0), 0) / total * 10) / 10 : null;
+                    setSelectedLawyer(prev => (prev && prev._id === id && (prev.reviews !== total || (avg !== null && prev.rating !== avg))
+                        ? { ...prev, reviews: total, rating: total === 0 ? 0 : (avg !== null ? avg : prev.rating) } : prev));
+                }
                 // More pages exist (2026-12-09): only the first ten were ever shown.
                 setReviewsMore((data.pages || 1) > 1 ? { next: 2, pages: data.pages } : null);
             }
         });
         return () => { cancelled = true; };
-    }, [selectedLawyer?._id]);
+    }, [selectedLawyer?._id, reviewsSeq]);
 
     // Ask the server what is bookable whenever the date or the lawyer changes.
     useEffect(() => {
@@ -1325,7 +1337,7 @@ const ModLawyers = () => {
         if (error) { toast.show(error.message || "Could not remove your review.", "error", 3500); return; }
         toast.show("Your review was removed.", "success", 3000);
         setReviewElig({ state: "ready", data: { can_review: true, already_reviewed: false, reason: null } });
-        setReviews(prev => prev);
+        setReviewsSeq(n => n + 1);
         setReviewEligSeq(n => n + 1);
     };
     const submitUserReview = async (lawyerId) => {
@@ -1345,6 +1357,7 @@ const ModLawyers = () => {
             setShowReviewForm(false);
             setReviewComment("");
             setReviewStars(0);
+            setReviewsSeq(n => n + 1);
         }
     };
 

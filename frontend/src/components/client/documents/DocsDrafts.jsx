@@ -1781,7 +1781,11 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
         const initials = name => name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
         const blankRow = readyRows.find(r => r.key === "details" && ["warn", "danger"].includes(r.tone));
         const hasLawyer = shownLawyers.length > 0;
-        const engagedIds = new Set((lawyers || []).map(l => l.id));
+        // Only the lawyers who can take THIS document directly (shown under
+        // "Your lawyer") leave the quick-review list (2026-12-11). Using every
+        // lawyer the client ever hired hid a lawyer engaged on another case
+        // from both lists, though the server accepts the quick review.
+        const engagedIds = new Set(shownLawyers.map(l => l.id));
         const q = lawyerQuery.trim().toLowerCase();
         // An engaged lawyer is sent to directly, so is not offered a quick review.
         const others = (reviewers || []).filter(l => !engagedIds.has(l.id))
