@@ -83,6 +83,22 @@ _CANNED_AFFIRM = (
 
 _MIN_REAL_WORDS = 2
 
+# A canned "Understood…" reply is only for a bare acknowledgement: short, asks
+# nothing, and states no legal fact. Same limits as chat_socket's
+# allows_canned_reply (not imported: the websocket module imports the graph).
+_MAX_ACK_WORDS = 6
+_ACK_ASKS_OR_STATES = re.compile(
+    r"\?|\b(?:what|how|why|when|where|which|who|can|could|should|tell|explain|"
+    r"kya|kia|kaise|kese|kyun|kyon|kab|kahan|kaun|konsa|batao|bataen|bataiye|samjhao|"
+    r"fraud\w*|cheat\w*|dhoka\w*|police|fir|case|agreement|money|paise|rupees|"
+    r"not|nahi|nahin|didn'?t|but|also|well)\b",
+    re.IGNORECASE)
+
+
+def _is_bare_ack(query: str) -> bool:
+    q = (query or "").strip()
+    return len(q.split()) <= _MAX_ACK_WORDS and not _ACK_ASKS_OR_STATES.search(q)
+
 
 def _is_gibberish(query: str) -> bool:
     words = re.findall(r'[a-zA-Z؀-ۿ]{3,}', query)
@@ -428,6 +444,13 @@ async def triage_node(state: AgentState) -> dict:
     last_ai = _last_ai_content(state)
     if last_ai and len(query.split()) <= 20:
         intent_result = await _detect_intent(query, last_ai)
+        # 2026-12-11: "person not fullfilled the agreemnt and do the fraud as
+        # well" (9 words, a NEW fact) was classed "affirm" and got the canned
+        # "Understood…" reply with no answer. chat_socket already limited its
+        # canned replies to short non-questions; this path did not. A real
+        # acknowledgement is short and states no new fact.
+        if intent_result.intent == "affirm" and not _is_bare_ack(query):
+            intent_result = FollowupIntent(intent="new", confidence=0.0)
         if intent_result.confidence >= 0.65 and intent_result.intent != "new":
             intent = intent_result.intent
             base = {

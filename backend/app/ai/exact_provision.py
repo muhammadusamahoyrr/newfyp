@@ -191,7 +191,10 @@ def fetch(citations: list[ParsedCitation], research: bool = False,
             except Exception:
                 failed += 1
                 continue
+            from app.ai.pipelines.retriever import is_mislabelled_source
             for doc, meta in zip(res.get("documents") or [], res.get("metadatas") or []):
+                if is_mislabelled_source(meta):
+                    continue
                 chunk = {"content": clean_statute_text(strip_context(doc, meta)), "statute": meta.get("statute", ""),
                          "section_number": cit.section, "source_file": meta.get("source_file", ""),
                          "chunk_id": meta.get("chunk_id", ""), "province": meta.get("province", "federal"),

@@ -71,7 +71,6 @@ async def test_a_bounced_cheque_brings_489f_into_a_civil_intake(corpus):  # noqa
 
 @pytest.mark.parametrize("state", [
     _state(retrieval_policy={}),                                          # no surface
-    _state(retrieval_policy={}, surface="research"),
     _state(user_text="My cheque did not bounce, he simply did not pay.",  # negated
            query="My cheque did not bounce, he simply did not pay."),
     _state(user_text="My landlord kept my deposit.", query=STORY),        # AI-authored text is not the story
@@ -79,6 +78,12 @@ async def test_a_bounced_cheque_brings_489f_into_a_civil_intake(corpus):  # noqa
 ])
 async def test_489f_is_not_added_elsewhere(corpus, state):  # noqa: F811
     assert await rn.apply_concept_provisions(state, [dict(CPC_34)]) == [CPC_34]
+
+
+# 2026-12-11: lawyer research now takes part (the fraud / police-case miss).
+async def test_research_surface_also_gets_489f(corpus):  # noqa: F811
+    out = await rn.apply_concept_provisions(_state(retrieval_policy={}, surface="research"), [dict(CPC_34)])
+    assert out[0]["chunk_id"] == PPC_489F["chunk_id"]
 
 
 async def test_grading_cannot_drop_it_and_the_gate_admits_it(corpus, monkeypatch):  # noqa: F811

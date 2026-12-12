@@ -101,6 +101,20 @@ _MAX_OVERFETCH = 200
 # would shrink the k results instead of letting real sections take those slots.
 _REFERENCE_ONLY = "reference_only"
 
+# Sources ingested under the WRONG statute name (2026-12-11). "Police Law.pdf"
+# is the NRB 2006 compilation of the Police ORDER 2002 -- table of contents,
+# articles and forms -- but every one of its 472 chunks is labelled "Police Act
+# 1861", and page numbers became section numbers: an answer cited "Police Act
+# 1861 Section 135" (the Act has no s.135) for Police Order text on FIR
+# refusal. The Police Order 2002 itself is indexed correctly from
+# police-order-2002.pdf, so these chunks are excluded, not relabelled.
+_MISLABELLED_SOURCES = frozenset({("Police Act 1861", "Police Law.pdf")})
+
+
+def is_mislabelled_source(meta: dict | None) -> bool:
+    m = meta or {}
+    return (str(m.get("statute") or ""), str(m.get("source_file") or "")) in _MISLABELLED_SOURCES
+
 
 @lru_cache(maxsize=6)
 def _bm25(collection_name: str, k: int = FIRST_STAGE_K) -> BM25Retriever:
@@ -109,7 +123,7 @@ def _bm25(collection_name: str, k: int = FIRST_STAGE_K) -> BM25Retriever:
     docs = [
         Document(page_content=text, metadata=meta)
         for text, meta in zip(result["documents"], result["metadatas"])
-        if (meta or {}).get("retrieval_scope") != _REFERENCE_ONLY
+        if (meta or {}).get("retrieval_scope") != _REFERENCE_ONLY and not is_mislabelled_source(meta)
     ]
     return BM25Retriever.from_documents(docs, preprocess_func=word_tokenize, k=k)
 

@@ -392,6 +392,11 @@ def _docs_to_chunks(docs: list[Document], province: str = "",
         if _is_superseded_for(meta, province):
             dropped += 1
             continue
+        # A source ingested under the wrong statute name (pipelines/retriever.py).
+        from app.ai.pipelines.retriever import is_mislabelled_source
+        if is_mislabelled_source(meta):
+            reference += 1
+            continue
         # Reference-only material (forms, warrants, specimen charges) is filtered
         # in the retriever, but graph hop-2 fetches chunks by id straight from the
         # collection and never sees that filter — so without this check a forms
@@ -646,13 +651,32 @@ async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -
 # chat answered the same question with CPC s.16). The text becomes evidence;
 # whether it applies is still decided by generation and the grounding check.
 # Intake and client chat only -- lawyer research is untouched.
-_CONCEPT_PROVISIONS = {"dishonoured_cheque": ("PPC 1860", "489-F")}
+#
+# 2026-12-11: "cheating" (explicit fraud / deception words) -> PPC 420, and
+# lawyer research now takes part too. A lawyer told "he did not fulfil the
+# agreement and did fraud as well … is this a police case?" got "not a police
+# case" because no cheating provision was ever retrieved. The concept is read
+# from the last few user messages, so a follow-up ("so is it a police case?")
+# still sees the fraud stated one turn earlier.
+_CONCEPT_PROVISIONS = {"dishonoured_cheque": ("PPC 1860", "489-F"),
+                       "cheating": ("PPC 1860", "420")}
+_CONCEPT_HISTORY_TURNS = 3
+
+
+def _recent_user_text(state: AgentState, current: str) -> str:
+    from langchain_core.messages import HumanMessage
+    prior = [m.content for m in (state.get("messages") or [])
+             if isinstance(m, HumanMessage) and isinstance(m.content, str)]
+    parts = prior[-_CONCEPT_HISTORY_TURNS:]
+    if current and current not in parts:
+        parts.append(current)
+    return ". ".join(parts)
 
 
 async def apply_concept_provisions(state: AgentState, chunks: list[dict],
                                    user_named: dict | None = None) -> list[dict]:
     intake = (state.get("retrieval_policy") or {}).get("purpose") == "intake"
-    if not intake and state.get("surface") != "client":
+    if not intake and state.get("surface") not in ("client", "research"):
         return chunks
     if user_named:          # the client asked about a provision by name: that one leads
         return chunks
@@ -669,7 +693,8 @@ async def apply_concept_provisions(state: AgentState, chunks: list[dict],
     else:
         from app.ai.response_policy import presentation_base_query
         story = presentation_base_query(state) or state.get("query") or ""
-    cits = [ParsedCitation(st, sec, (normalise_statute(st), section_key(sec)))
+        story = _recent_user_text(state, story)
+    cits =[ParsedCitation(st, sec, (normalise_statute(st), section_key(sec)))
             for c in legal_concepts(story)
             for st, sec in [_CONCEPT_PROVISIONS.get(c["concept"], (None, None))] if st]
     if not cits:
@@ -866,6 +891,10 @@ async def retrieval_node(state: AgentState) -> dict:
     chunks, exact_found = await apply_client_exact_provisions(state, chunks)
     chunks = await apply_concept_provisions(state, chunks, exact_found)
     chunks = await _apply_dense_floor(state, chunks, base_query)
+    # CPC Order rules carry a bare "section" number in the base index; give
+    # them their real identity ("Order XXXVI Rule 3") from ident_v2.
+    from app.ai import cpc_identity
+    chunks = await asyncio.to_thread(cpc_identity.relabel, chunks)
 
     return {
         "requested_provisions": exact_found,

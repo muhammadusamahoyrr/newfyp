@@ -107,7 +107,14 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # v13 (same day): the omitted clause is quoted at the end of the Conclusion too.
 # v14 (same day): an Urdu qatl/qisas period the cited section states is kept
 # (period_support._URDU_SUBJECTS); v13 removed a correct "25 سال".
-DECISION_POLICY_VERSION = "v14"
+# v15 (2026-12-11): fraud / deception words pin PPC 420 (client + research),
+# reading the last few user turns; a v14 answer said "not a police case".
+# v16 (same day): CPC Order rules retrieved from the base index carry their
+# real identity (ai/cpc_identity.py); v15 answers said "CPC Section 3 --
+# agreement to be filed as suit" (Order XXXVI Rule 3).
+# v17 (same day): "Police Law.pdf" (Police Order 2002 filed as "Police Act
+# 1861") is excluded from retrieval; v16 answers cited "Police Act 1861 s.135".
+DECISION_POLICY_VERSION = "v17"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min

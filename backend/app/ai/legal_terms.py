@@ -84,11 +84,27 @@ def _sentences(text: str) -> list[str]:
     return [x for x in re.split(r"[.?!\u061f\u06d4\n]+", text or "") if x.strip()]
 
 
+# A negation only reaches across its own clause: in "he did not fulfil the
+# agreement and did fraud as well" the "not" belongs to the agreement, not to
+# the fraud (2026-12-11 demo miss).
+_CLAUSE_BREAK = re.compile(r"[,;]|\b(?:and|but|aur|lekin|magar|also|as well)\b|اور|لیکن|مگر", re.IGNORECASE)
+
+
 def _stated(pattern: re.Pattern, text: str) -> bool:
     """`pattern` occurs in a sentence that does not negate it."""
     for sent in _sentences(text):
         m = pattern.search(sent)
-        if m and not _NEGATION.search(sent[: m.start()][-40:]) and not _NEGATION.search(sent[m.end(): m.end() + 25]):
+        if not m:
+            continue
+        before = sent[: m.start()][-40:]
+        breaks = list(_CLAUSE_BREAK.finditer(before))
+        if breaks:
+            before = before[breaks[-1].end():]
+        after = sent[m.end(): m.end() + 25]
+        nxt = _CLAUSE_BREAK.search(after)
+        if nxt:
+            after = after[: nxt.start()]
+        if not _NEGATION.search(before) and not _NEGATION.search(after):
             return True
     return False
 
