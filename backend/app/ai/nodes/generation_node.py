@@ -455,8 +455,11 @@ async def generation_node(state: AgentState) -> dict:
         if tool_conflicts:
             logger.info("generation: lookup miss superseded by exact source: %s",
                         [c["provisions"] for c in tool_conflicts])
+    # Non-Muslim personal law (Divorce Act 1869, Parsi, Hindu Acts) stays out of
+    # the evidence unless the user names that community (ai/governing_law.py).
+    from app.ai import governing_law
     evidence = build_generation_evidence(
-        state.get("reranked_chunks", []),
+        governing_law.drop_inapplicable_personal_law(state.get("reranked_chunks", []), state),
         case_law,
         tool_results,
         statute_limit=4 if attempts > 1 else 8,
@@ -487,6 +490,8 @@ async def generation_node(state: AgentState) -> dict:
     # the evidence; the model is told not to answer that part from elsewhere.
     from app.ai import authority_registry
     system = system + authority_registry.generation_rider(state.get("authority_limits"), lang == "ur")
+    # Cite only law that governs the situation; none governs -> say so (2026-12-12).
+    system = system + governing_law.rider(is_urdu)
 
     # Only instruct the model to cite precedent when precedent was actually found.
     if case_law:

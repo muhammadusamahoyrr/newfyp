@@ -16,8 +16,16 @@ from app.ai.pipelines.statute_affinity import apply_affinity
 logger = logging.getLogger(__name__)
 
 _REWRITE_PROMPT = """\
-Rewrite the following user query into a concise legal search query using formal Pakistani legal terminology (PPC, CrPC, statute names, section topics).
-Output ONLY the rewritten query — no explanation, no quotes, no formatting."""
+Rewrite the following user query into a concise legal search query using formal PAKISTANI legal terminology.
+Rules:
+- Pakistani law only (Pakistan Penal Code, Code of Criminal Procedure 1898, Code of Civil Procedure 1908, Muslim Family Laws Ordinance, PECA 2016, Specific Relief Act, Succession Act, etc.). Never Indian law: no IPC, no IT Act, no Indian Acts.
+- Name the legal issue or offence in words (e.g. cheating, criminal breach of trust, extortion, criminal intimidation, illegal dispossession, recovery of money, inheritance share). Do NOT add section numbers unless the user wrote them.
+- Do not add facts the user did not state.
+Output ONLY the rewritten query (under 25 words) — no explanation, no quotes, no formatting."""
+# Second attempt after an empty or rejected rewrite (2026-12-12 deep trace: 4 of 8
+# rewrites came back EMPTY; others cited IPC 506, IT Act 66A, Motor Vehicles Act).
+_REWRITE_RETRY = """
+Your previous answer was empty or used non-Pakistani law. Reply with a short list of Pakistani legal terms for this situation."""
 # Client chat (2026-10-21): the corpus is English, and an Urdu question came
 # back from the rewrite still in Urdu. The rewrite is APPENDED to the query
 # (see _expand_query), so nothing the user wrote is lost.
@@ -64,31 +72,74 @@ def _normalise_aliases(query: str) -> str:
 _LEGAL_KEYWORDS = re.compile(
     r'\b(PPC|CrPC|MFLO|QSO|PECA|CPC|FIR|Section|Act|Ordinance|Article|'
     r'criminal|civil|family|murder|theft|fraud|assault|divorce|custody|'
-    r'property|contract|bail|arrest|court|lawyer|petition|writ)\b',
+    r'property|contract|bail|arrest|court|lawyer|petition|writ|'
+    # Lay-issue legal terms the constrained prompt asks for (2026-12-12).
+    r'cheating|extortion|intimidation|harassment|defamation|dispossession|possession|'
+    r'inheritance|succession|heirs?|dower|maintenance|talaq|khula|guardianship|'
+    r'cheque|dishonou?r\w*|trust|misappropriation|wages|negligence|injury|offence|'
+    r'suit|recovery|tenancy|eviction|complaint)\b',
     re.IGNORECASE
 )
+
+# Foreign law the rewrite model kept inventing (deep trace 2026-12-12). A rewrite
+# naming any of these is rejected: BM25 would match it against the wrong text.
+_FOREIGN_LAW = re.compile(
+    r'\b(IPC|Indian|India|Bharatiya|BNS|BNSS|IT\s+Act|Information\s+Technology\s+Act|'
+    r'Motor\s+Vehicles\s+Act|Dowry\s+Prohibition\s+Act|Encroachment\s+Act|Hindu|'
+    r'Section\s+66A|Domestic\s+Violence\s+Act)\b',
+    re.IGNORECASE,
+)
+_NUMBER = re.compile(r'\b\d+[A-Za-z]?(?:-[A-Za-z])?\b')
+
+
+def _strip_invented_numbers(rewritten: str, query: str) -> str:
+    """Drop section/statute numbers the user never wrote. The rewrite model
+    guessed numbers (CrPC 437, "138") that pulled unrelated sections; the words
+    around them ("bail", "dishonoured cheque") carry the search signal."""
+    given = {m.lower() for m in _NUMBER.findall(query)}
+    out = _NUMBER.sub(lambda m: m.group(0) if m.group(0).lower() in given else "", rewritten)
+    out = re.sub(r'\b(?:Section|Sections|Sec\.?|s\.)\s*(?=[,;]|\s|$)', ' ', out, flags=re.IGNORECASE)
+    return re.sub(r'\s{2,}', ' ', out).strip(' ,;')
+
+
+def _accept_rewrite(rewritten: str, query: str) -> str | None:
+    """The cleaned rewrite, or None when it must not be used."""
+    rewritten = (rewritten or "").strip().strip('"\'')
+    if not rewritten or _FOREIGN_LAW.search(rewritten):
+        return None
+    # A runaway reply is not a search query.
+    if len(rewritten.split()) > _MAX_REWRITE_WORDS:
+        return None
+    rewritten = _strip_invented_numbers(rewritten, query)
+    # Only use a rewrite that contains legal terminology (guards against hallucinated output)
+    return rewritten if rewritten and _LEGAL_KEYWORDS.search(rewritten) else None
 
 
 async def _expand_query(query: str, english: bool = False) -> str:
     """Normalise statute aliases, then rewrite to legal terminology for better BM25 recall.
-    `english` (client chat) asks for the rewrite in English."""
+    `english` (client chat) asks for the rewrite in English.
+
+    Fail-safe (2026-12-12): low reasoning effort (gpt-oss returned EMPTY text when its
+    hidden reasoning ate the budget), one retry on an empty/rejected rewrite, foreign
+    law rejected, invented numbers stripped. Any failure -> the user's query alone;
+    the rewrite is only ever APPENDED, so it can add recall but never remove words."""
     query = _normalise_aliases(query)
     try:
-        # Fast tier: this is a keyword rewrite for BM25 recall, not legal reasoning,
-        # and its output is keyword-guarded below anyway. Running it on the main
-        # model was costing several seconds inside every retrieval.
-        llm    = get_fast_llm(purpose=PURPOSE_QUERY_EXPANSION)
-        result = await asyncio.to_thread(llm.invoke, [
-            {"role": "system", "content": _REWRITE_PROMPT + (_REWRITE_ENGLISH if english else "")},
-            {"role": "user",   "content": query},
-        ])
-        rewritten = result.content.strip()
-        # A runaway reply is not a search query.
-        if english and len(rewritten.split()) > _MAX_REWRITE_WORDS:
-            return query
-        # Only use rewrite if it contains legal terminology (guards against hallucinated output)
-        if _LEGAL_KEYWORDS.search(rewritten):
-            return f"{query} {rewritten}"
+        from app.ai.nodes.retrieval_grader_node import _low_reasoning
+        # Fast tier: this is a keyword rewrite for BM25 recall, not legal reasoning.
+        llm    = _low_reasoning(get_fast_llm(purpose=PURPOSE_QUERY_EXPANSION))
+        system = _REWRITE_PROMPT + (_REWRITE_ENGLISH if english else "")
+        for attempt in range(2):
+            result = await asyncio.to_thread(llm.invoke, [
+                {"role": "system", "content": system + (_REWRITE_RETRY if attempt else "")},
+                {"role": "user",   "content": query},
+            ])
+            raw = getattr(result, "content", "") or ""
+            accepted = _accept_rewrite(raw, query)
+            if accepted:
+                return f"{query} {accepted}"
+            logger.info("retrieval: rewrite attempt %d rejected (%s)", attempt + 1,
+                        "empty" if not raw.strip() else "foreign/unguarded")
         return query
     except Exception:
         return query
@@ -584,6 +635,21 @@ def _doc_key(d: Document) -> str:
     return md.get("chunk_id") or f"{md.get('statute', '')}|{md.get('section_number', '')}|{hash(d.page_content)}"
 
 
+def relabel_lettered(chunks: list[dict]) -> list[dict]:
+    """A lettered section labelled by its bare number in the base index ("489"
+    for the "489- F. Dishonestly issuing a cheque" passage) gets its label back
+    from its OWN heading. The model copied the bare label and named the cheque
+    offence "Section 489" -- tampering with a property mark (live final run,
+    c12/c13). Metadata on this turn's copies only; no corpus write."""
+    from app.ai.contextual_index import provision_label
+    out = []
+    for c in chunks:
+        label = provision_label({"section_number": c.get("section_number", "")}, c.get("content", ""))
+        out.append({**c, "section_number": label, "section_label_from": c.get("section_number")}
+                   if label and label != c.get("section_number") else c)
+    return out
+
+
 async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -> tuple[list[dict], dict]:
     """Client chat only: a provision the user NAMED ("What is Section 489-F
     PPC?") is fetched by exact identity and put first. Similarity search
@@ -592,22 +658,15 @@ async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -
     intake never set the client surface, so they get `chunks` back untouched.
     Returns (chunks, {provision label: found?})."""
     from app.ai import answer_safeguards
+    # Lettered labels are fixed on BOTH chat surfaces, whatever the research
+    # safeguards flag says (2026-12-12): with the flag off, research named the
+    # cheque offence "Section 489" from the bare base-index label.
+    if state.get("surface") in (answer_safeguards.SURFACE_CLIENT, answer_safeguards.SURFACE_RESEARCH):
+        chunks = relabel_lettered(chunks)
     if not answer_safeguards.on(state):
         return chunks, {}
     from app.ai import exact_provision
-    from app.ai.contextual_index import provision_label
     from app.ai.response_policy import presentation_base_query
-    # A lettered section labelled by its bare number in the base index ("489"
-    # for the "489- F. Dishonestly issuing a cheque" passage) gets its label
-    # back from its OWN heading. The model copied the bare label and named the
-    # cheque offence "Section 489" -- tampering with a property mark (live
-    # final run, c12/c13). Metadata on this turn's copies only; no corpus write.
-    relabelled = []
-    for c in chunks:
-        label = provision_label({"section_number": c.get("section_number", "")}, c.get("content", ""))
-        relabelled.append({**c, "section_number": label, "section_label_from": c.get("section_number")}
-                          if label and label != c.get("section_number") else c)
-    chunks = relabelled
     # The provision of the named Act whose own HEADING governs the
     # question's issue ("Limitation", Punjab Pre-emption Act s.30) is fetched
     # by identity and put first. Similarity alone found it or not depending on
@@ -773,9 +832,23 @@ async def retrieval_node(state: AgentState) -> dict:
     else:
         case_law = await _retrieve_case_law(base_query, state.get("province"))
 
+    from app.ai import collection_routing
+    search_types = collection_routing.collections_for(state)
     try:
-        retriever = build_retriever(state["case_type"], state["province"],
-                                    (state.get("retrieval_policy") or {}).get("index_variant"))
+        variant = (state.get("retrieval_policy") or {}).get("index_variant")
+        built = [build_retriever(search_types[0], state["province"], variant)]
+        for ct in search_types[1:]:
+            # A secondary collection that cannot be built is dropped, never fatal.
+            try:
+                built.append(build_retriever(ct, state["province"], variant))
+            except Exception:
+                logger.warning("retrieval: secondary collection %s unavailable — skipped", ct)
+        search_types = search_types[:len(built)]
+        retriever = built[0] if len(built) == 1 else collection_routing.MultiCollectionRetriever(built)
+        if len(search_types) > 1:
+            logger.info("retrieval: collections %s (case_type=%s classifier=%s routing=%s)",
+                        search_types, state.get("case_type"), state.get("classifier_case_type"),
+                        state.get("routing_mode"))
     except Exception:
         # Previously swallowed in silence. A retriever that cannot be built (e.g.
         # Chroma not connected) then returned zero chunks, and the user simply got
@@ -898,6 +971,7 @@ async def retrieval_node(state: AgentState) -> dict:
 
     return {
         "requested_provisions": exact_found,
+        "retrieval_collections": search_types,
         "retrieved_chunks": chunks,
         # Passthrough fallback for intake_graph (grader overwrites this in chat_graph)
         "reranked_chunks":  chunks,

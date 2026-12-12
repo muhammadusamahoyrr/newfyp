@@ -534,13 +534,38 @@ def _build_available(tier: str, purpose: str = provider_health.PURPOSE_UNKNOWN) 
     return [llm for _, _, llm in available_models(tier, purpose)]
 
 
-def _with_failover(runnables: list):
+def _structured_parse_exceptions() -> tuple:
+    """Structured output that came back with HTTP 200 but could not be parsed
+    (2026-12-12). Groq's gpt-oss sometimes names its tool "functions.GroundingOutput";
+    LangChain's tools parser looks the name up and raises KeyError, which was not
+    a failover case -- a lawyer research turn died in the grounding judge while
+    Cerebras and Gemini were configured. Same cause as the 400 `tool_use_failed`
+    amendment: the request is fine, this provider's reply was malformed. Applied
+    to STRUCTURED chains only; plain text chains are unchanged."""
+    excs: list = [KeyError]
+    try:
+        from langchain_core.exceptions import OutputParserException
+        excs.append(OutputParserException)
+    except Exception:
+        pass
+    try:
+        from pydantic import ValidationError
+        excs.append(ValidationError)
+    except Exception:
+        pass
+    return tuple(excs)
+
+
+_STRUCTURED_FAILOVER_EXCEPTIONS = _FAILOVER_EXCEPTIONS + _structured_parse_exceptions()
+
+
+def _with_failover(runnables: list, exceptions: tuple = _FAILOVER_EXCEPTIONS):
     """Chain [primary, *fallbacks] so a TRANSIENT primary failure fails over.
     A single provider needs no wrapping."""
     primary, fallbacks = runnables[0], runnables[1:]
     if not fallbacks:
         return primary
-    return primary.with_fallbacks(fallbacks, exceptions_to_handle=_FAILOVER_EXCEPTIONS)
+    return primary.with_fallbacks(fallbacks, exceptions_to_handle=exceptions)
 
 
 def get_llm(purpose: str = provider_health.PURPOSE_UNKNOWN):
@@ -585,4 +610,4 @@ def get_structured_llm(schema, fast: bool = False,
                         c.provider, c.model, tier, purpose, is_fallback=i > 0)
         for i, c in enumerate(_candidates(tier, purpose))
     ]
-    return _with_failover(structured)
+    return _with_failover(structured, _STRUCTURED_FAILOVER_EXCEPTIONS)

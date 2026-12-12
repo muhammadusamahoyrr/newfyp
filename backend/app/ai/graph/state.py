@@ -84,6 +84,7 @@ class AgentState(TypedDict):
     classifier_scores:             dict
     precomputed_collection_names:  list
     routing_mode:                  str
+    retrieval_collections:         list   # case types actually searched (ai/collection_routing.py)
 
     # ── Intermediate intent (typed Any to avoid serializer warnings) ──────────
     followup_intent: Optional[Any]

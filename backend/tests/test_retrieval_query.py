@@ -241,7 +241,9 @@ async def test_english_rewrite_is_appended_bounded_and_failure_safe(monkeypatch)
     monkeypatch.setattr(rn, "get_fast_llm", lambda **k: LLM())
 
     replies["text"] = "punishment for theft under Section 379 PPC"
-    assert await rn._expand_query("chori", english=True) == "chori punishment for theft under Section 379 PPC"
+    # 2026-12-12: a section number the user never wrote is stripped (the rewrite
+    # model guessed wrong numbers); the words carry the search signal.
+    assert await rn._expand_query("chori", english=True) == "chori punishment for theft under PPC"
     assert "in English" in replies["system"]
 
     replies["text"] = "theft " * 60                    # runaway: ignored

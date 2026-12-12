@@ -119,14 +119,22 @@ async def hallucination_node(state: AgentState) -> dict:
         for c in claims if c["citation_status"] == "matched"
     )
 
-    result: GroundingOutput = await asyncio.to_thread(llm.invoke, [
-        {"role": "system", "content": _SYSTEM + (_SYSTEM_GUARDED_ADDENDUM if guarded else "")},
-        {"role": "user", "content": (
-            f"Answer:\n{state['answer']}\n\n"
-            f"Law sections used:\n{context}\n\n"
-            f"Claims to assess:\n{claims_block or '(none)'}"
-        )},
-    ])
+    try:
+        result: GroundingOutput = await asyncio.to_thread(llm.invoke, [
+            {"role": "system", "content": _SYSTEM + (_SYSTEM_GUARDED_ADDENDUM if guarded else "")},
+            {"role": "user", "content": (
+                f"Answer:\n{state['answer']}\n\n"
+                f"Law sections used:\n{context}\n\n"
+                f"Claims to assess:\n{claims_block or '(none)'}"
+            )},
+        ])
+    except Exception as exc:  # noqa: BLE001
+        # Every provider failed or returned an unparseable verdict (2026-12-12:
+        # KeyError 'functions.GroundingOutput' killed a research turn). No verdict
+        # is not evidence of support: the answer goes out NOT grounded, with the
+        # caution note, and every claim `unassessed` -- never a crashed turn.
+        logger.warning("grounding judge unavailable (%s) — answer marked ungrounded", type(exc).__name__)
+        result = GroundingOutput(is_grounded=False, reason="grounding judge unavailable", claim_support="")
 
     # Never raises: an unparseable verdict leaves every claim `unassessed`, which
     # is the honest report. A missing verdict is not evidence of support.

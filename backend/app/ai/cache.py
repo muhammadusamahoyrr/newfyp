@@ -114,7 +114,13 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # agreement to be filed as suit" (Order XXXVI Rule 3).
 # v17 (same day): "Police Law.pdf" (Police Order 2002 filed as "Police Act
 # 1861") is excluded from retrieval; v16 answers cited "Police Act 1861 s.135".
-DECISION_POLICY_VERSION = "v17"
+# v18 (2026-12-12): hybrid collection routing — retrieval may search a second
+# collection (crime cue → criminal, inheritance → civil, classifier overlap).
+# v19 (same day): constrained, fail-safe query rewrite (no Indian law, no invented
+# section numbers, one retry on empty, low reasoning effort).
+# v20 (same day): research lettered labels always on; governing-law rider +
+# non-Muslim personal law kept out of evidence unless the user names the community.
+DECISION_POLICY_VERSION = "v20"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min
