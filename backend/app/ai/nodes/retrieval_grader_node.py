@@ -220,6 +220,11 @@ async def retrieval_grader_node(state: AgentState) -> dict:
     # this the Punjab Tenancy Act 1887 still led a rented-premises question,
     # exactly the failure the rules exist to prevent.
     ordered = _reorder_by_topic(graded + rest, scoring_query)
+    # Grading re-sorts, so hub sections demoted in retrieval can climb back:
+    # demote them again here (ai/hub_chunks.py). Before affinity, so a statute
+    # the user named still has the last word.
+    from app.ai.nodes.retrieval_node import demote_hubs
+    ordered = demote_hubs(state, ordered, "grader")
 
     # Grading re-sorts by relevance and throws away the order retrieval_node
     # chose, so the affinity applied there does not survive to generation on its

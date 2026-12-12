@@ -110,7 +110,11 @@ _SECTION_FIRST_FAMILY = re.compile(
 # "Family Courts Act 1964", and the result was listed as an unresolved statute.
 _NAMED_STATUTE = (
     r"([A-Z][\w'\-]*(?:[ \t]+(?:[A-Z][\w'\-]*|and|of|the|for|against|to)){0,7}?"
-    r"[ \t]+(?:Act|Ordinance|Order|Code)(?:[ \t]*,?[ \t]*\d{4})?)"
+    r"[ \t]+(?:Act|Ordinance|Order|Code)(?:[ \t]*,?[ \t]*\d{4})?"
+    # "(Federal)" is part of the corpus name of the federal labour texts that
+    # sit beside the Punjab texts of the same Act (2026-12-12); without it the
+    # citation fell back to the Punjab name and was reported unresolved.
+    r"(?:[ \t]*\(Federal\))?)"
 )
 
 _SECTION_FIRST_NAMED = re.compile(

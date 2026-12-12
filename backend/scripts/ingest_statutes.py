@@ -84,6 +84,33 @@ REGISTRY: list[tuple[str, str, str, tuple[str, ...]]] = [
     # First match wins, and these filenames contain federal fragments:
     # "police-order-2002" contains "police", "punjab-family-courts" contains
     # "family court". Listed first so the specific rule beats the general one.
+    # Labour (2026-12-12): punjablaws.gov.pk lawspdf 3005 / 45a / 222. The Code
+    # is enacted but its commencement (s.1(3) Gazette notification) is NOT
+    # verified; it repeals the other two (s.435(1)(d),(n)). Status is surfaced at
+    # answer time by app/ai/statute_status.py, not baked into the text.
+    # Other provinces' labour laws (2026-12-12). Distinct statute names so a pin
+    # or citation never confuses them with the Punjab texts above. KP texts and
+    # the Balochistan Payment of Wages copy are OCR text (some misread words).
+    # Sindh: sindhlaws.gov.pk PUB-NEW-18-000186 (Sindh Act VI of 2017).
+    # Balochistan: clr.org.pk scan with OCR layer (Act XIII of 2021).
+    # Federal texts (pakistancode.gov.pk), in practice Islamabad's law. Labelled
+    # "federal", so app/ai/territorial_scope.py drops them for a named province.
+    ("federal-payment-of-wages",   "Payment of Wages Act 1936 (Federal)",          "civil",  (CIVIL,)),
+    ("federal-standing-orders",    "Industrial and Commercial Employment (Standing Orders) Ordinance 1968 (Federal)",
+                                                                                   "civil",  (CIVIL,)),
+    ("sindh-payment-of-wages",     "Sindh Payment of Wages Act 2015",              "civil",  (CIVIL,)),
+    ("balochistan-payment-of-wages","Balochistan Payment of Wages Act 2021",       "civil",  (CIVIL,)),
+    ("sindh-standing-orders",      "Sindh Terms of Employment (Standing Orders) Act 2015",
+                                                                                   "civil",  (CIVIL,)),
+    ("kp-payment-of-wages",        "Khyber Pakhtunkhwa Payment of Wages Act 2013", "civil",  (CIVIL,)),
+    ("kp-standing-orders",         "Khyber Pakhtunkhwa Industrial and Commercial Employment (Standing Orders) Act 2013",
+                                                                                   "civil",  (CIVIL,)),
+    ("balochistan-standing-orders","Balochistan Industrial and Commercial Employment (Standing Orders) Act 2021",
+                                                                                   "civil",  (CIVIL,)),
+    ("punjab-labour-code-2026",    "Punjab Labour Code 2026",                      "civil",  (CIVIL,)),
+    ("punjab-payment-of-wages",    "Payment of Wages Act 1936",                    "civil",  (CIVIL,)),
+    ("punjab-standing-orders",     "Industrial and Commercial Employment (Standing Orders) Ordinance 1968",
+                                                                                   "civil",  (CIVIL,)),
     ("punjab-rented-premises",     "Punjab Rented Premises Act 2009",              "civil",  (CIVIL,)),
     ("punjab-tenancy-act",         "Punjab Tenancy Act 1887",                      "civil",  (CIVIL,)),
     ("punjab-protection-restoration-tenancy",
@@ -178,6 +205,17 @@ REGISTRY: list[tuple[str, str, str, tuple[str, ...]]] = [
 # visible everywhere, whereas a wrong provincial label hides it from four
 # provinces.
 PROVINCIAL_STATUTES: dict[str, str] = {
+    # The Punjab Code texts of these two labour laws (2014 Punjab amendments);
+    # KP and Sindh have their own laws, so a federal label would be wrong.
+    "Sindh Payment of Wages Act 2015": "sindh",
+    "Balochistan Payment of Wages Act 2021": "balochistan",
+    "Sindh Terms of Employment (Standing Orders) Act 2015": "sindh",
+    "Khyber Pakhtunkhwa Payment of Wages Act 2013": "kpk",
+    "Khyber Pakhtunkhwa Industrial and Commercial Employment (Standing Orders) Act 2013": "kpk",
+    "Balochistan Industrial and Commercial Employment (Standing Orders) Act 2021": "balochistan",
+    "Punjab Labour Code 2026": "punjab",
+    "Payment of Wages Act 1936": "punjab",
+    "Industrial and Commercial Employment (Standing Orders) Ordinance 1968": "punjab",
     "Punjab Rented Premises Act 2009": "punjab",
     "Punjab Tenancy Act 1887": "punjab",
     "Punjab Protection and Restoration of Tenancy Rights Act 1950": "punjab",
@@ -208,7 +246,14 @@ def classify(path: Path):
 
 
 def _slug(name: str) -> str:
-    return _SLUG_RE.sub("_", name.lower()).strip("_")[:60]
+    """At most 60 chars. A longer name keeps a hash of the FULL name: plain
+    truncation gave "Industrial and Commercial Employment (Standing Orders)
+    Ordinance 1968" and its "(Federal)" text the same ids, and the second
+    ingest overwrote the first (2026-12-12). Short names are unchanged."""
+    full = _SLUG_RE.sub("_", name.lower()).strip("_")
+    if len(full) <= 60:
+        return full
+    return full[:51].rstrip("_") + "_" + hashlib.sha1(full.encode("utf-8")).hexdigest()[:8]
 
 
 def _split_sections(text: str) -> list[tuple[str | None, str]]:

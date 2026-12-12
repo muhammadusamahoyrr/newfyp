@@ -120,7 +120,20 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # section numbers, one retry on empty, low reasoning effort).
 # v20 (same day): research lettered labels always on; governing-law rider +
 # non-Muslim personal law kept out of evidence unless the user names the community.
-DECISION_POLICY_VERSION = "v20"
+# v21 (same day): off-topic hub sections demoted below the generation window;
+# cheating concept on fake instruments and took-money-and-vanished stories.
+# v22 (same day): road-accident and illegal-dispossession concept provisions;
+# exact_provision fetch statute-scoped first (low section numbers were cut off).
+# v23 (same day): Punjab labour law ingested (Labour Code 2026, Payment of Wages
+# Act 1936, Standing Orders 1968); unpaid-wages concept (Punjab only); status rider.
+# v24 (same day): labour-law status notice appended in finalizer; labour texts
+# demoted for stories that are not about work.
+# v25 (same day): Sindh, KP and Balochistan labour laws ingested; KP wage pins;
+# Punjab status notice never added for other provinces.
+# v26 (same day): Sindh + Balochistan Payment of Wages Acts ingested and pinned.
+# v27 (same day): federal (Islamabad) Payment of Wages 1936 + Standing Orders
+# 1968 ingested, dropped for named provinces (ai/territorial_scope.py).
+DECISION_POLICY_VERSION = "v27"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min

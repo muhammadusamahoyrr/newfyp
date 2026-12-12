@@ -352,6 +352,11 @@ async def finalizer_node(state: AgentState) -> dict:
             is_grounded = False
             authority_withheld = True
 
+    # Punjab labour law is mid-transition (ai/statute_status.py): an answer that
+    # relies on it carries one plain status notice. Fresh and cached answers alike.
+    from app.ai import statute_status
+    clean = statute_status.with_notice(clean, citations, urdu=urdu, province=state.get("province"))
+
     # Write-through: cache generic, grounded answers so an identical later query
     # skips the retrieval→generation chain.
     #

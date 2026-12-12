@@ -717,8 +717,50 @@ async def apply_client_exact_provisions(state: AgentState, chunks: list[dict]) -
 # case" because no cheating provision was ever retrieved. The concept is read
 # from the last few user messages, so a follow-up ("so is it a police case?")
 # still sees the fraud stated one turn earlier.
-_CONCEPT_PROVISIONS = {"dishonoured_cheque": ("PPC 1860", "489-F"),
-                       "cheating": ("PPC 1860", "420")}
+# concept -> provisions pinned by identity (several allowed, in order).
+_CONCEPT_PROVISIONS = {"dishonoured_cheque": (("PPC 1860", "489-F"),),
+                       "cheating": (("PPC 1860", "420"),),
+                       # 2026-12-12 traces: accident cited PPC 381-A; qabza never
+                       # reached the Illegal Dispossession Act's offence section.
+                       "road_accident": (("PPC 1860", "279"), ("PPC 1860", "337-G")),
+                       "road_accident_death": (("PPC 1860", "320"), ("PPC 1860", "279")),
+                       "illegal_dispossession": (("Illegal Dispossession Act 2005", "3"),
+                                                 ("Illegal Dispossession Act 2005", "7"),
+                                                 ("Specific Relief Act 1877", "8")),
+                       }
+# Concepts whose provisions are provincial law: pinned only for the asker's
+# province (a Sindh salary question must not be answered from Punjab texts).
+# A province with no entry gets no pin and falls back to ordinary retrieval.
+# Pins use each province's Payment of Wages Act, never a Standing Orders law
+# (its Schedule numbering collides with the Act's own sections).
+_PROVINCIAL_CONCEPT_PROVISIONS = {
+    "unpaid_wages": {
+        # Punjab labour texts (ingested 2026-12-12); the status of the Code is
+        # stated by ai/statute_status.py at answer time.
+        "punjab": (("Payment of Wages Act 1936", "5"),
+                   ("Payment of Wages Act 1936", "15"),
+                   ("Punjab Labour Code 2026", "165"),
+                   ("Punjab Labour Code 2026", "293")),
+        # s.5 time of payment, s.15 claims before the Authority.
+        "kpk": (("Khyber Pakhtunkhwa Payment of Wages Act 2013", "5"),
+                ("Khyber Pakhtunkhwa Payment of Wages Act 2013", "15")),
+        "sindh": (("Sindh Payment of Wages Act 2015", "5"),
+                  ("Sindh Payment of Wages Act 2015", "15")),
+        # Balochistan numbering is one ahead: s.16 is the claims Authority.
+        "balochistan": (("Balochistan Payment of Wages Act 2021", "5"),
+                        ("Balochistan Payment of Wages Act 2021", "16")),
+        # Islamabad Capital Territory (selected as "federal"): the federal Act.
+        "federal": (("Payment of Wages Act 1936 (Federal)", "5"),
+                    ("Payment of Wages Act 1936 (Federal)", "15")),
+    },
+}
+
+
+def concept_provisions(concept: str, province: str) -> tuple:
+    by_province = _PROVINCIAL_CONCEPT_PROVISIONS.get(concept)
+    if by_province is not None:
+        return by_province.get((province or "").lower(), ())
+    return _CONCEPT_PROVISIONS.get(concept, ())
 _CONCEPT_HISTORY_TURNS = 3
 
 
@@ -730,6 +772,18 @@ def _recent_user_text(state: AgentState, current: str) -> str:
     if current and current not in parts:
         parts.append(current)
     return ". ".join(parts)
+
+
+def demote_hubs(state: AgentState, chunks: list[dict], where: str) -> list[dict]:
+    """Chat surfaces only (client / research); intake ordering is unchanged."""
+    if state.get("surface") not in ("client", "research"):
+        return chunks
+    from app.ai import hub_chunks
+    story = _recent_user_text(state, state.get("user_text") or state.get("query") or "")
+    out, demoted = hub_chunks.demote(chunks, story)
+    if demoted:
+        logger.info("%s: off-topic hub sections demoted %s", where, demoted)
+    return out
 
 
 async def apply_concept_provisions(state: AgentState, chunks: list[dict],
@@ -755,7 +809,7 @@ async def apply_concept_provisions(state: AgentState, chunks: list[dict],
         story = _recent_user_text(state, story)
     cits =[ParsedCitation(st, sec, (normalise_statute(st), section_key(sec)))
             for c in legal_concepts(story)
-            for st, sec in [_CONCEPT_PROVISIONS.get(c["concept"], (None, None))] if st]
+            for st, sec in concept_provisions(c["concept"], str(state.get("province") or ""))]
     if not cits:
         return chunks
     fetched = await asyncio.to_thread(exact_provision.fetch, cits)
@@ -968,6 +1022,14 @@ async def retrieval_node(state: AgentState) -> dict:
     # them their real identity ("Order XXXVI Rule 3") from ident_v2.
     from app.ai import cpc_identity
     chunks = await asyncio.to_thread(cpc_identity.relabel, chunks)
+    # Sections that rank high for any story (PPC 464, CPC Appendix, CrPC 164 ...)
+    # leave the top window unless the user's words touch their topic (ai/hub_chunks.py).
+    chunks = demote_hubs(state, chunks, "retrieval")
+    # Federal labour texts govern Islamabad only; never answer a province from them.
+    from app.ai import territorial_scope
+    chunks, dropped = territorial_scope.drop_out_of_scope(chunks, state.get("province"))
+    if dropped:
+        logger.info("retrieval: %d federal-only chunks dropped for province %s", dropped, state.get("province"))
 
     return {
         "requested_provisions": exact_found,

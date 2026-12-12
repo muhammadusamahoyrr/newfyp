@@ -492,6 +492,9 @@ async def generation_node(state: AgentState) -> dict:
     system = system + authority_registry.generation_rider(state.get("authority_limits"), lang == "ur")
     # Cite only law that governs the situation; none governs -> say so (2026-12-12).
     system = system + governing_law.rider(is_urdu)
+    # Punjab labour law is mid-transition (ai/statute_status.py): say so.
+    from app.ai import statute_status
+    system = system + statute_status.rider(evidence, is_urdu)
 
     # Only instruct the model to cite precedent when precedent was actually found.
     if case_law:

@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import re
 
-TERMS_VERSION = "legal-terms-v2"
+TERMS_VERSION = "legal-terms-v3"   # v3 2026-12-12: fake instrument + took-money-and-vanished -> cheating
 
 # Urdu script -> English legal term.
 _URDU: dict[str, str] = {
@@ -115,8 +115,53 @@ _OBLIGATION = re.compile(r"\b(?:loan|debt|owed|owe|repay\w*|dues|payment|qarz|qa
                          re.IGNORECASE)
 _THREAT = re.compile(r"\bthreat\w*|\bdhamki\w*|دھمکی|دھمکیاں", re.IGNORECASE)
 _KILL = re.compile(r"\bkill\w*|\bdeath\b|\bmurder\w*|jaan se|maar d|جان سے|قتل", re.IGNORECASE)
-_DECEIT = re.compile(r"\b(?:deceiv\w*|tricked|fraud\w*|dhoka\w*|dhokay\w*|swindl\w*|conned)\b|دھوکہ|دھوکے|فراڈ",
+_DECEIT = re.compile(r"\b(?:deceiv\w*|tricked|fraud\w*|dhoka\w*|dhokay\w*|swindl\w*|conned|scam\w*|cheat\w*|"
+                     # A fake instrument of the deal (2026-12-12, job-fraud story "gave a fake
+                     # visa"). Not "fake account/profile": that is impersonation/defamation.
+                     r"(?:fake|forged|jaali|jali|nakli)\s+(?:visa|passport|job|offer|documents?|papers?|agent|"
+                     r"company|plot|file|receipt|cheque|stamp\s+paper|registry|deed|ticket|appointment\s+letter))\b"
+                     r"|دھوکہ|دھوکے|فراڈ|جعلی",
                      re.IGNORECASE)
+# Took the money and vanished: money handed over AND the other side cut contact
+# (2026-12-12: online-scam "paid ... he blocked me", job-fraud "does not pick up
+# the phone"). Both must be stated; a broken promise alone still adds nothing.
+_MONEY_GIVEN = re.compile(r"\b(?:paid|gave|took|taken|sent|transferred|deposited)\b[^.?!]{0,60}?"
+                          r"\b(?:rupees|rs\.?|pkr|lakh|lac|crore|thousand|money|paise|payment|advance)\b"
+                          r"|\b\d[\d,]*\s*(?:rupees|rs|pkr|lakh|lac)\b", re.IGNORECASE)
+_VANISHED = re.compile(r"\bblocked (?:me|my number)|\bran away\b|\bdisappeared\b|\bvanished\b|\babsconded\b|"
+                       r"(?:does|did) ?n[o']t (?:pick|answer)|\bnot (?:picking|answering)|\bswitched off\b|"
+                       r"\bphone (?:is )?(?:off|band)\b|\bgha[iy]b\b|\bfarar\b|غائب|فرار", re.IGNORECASE)
+
+
+# Road accident (2026-12-12 trace: "a speeding car hit my brother ... broke his
+# leg" cited PPC 381-A, vehicle theft; PPC 279 / 337-G ranked ~15th). A vehicle
+# AND an impact/injury must both be stated.
+_VEHICLE = re.compile(r"\b(?:car|motor ?cycle|motorbike|bike|vehicle|truck|bus|van|rickshaw|wagon|tractor|"
+                      r"coaster|driver|speeding|gaari|gari)\b|گاڑی|موٹر سائیکل", re.IGNORECASE)
+# A clear crash word, or a blow ("hit", "struck") together with harm to a person:
+# "someone hit my car" alone is not an injury case.
+_IMPACT = re.compile(r"\b(?:accident|ran over|run over|crash\w*|collid\w*|collision|takkar|takar)\b|حادث|ٹکر",
+                     re.IGNORECASE)
+_BLOW = re.compile(r"\b(?:hit|hits|struck|knocked)\b", re.IGNORECASE)
+_HARM = re.compile(r"\b(?:injur\w*|hurt|wounded|zakhmi|broke (?:his|her|my|their) (?:leg|arm|hand|bones?|ribs?|neck|back)|"
+                   r"fracture\w*|hospital\w*|died|dead|death|killed)\b|زخمی|فوت", re.IGNORECASE)
+_DIED = re.compile(r"\b(?:died|dead|death|killed|passed away|expired|fot|faut)\b|فوت|مر گیا|انتقال", re.IGNORECASE)
+# Illegal occupation of immovable property (qabza). Occupation AND property.
+_OCCUPY = re.compile(r"\b(?:occupied|occupy\w*|occupation|qabza\w*|qabz[ae]|encroach\w*|grabbed|land grab\w*|"
+                     r"took possession|taken possession|forcibly (?:entered|took)|dispossess\w*|"
+                     r"built (?:a )?(?:wall|room|boundary) on)\b|قبضہ", re.IGNORECASE)
+_IMMOVABLE = re.compile(r"\b(?:plot|land|house|home|shop|property|zameen|zamin|makaan|makan|ghar|dukan|"
+                        r"flat|apartment|field|agricultural)\b|زمین|مکان|پلاٹ|دکان|جائیداد", re.IGNORECASE)
+
+
+# Unpaid salary (2026-12-12: no labour law was in the corpus; Punjab labour texts
+# now are). Plain search, not _stated: "has NOT paid my salary" IS the fact, and
+# the negation guard would read that "not" as negating the salary.
+_WAGES = re.compile(r"\b(?:salary|salaries|wages?|tankhwah|tankhah|tanakhwah|tankhuwa|overtime|gratuity)\b"
+                    r"|تنخواہ|اجرت", re.IGNORECASE)
+_UNPAID = re.compile(r"\b(?:not (?:been )?paid|unpaid|withh?eld|delay\w*|pending|not received|stopped|"
+                     r"(?:has|have|is|are) not (?:been )?(?:paying|given)|nahi (?:di|mili|de rah\w*|mil rah\w*)|"
+                     r"rok (?:li|di)|arrears)\b|بقایا|نہیں دی|نہیں ملی", re.IGNORECASE)
 
 
 def legal_concepts(text: str) -> list[dict]:
@@ -133,8 +178,18 @@ def legal_concepts(text: str) -> list[dict]:
         if _KILL.search(text):
             terms += " threat to cause death"
         out.append({"concept": "criminal_intimidation", "terms": terms})
-    if _stated(_DECEIT, text):
+    if _stated(_DECEIT, text) or (_MONEY_GIVEN.search(text) and _VANISHED.search(text)):
         out.append({"concept": "cheating", "terms": "cheating dishonest inducement"})
+    if _stated(_VEHICLE, text) and (_stated(_IMPACT, text) or (_stated(_BLOW, text) and _stated(_HARM, text))):
+        died = bool(_DIED.search(text))
+        out.append({"concept": "road_accident_death" if died else "road_accident",
+                    "terms": "rash or negligent driving hurt" + (" qatl-i-khata death" if died else "")})
+    if _stated(_OCCUPY, text) and _IMMOVABLE.search(text):
+        out.append({"concept": "illegal_dispossession",
+                    "terms": "illegal dispossession recovery of possession immovable property"})
+    if _WAGES.search(text) and _UNPAID.search(text):
+        out.append({"concept": "unpaid_wages",
+                    "terms": "payment of wages delay in payment claim before Payment of Wages Authority"})
     return out
 
 

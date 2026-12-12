@@ -185,9 +185,25 @@ def fetch(citations: list[ParsedCitation], research: bool = False,
         failed = 0
         for name in names:
             try:
-                res = client.get_collection(name).get(
-                    where={"section_number": {"$in": candidates}},
-                    include=["documents", "metadatas"], limit=60)
+                col = client.get_collection(name)
+                # Statute-scoped first (2026-12-12): a section-only filter capped at
+                # 60 rows never reached Illegal Dispossession Act s.3 -- "3" exists
+                # in dozens of Acts. The section-only query stays as the fallback
+                # for a citation whose statute string differs from the metadata,
+                # and for a store that rejects the compound filter.
+                res = {}
+                if cit.statute:
+                    try:
+                        res = col.get(
+                            where={"$and": [{"section_number": {"$in": candidates}},
+                                            {"statute": {"$eq": cit.statute}}]},
+                            include=["documents", "metadatas"], limit=60) or {}
+                    except Exception:
+                        res = {}
+                if not (res.get("documents") or []):
+                    res = col.get(
+                        where={"section_number": {"$in": candidates}},
+                        include=["documents", "metadatas"], limit=60)
             except Exception:
                 failed += 1
                 continue
