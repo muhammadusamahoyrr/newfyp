@@ -41,15 +41,22 @@ const click = (el) => act(async () => { el.dispatchEvent(new MouseEvent("click",
 
 test("the refinement is on, scoped, and readable", () => {
     assert.equal(theme.CLIENT_THEME_REFINED, true);
-    // Dark = the approved chat preview's colours (2026-11-23); System is untouched.
-    assert.match(theme.CLIENT_REFINED_CSS, /\[data-client-theme\]\[data-refined\]:not\(\[data-mode="light"\]\)\{--bg:#0E2024;--bg-a:#0E2024F5;--surface:#16343A;--input:#17353B/);
+    // Dark = the reference app's dark theme (2026-12-13); System is untouched.
+    assert.match(theme.CLIENT_REFINED_CSS, /\[data-client-theme\]\[data-refined\]:not\(\[data-mode="light"\]\)\{--bg:#343237;--bg-a:#343237F5;--surface:#403E42;--hover:#4A484B;--surface-2:#38363A;--input:#222124/);
+    // solid teal fill with white labels, no gradient or glow, no hover lift
+    assert.match(theme.CLIENT_REFINED_CSS, /--brand-solid:#0F766E;--brand-solid-hover:#0D7D76;--on-brand:#FFFFFF/);
+    assert.match(theme.CLIENT_REFINED_CSS, /:not\(\[data-mode="light"\]\) \.ch-tcard:hover[^}]*transform:none/);
+    assert.match(theme.CLIENT_REFINED_CSS, /:not\(\[data-mode="light"\]\) \.ch-stat:hover\{transform:none/);
     assert.match(theme.CLIENT_REFINED_CSS, /\[data-client-theme\]\[data-refined\]\[data-mode="light"\]\{--bg:#EEF3F1/);
     // the old palette is still there, untouched, for the off-switch
     assert.match(theme.CLIENT_TOKENS_CSS, /--bg:#403E42/);
     assert.equal(theme.clientThemeOnTokens(LIGHT).primary, "#0E7A55");
-    assert.equal(theme.clientThemeOnTokens(DARK).primary, "#3EE0A1");
-    // a label on a primary fill uses the theme's own colour, never white on mint
-    assert.equal(theme.onPrimaryInk(theme.clientThemeOnTokens(DARK)), "var(--on-brand)");
+    // refined Dark: the reference accent; System (refined off) keeps mint
+    assert.equal(theme.clientThemeOnTokens(DARK).primary, "#8FD9C3");
+    assert.equal(theme.clientThemeOnTokens(DARK, { refined: false }).primary, "#3EE0A1");
+    // a label on a light accent fill is dark ink, never white on mint
+    assert.equal(theme.onPrimaryInk(theme.clientThemeOnTokens(DARK)), "#0B2A2D");
+    assert.equal(theme.onPrimaryInk(theme.clientThemeOnTokens(LIGHT)), "var(--on-brand)");
     assert.equal(theme.onPrimaryInk({}), "#fff");
 });
 

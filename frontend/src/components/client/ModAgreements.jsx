@@ -1,5 +1,6 @@
 'use client';
 // Paste your ModAgreements.jsx code here
+import CountUp from "./CountUp.jsx";
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -548,7 +549,7 @@ const PageDashboard = ({ onNavigate }) => {
                             <span className="lbl">{s.label}</span>
                             <span className="ad-ic"><AdIcon d={AD_PATH[s.icon]} /></span>
                         </div>
-                        <span className="n" style={s.hot ? { color: s.c } : undefined}>{loading ? "–" : s.val}</span>
+                        <span className="n" style={s.hot ? { color: s.c } : undefined}><CountUp value={s.val} loading={loading} /></span>
                     </div>
                 ))}
             </div>

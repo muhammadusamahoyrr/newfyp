@@ -61,3 +61,22 @@ async def test_the_route_keeps_kyc_state(lawyers):
     from app.services import admin_service
     row = next(r for r in await admin_service.list_lawyers_monitoring() if r["_id"] == "MON-REJ")
     assert LawyerMonitoringItem.model_validate(row).kyc_state == "rejected"
+
+
+async def test_stored_nulls_do_not_fail_the_whole_list(mongo):
+    """2026-12-13: one lawyer stored `experience_years: null` (a closed account)
+    and the route's response model rejected it, so the WHOLE list 500'd and
+    the admin Users page showed 'Verified 0' and 'Blocked or closed 0'."""
+    from app.db.collections import get_users_col
+    from app.schemas.admin import LawyerMonitoringItem
+    from app.services import admin_service
+    doc = _lawyer("MON-NULLS", active=False)
+    doc["lawyer_profile"].update({"experience_years": None, "rating": None,
+                                  "total_reviews": None, "specializations": None})
+    await get_users_col().insert_one(doc)
+    try:
+        row = next(r for r in await admin_service.list_lawyers_monitoring() if r["_id"] == "MON-NULLS")
+        item = LawyerMonitoringItem.model_validate(row)
+        assert (item.experience_years, item.rating, item.total_reviews, item.specializations) == (0, 0.0, 0, [])
+    finally:
+        await get_users_col().delete_one({"_id": "MON-NULLS"})

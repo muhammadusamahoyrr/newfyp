@@ -8,7 +8,7 @@
 // over a near-black teal page lit by a teal and a steel-blue glow; anything that
 // floats (menus, drawers, modals) uses the solid `pop` colour instead.
 // `border` stays plain hex: screens append a hex alpha to it.
-export const DARK = {
+export const AURORA = {
   mode: "dark", bg: "#041314", surface: "#0B1E1F", surface2: "#0A1B1C", card: "rgba(255,255,255,0.05)", cardHi: "rgba(255,255,255,0.08)",
   pop: "#0E2627",
   border: "#1F3A3C", borderHi: "#2C4F52", primary: "#22B3B9", primaryDim: "#0A7075",
@@ -36,6 +36,34 @@ export const DARK = {
   iconInfo: { bg: "rgba(107,163,190,0.18)", color: "#8BB8D6" },
   iconPrimary: { bg: "rgba(12,150,156,0.24)", color: "#8FE6E9" },
   iconGray: { bg: "rgba(169,198,210,0.12)", color: "#A9C6D2" },
+};
+
+// Dark (2026-12-13): the client app's Dark colours, as the user approved in a
+// preview: grey page #343237, cards/sidebar/menus #403E42, inputs #222124,
+// lines #374151, green gradient main buttons, accent #8FD9C3, soft amber
+// #EDC982. The old "Aurora glass" set above stays as the base System builds on.
+export const DARK = {
+  ...AURORA,
+  mode: "dark", bg: "#343237", surface: "#403E42", surface2: "#38363A", card: "#403E42", cardHi: "#4A484B",
+  pop: "#403E42",
+  border: "#374151", borderHi: "#4B5563", primary: "#8FD9C3", primaryDim: "#10867F",
+  primaryGlow: "rgba(143,217,195,0.22)", primaryGlow2: "rgba(143,217,195,0.10)",
+  secondary: "#8FD9C3", text: "#FFFFFF", textDim: "#D9D8D9", textMuted: "#D9D8D9", textFaint: "#ADB3BC",
+  success: "#5FD3A6", danger: "#F09A8F", warn: "#EDC982", info: "#8BB8D6",
+  mint: "linear-gradient(90deg,#286C37,#10867F)", onMint: "#FFFFFF",
+  teal: "#0F766E", onTeal: "#FFFFFF", tealInk: "#8FD9C3",
+  gold: "#EDC982", onGold: "#2A2006",
+  fill: "rgba(255,255,255,0.06)", fillHover: "rgba(255,255,255,0.10)",
+  shadowCard: "0 1px 2px rgba(0,0,0,0.05)",
+  shadowHover: "0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)",
+  grad1: "linear-gradient(90deg,#286C37,#10867F)",
+  inputBg: "#222124", inputFocus: "rgba(143,217,195,0.12)", navBg: "#403E42",
+  badgePrimary: { bg: "rgba(143,217,195,0.12)", color: "#8FD9C3", border: "rgba(143,217,195,0.28)" },
+  badgeWarn: { bg: "rgba(237,201,130,0.18)", color: "#EDC982", border: "rgba(237,201,130,0.32)" },
+  badgeGray: { bg: "rgba(217,216,217,0.12)", color: "#D9D8D9", border: "rgba(217,216,217,0.25)" },
+  iconWarn: { bg: "rgba(237,201,130,0.18)", color: "#EDC982" },
+  iconPrimary: { bg: "rgba(15,118,110,0.25)", color: "#8FD9C3" },
+  iconGray: { bg: "rgba(217,216,217,0.12)", color: "#D9D8D9" },
 };
 
 // Light (2026-12-05): the soft aqua / deep teal look the user chose for the
@@ -75,7 +103,7 @@ export const LIGHT = {
 // teal brand gradient, Literata page titles. A dark-family theme, so every
 // `[data-mode="dark"]` rule applies too. `border` stays plain hex.
 export const APP = {
-  ...DARK,
+  ...AURORA,
   mode: "dark", look: "app",
   bg: "#403E42", surface: "#183840", surface2: "#0F2429", card: "#183840", cardHi: "#1E4550", pop: "#16323A",
   border: "#2C4C53", borderHi: "#3D626A", primary: "#2EC4D6", primaryDim: "#1E8E9C",

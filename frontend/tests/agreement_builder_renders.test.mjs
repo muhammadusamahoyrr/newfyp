@@ -630,8 +630,9 @@ test("standalone (no ?case=): no For bar, no required signer, no case_id", async
 });
 
 /* The Overview's typefaces for the whole module (2026-11-25): body in the
- * client theme's Hanken Grotesk, page titles in Nunito Sans -- not the
- * all-Nunito it had, which read differently from the dashboard. */
+ * client theme's Hanken Grotesk, page titles in the Overview heading's font
+ * (Nunito Sans until 2026-12-13, Hanken Grotesk since) -- not the all-Nunito
+ * it had, which read differently from the dashboard. */
 test("the Agreements module uses the Overview's fonts, set once at its root", async () => {
     const ui = await mount();
     const root = ui.host.querySelector("[data-ag-font]");
@@ -639,7 +640,7 @@ test("the Agreements module uses the Overview's fonts, set once at its root", as
     assert.equal(ui.host.querySelectorAll("[data-ag-font]").length, 1, "font rule set in more than one place");
     const css = [...root.querySelectorAll("style")].map(s => s.textContent).join("\n");
     assert.match(css, /\[data-ag-font\][^{]*\{\s*font-family:\s*"Hanken Grotesk"/, "body text is not the Overview's Hanken Grotesk");
-    assert.match(css, /\[data-ag-font\] h1[^{]*\{\s*font-family:\s*'Nunito Sans'/, "page titles are not Nunito Sans like the Overview heading");
+    assert.match(css, /\[data-ag-font\] h1[^{]*\{\s*font-family:\s*"Hanken Grotesk"/, "page titles are not the Overview heading's Hanken Grotesk");
     assert.match(css, /:not\(\[data-keep-font\]\)/, "the agreement's own text would be forced too");
 });
 

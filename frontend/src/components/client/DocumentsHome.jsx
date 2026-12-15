@@ -331,7 +331,7 @@ export function PromptCard({ t, templates, cases, onPlan, workspace = false, onV
     const composer = (
         /* The composer (approved design, 2026-10-08): the description, "Try"
          * examples while it is empty, and one toolbar of choices. */
-        <div data-prompt-card style={{ borderRadius: 16, border: `1.5px solid ${t.primary}88`, background: t.mode === "dark" ? "#0b2228" : (t.cardHi || t.card), boxShadow: `0 0 0 3px ${t.primary}10`, overflow: "hidden" }}>
+        <div data-prompt-card style={{ borderRadius: 16, border: `1.5px solid ${t.primary}88`, background: t.mode === "dark" ? "var(--prompt-well, #0b2228)" : (t.cardHi || t.card), boxShadow: `0 0 0 3px ${t.primary}10`, overflow: "hidden" }}>
             <div style={{ padding: "16px 18px 10px", display: "flex", flexDirection: "column", gap: 10 }}>
                 <label htmlFor="docs-need" style={{ position: "absolute", left: -9999 }}>Describe the document you need</label>
                 <textarea id="docs-need" ref={boxRef} rows={3} value={text} onChange={e => setText(e.target.value)}
@@ -428,7 +428,7 @@ export function PromptCard({ t, templates, cases, onPlan, workspace = false, onV
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: 18 }}>
                     {POPULAR_DRAFTS.map(d => (
                         <button key={d.title} type="button" data-popular={d.title} onClick={() => fill(d.prompt)}
-                            style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.mode === "dark" ? "#0b1f24" : t.card, color: t.text, textAlign: "left", cursor: "pointer" }}>
+                            style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.mode === "dark" ? "var(--doc-card, #0b1f24)" : t.card, color: t.text, textAlign: "left", cursor: "pointer" }}>
                             <span aria-hidden="true" style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: `${t.primary}1a`, border: `1px solid ${t.primary}33`, color: t.primary }}>
                                 <LIcon name="fileText" size={19} />
                             </span>
@@ -513,9 +513,11 @@ export default function DocumentsHome({
                 <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                     <h2 style={{ margin: 0, fontFamily: SERIF, fontSize: 20, fontWeight: 600, color: onTokens ? "var(--brand-text)" : t.text }}>Start from a template</h2>
                     <span data-template-summary style={{ fontSize: 13, color: t.textMuted }}>
+                        {/* A placeholder bar until the count is known; the line used to
+                            read one thing, then swap to another (2026-12-13). */}
                         {templateCount !== null
-                            ? `${templateCount} reviewed templates${uploadedCount ? ` + ${uploadedCount} added by the admin` : ""} · ${categoryCount} areas of law · you only fill the details`
-                            : "Reviewed builders · you only fill the details"}
+                            ? <span className="aai-swap">{`${templateCount} reviewed templates${uploadedCount ? ` + ${uploadedCount} added by the admin` : ""} · ${categoryCount} areas of law · you only fill the details`}</span>
+                            : <span className="aai-skel" aria-label="Loading templates" style={{ display: "inline-block", verticalAlign: "middle" }}><i style={{ width: 300, height: 11, borderRadius: 6 }} /></span>}
                     </span>
                     <div style={{ flex: 1 }} />
                     {/* `.ch-search`: the lawyer Cases search's hover and focus ring. */}

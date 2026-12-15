@@ -33,10 +33,14 @@ export const MOCKUP_DARK = {
  * and their dialogs. Scoped by [data-docs-font] so no other screen changes.
  * !important because the shared primitives set their font inline.
  * `data-keep-font` opts an element out (a serif heading, a monospace citation). */
-export const DOCS_FONT = "'Nunito Sans', 'Avenir Next', Avenir, system-ui, sans-serif";
+// 2026-12-13 (user asked): every client title in the app's own Hanken Grotesk; was Nunito Sans.
+export const DOCS_FONT = '"Hanken Grotesk", system-ui, sans-serif';
 // The Vault (2026-10-10) is the lawyer Vault's design and keeps its own type
 // (documents/vaultTheme.js), so it is left out of this rule.
-export const DOCS_FONT_CSS = `[data-docs-font], [data-docs-font] *:not([data-keep-font]):not([data-client-vault]):not([data-client-vault] *):not([data-drafts-side]):not([data-drafts-side] *) { font-family: ${DOCS_FONT} !important; }`;
+export const DOCS_FONT_CSS = `[data-docs-font], [data-docs-font] *:not([data-keep-font]):not([data-client-vault]):not([data-client-vault] *):not([data-drafts-side]):not([data-drafts-side] *):not([data-drafts-font]):not([data-drafts-font] *) { font-family: "Hanken Grotesk", system-ui, sans-serif !important; }`;
+// The Documents module (Templates, …) in the app's own Hanken Grotesk (2026-12-13,
+// user asked).
+// AI drafting ([data-drafts-font]) sets its own typeface (2026-12-13: Hanken Grotesk, as the app).
 
 // A theme already on the client dashboard's tokens (clientTheme.js) is used as
 // is, so Documents matches the rest of the dashboard.

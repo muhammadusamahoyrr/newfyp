@@ -4447,7 +4447,7 @@ function AppointmentsScreen() {
                                                         ? { background: tone.soft, border: `1px solid ${tone.edge}`, color: onLight(t, tone.text) }
                                                         : t.mode === "light"
                                                             ? { background: "#FFFFFF", border: "1px solid #D5D2DA", color: "#3A3740" }
-                                                            : { background: "rgba(10,30,34,0.55)", border: "1px solid rgba(56,216,196,0.16)", color: "#a9d8d2" }),
+                                                            : { background: "color-mix(in srgb, #FFFFFF 11%, var(--surface))", border: "1px solid color-mix(in srgb, #FFFFFF 16%, transparent)", color: "#FFFFFF" }),
                                             }}
                                                 onMouseEnter={e => { if (!on) e.currentTarget.style.borderColor = tone.edge; }}
                                                 onMouseLeave={e => { if (!on) e.currentTarget.style.borderColor = nudge ? tone.edge : (t.mode === "light" ? "#D5D2DA" : "rgba(56,216,196,0.16)"); }}>

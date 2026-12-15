@@ -45,7 +45,7 @@ import {
     listEngagements, submitDocumentV2, withdrawDocumentV2, errorCode, isRetryable,
     listQuickReviewers, requestQuickReview, myQuickReviews, cancelQuickReview,
 } from "@/lib/api.js";
-import { Btn, Icon, Paper, SEVERITY, TOKEN_STYLE, VALUE_STYLE, fieldStyle, onPrimary, splitLayout, SERIF, DOCS_FONT } from "./ui.jsx";
+import { Btn, Icon, Paper, SEVERITY, TOKEN_STYLE, VALUE_STYLE, fieldStyle, onPrimary, splitLayout, SERIF } from "./ui.jsx";
 import { LIcon } from "./icons.jsx";
 import PdfDocumentView, { preloadPdfViewer } from "./PdfDocumentView.jsx";
 
@@ -159,7 +159,9 @@ const markPlaceholders = html => String(html || "").replace(PLACEHOLDER_RE, '<ma
 // The drafting screens' typeface (2026-10-08): Figtree, a light geometric
 // sans, for the whole workspace and the document page. Scoped to these
 // screens only; the rest of the app keeps its own fonts.
-const DRAFTS_FONT = DOCS_FONT;   // the module's typeface (ui.jsx); was Figtree
+// The app's own typeface (2026-12-13, user asked): AI drafting read in Nunito Sans
+// beside every other screen's Hanken Grotesk. Was DOCS_FONT, before that Figtree.
+const DRAFTS_FONT = '"Hanken Grotesk", system-ui, sans-serif';
 // `data-keep-font` opts an element out: the start screen's serif headings and
 // its monospace law references are part of that design.
 // The history column (2026-10-10) is the lawyer AI sidebar's design and keeps
@@ -1989,7 +1991,7 @@ export default function DocsDrafts({ seed, templates, cases, onBack, onOpenView,
                     <header style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
                         <button type="button" className="ws-back" onClick={() => setPanel(null)} aria-label="Back to the document" title="Back to the document"><LIcon name="back" size={19} /></button>
                         <div style={{ flex: 1, minWidth: 260 }}>
-                            <h1 style={{ margin: 0, font: "600 23px/1.25 Nunito, 'Hanken Grotesk', sans-serif" }}>
+                            <h1 style={{ margin: 0, font: "600 23px/1.25 'Hanken Grotesk', sans-serif" }}>
                                 {openReq ? "Review requested" : hasLawyer ? "Who should review your document?" : "Get this document reviewed"}
                             </h1>
                             {!hasLawyer && !openReq && <div style={{ fontSize: 14, color: t.textMuted, marginTop: 3 }}>A lawyer reads it and sends it back approved or with changes. No meeting needed.</div>}

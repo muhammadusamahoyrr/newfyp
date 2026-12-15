@@ -1,4 +1,6 @@
 'use client';
+import CountUp from "./CountUp.jsx";
+import SlideLine from "./SlideLine.jsx";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { DARK, LIGHT, useT } from "./theme.js";
@@ -263,6 +265,7 @@ const CASE_TABS_CSS = `
 .case-tabs .ct-tab:hover{background:var(--hover-tint,rgba(62,224,161,.10))}
 .case-tabs .ct-tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--brand-solid,linear-gradient(135deg,#3EE0A1,#2EC4D6))}
 .case-tabs .ct-ic{display:inline-flex}
+.case-tabs[data-slide-line] .ct-tab.on::after{display:none}
 `;
 
 // Short title (an old matter's title is the whole intake question) + number.
@@ -312,6 +315,9 @@ function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatte
     }, [open]);
     const others = cases.filter(c => c.id !== activeCase?.id);
     const engagement = activeCase ? pickEngagement(engagements.data, activeCase.id) : null;
+    // First read only: a reload never goes back to "loading", so the buttons
+    // already showing stay put.
+    const engLoading = engagements.state === "loading";
     const engaged = engagement?.status === "accepted";
     const lawyer = engaged ? engagement.lawyer_name : null;
     const fromMilestones = stageWindow(steps);
@@ -324,8 +330,9 @@ function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatte
     // text with a small grey icon; the open tab's icon turns mint and a mint
     // line sits under it. Same look as the lawyer's case menu.
     const tabs = (
-        <nav aria-label="Case sections" className="case-tabs" style={{ display: "flex", gap: 4, marginTop: 14, borderBottom: `1px solid ${t.border}`, overflowX: "auto" }}>
+        <nav aria-label="Case sections" className="case-tabs" style={{ position: "relative", display: "flex", gap: 4, marginTop: 14, borderBottom: `1px solid ${t.border}`, overflowX: "auto" }}>
             <style>{CASE_TABS_CSS}</style>
+            <SlideLine active=".ct-tab.on" inset={10} />
             {CASE_TABS.map(tab => {
                 const on = page === tab.key;
                 return (
@@ -376,13 +383,23 @@ function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatte
                     <div style={{ display: "flex", alignItems: "flex-start", gap: 14, marginTop: 10 }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <h2 data-case-bar-title title={fullMatterTitle(activeCase.title)} dir="auto"
-                                style={{ margin: 0, font: "800 24px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                style={{ margin: 0, font: "800 24px/1.2 'Hanken Grotesk', sans-serif", color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 {shortMatterTitle(activeCase.title, 80)}</h2>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8, fontSize: 13, color: t.textMuted }}>
+                            {/* One line, always (2026-12-13): when the lawyer's name
+                                arrived the longer text wrapped to a second line and
+                                pushed the whole page down 29px. The full text stays
+                                in the tooltip. */}
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, fontSize: 13, color: t.textMuted, minWidth: 0 }}>
                                 <CaseBadge b={{ icon: "●", text: caseStatusLabel(activeCase.status), color: closed ? t.textMuted : t.primary }} />
-                                <span>{[activeCase.filed && activeCase.filed !== "—" ? `Opened ${activeCase.filed}` : null,
-                                    lawyer ? null : engagement ? `Request sent to ${engagement.lawyer_name || "a lawyer"}` : "No lawyer yet"].filter(Boolean).join(" · ")}
-                                    {lawyer && <> · with <b style={{ color: t.text }}>{lawyer}</b>{engagement.accepted_at ? ` since ${shortDay(engagement.accepted_at)}` : ""}</>}</span>
+                                {(() => {
+                                    const parts = [activeCase.filed && activeCase.filed !== "—" ? `Opened ${activeCase.filed}` : null,
+                                        lawyer || engLoading ? null : engagement ? `Request sent to ${engagement.lawyer_name || "a lawyer"}` : "No lawyer yet"].filter(Boolean).join(" · ");
+                                    const since = lawyer && engagement.accepted_at ? ` since ${shortDay(engagement.accepted_at)}` : "";
+                                    return (
+                                        <span data-case-bar-meta title={lawyer ? `${parts} · with ${lawyer}${since}` : parts}
+                                            style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                            {parts}{lawyer && <> · with <b style={{ color: t.text }}>{lawyer}</b>{since}</>}</span>);
+                                })()}
                             </div>
                         </div>
                         <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
@@ -391,12 +408,16 @@ function CaseBar({ t, page, onNavigate, activeCase, cases, onCaseSwitch, onMatte
                                 <Icon name="file" size={16} />{pdf.busy ? "Preparing…" : "Summary PDF"}</button>
                             {pdf.error && <span role="alert" data-summary-pdf-error style={{ fontSize: 12, color: t.warn, maxWidth: 260, textAlign: "right" }}>{pdf.error}</span>}
                         </span>
-                        {!closed && (lawyer || activeCase.lawyerAssigned) && <>
+                        {/* While the hire request is still loading, hold the space the
+                            two buttons will take, so they don't shove the title over. */}
+                        {!closed && engLoading && activeCase.lawyerAssigned && (
+                            <span aria-hidden="true" data-header-actions-placeholder style={{ width: 105 + 145 + 14, height: 38, flex: "none" }} />)}
+                        {!closed && !engLoading && (lawyer || activeCase.lawyerAssigned) && <>
                             <button type="button" data-header-message onClick={() => onNavigate("communication")} style={{ ...btn, ...MINT_BTN }}><Icon name="msg" size={16} />Message</button>
                             {engagement?.lawyer_id && <a data-header-book href={lawyerHref({ lawyer_id: engagement.lawyer_id, lawyer_name: engagement.lawyer_name }, "book")}
                                 style={{ ...btn, ...TEAL_SOLID }}><Icon name="cal" size={16} />Book a meeting</a>}
                         </>}
-                        {!closed && !lawyer && !activeCase.lawyerAssigned && !engagement && (
+                        {!closed && !engLoading && !lawyer && !activeCase.lawyerAssigned && !engagement && (
                             <a href="/lawyers" data-header-find style={{ ...btn, ...MINT_BTN }}><Icon name="search" size={16} />Find a lawyer</a>)}
                     </div>
                     <div style={{ marginTop: 16 }}><CaseStageTrack t={t} stages={stages} /></div>
@@ -497,7 +518,15 @@ function CaseStatusHero({ t, activeCase, hearings = [], engagements = [], engage
                 border: `1px solid color-mix(in srgb, ${accent} 38%, ${t.border})`, boxShadow: `inset 4px 0 0 ${accent}` }}>
             <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: accent }}>
                 What happens now{at === -1 ? " · all stages done" : ` · Stage ${at + 1} of ${j.length} · ${j[at].title}`}</div>
-            <h3 data-hero-headline style={{ margin: "6px 0 0", font: "800 22px/1.2 Nunito, 'Hanken Grotesk', sans-serif", color: t.text }}>{hero.headline}</h3>
+            <h3 data-hero-headline style={{ margin: "6px 0 0", font: "800 22px/1.2 'Hanken Grotesk', sans-serif", color: t.text }}>{hero.headline}</h3>
+            {/* Hire request still loading (2026-12-13): hold the line and the
+                buttons' space, so they don't push the cards below 96px down
+                when they arrive. */}
+            {engagementState === "loading" && !engagement && !hero.sub && !hero.primary && (
+                <div className="aai-skel" aria-hidden="true" data-hero-placeholder>
+                    <i style={{ height: 14, width: "55%", margin: "10px 0 3px" }} />
+                    <i style={{ height: 38, width: 240, borderRadius: 999, marginTop: 14 }} />
+                </div>)}
             {hero.sub && <p style={{ margin: "6px 0 0", fontSize: 14, lineHeight: 1.5, color: t.textMuted }}>{hero.sub}</p>}
             {hero.warning && (
                 <div data-hero-warning style={{ marginTop: 8 }}>
@@ -846,8 +875,10 @@ const TEAL_INK = "var(--teal-ink, #6ADDEB)";
  * for a row's main action (canvas DocButtons option 1). */
 // Option 6 of the gradient board (user's pick, 2026-11-25): cyan with a soft
 // top shine. Dark text on it reads in Dark and Light alike.
-const TEAL_SOLID = { background: "linear-gradient(180deg, #8AE7F2 0%, #5BCFE2 55%, #3FBFD6 100%)", border: 0, color: "#04212A",
-    boxShadow: "0 8px 18px -12px rgba(0,0,0,.7)" };
+// Read from tokens (2026-12-13) so the refined Dark can make it flat; the
+// fallbacks are the original look.
+const TEAL_SOLID = { background: "var(--teal-solid, linear-gradient(180deg, #8AE7F2 0%, #5BCFE2 55%, #3FBFD6 100%))", border: 0, color: "var(--on-teal-solid, #04212A)",
+    boxShadow: "var(--teal-solid-shadow, 0 8px 18px -12px rgba(0,0,0,.7))" };
 const TEAL_TONAL = { background: "color-mix(in srgb, var(--teal-ink, #6ADDEB) 16%, transparent)", border: 0, color: TEAL_INK };
 const MINT_TONAL = { background: "color-mix(in srgb, var(--brand-text, #5EE6B0) 16%, transparent)", border: 0, color: "var(--brand-text, #5EE6B0)" };
 /* No transparent buttons in the matter flow (user, 2026-11-25): on the dark
@@ -907,14 +938,15 @@ function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenT
         <div data-my-matters>
             <header style={{ display: "flex", alignItems: "flex-end", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
                 <div style={{ flex: "1 1 360px" }}>
-                    <h1 style={{ margin: 0, font: "800 32px/1.15 Nunito, 'Hanken Grotesk', sans-serif", letterSpacing: "-.01em", color: t.text }}>My Cases</h1>
+                    <h1 style={{ margin: 0, font: "800 32px/1.15 'Hanken Grotesk', sans-serif", letterSpacing: "-.01em", color: t.text }}>My Cases</h1>
                     <div data-matters-summary style={{ marginTop: 4, fontSize: 14.5, color: t.textMuted }}>
-                        {casesState !== "ready" || !cases.length ? "Your cases, newest first."
+                        {casesState === "loading" ? <span className="aai-skel" aria-hidden="true" style={{ display: "inline-block", verticalAlign: "middle" }}><i style={{ width: 260, height: 12, borderRadius: 6 }} /></span>
+                            : <span className="aai-swap">{casesState !== "ready" || !cases.length ? "Your cases, newest first."
                             : failed.length ? <CheckFailed t={t} what={andList(failed)} onRetry={() => failed.forEach(k => sources[k].reload())} />
                             : waiting && checking ? <><b style={{ color: t.warn }}>{waiting} thing{waiting === 1 ? "" : "s"} found so far</b> · Still checking…</>
                             : waiting ? <><b style={{ color: t.warn }}>{waiting} thing{waiting === 1 ? "" : "s"}</b> {waiting === 1 ? "is" : "are"} waiting on you across your cases.</>
                             : checking ? "Checking what's waiting on you…"
-                            : "Nothing is waiting on you right now."}
+                            : "Nothing is waiting on you right now."}</span>}
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -923,7 +955,18 @@ function MyMatters({ t, cases, drafts = [], casesState, onRetry, onOpen, onOpenT
                 </div>
             </header>
 
-            {casesState === "loading" && <div style={{ fontSize: 13.5, color: t.textMuted }}>Loading your cases…</div>}
+            {casesState === "loading" && (
+                <div role="status" className="aai-skel" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <span style={SR_ONLY}>Loading your cases…</span>
+                    {/* The "Needs you" strip's place, so the boxes don't drop when it arrives. */}
+                    <i style={{ height: 87 }} />
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 12 }}>
+                        <i style={{ height: 92 }} /><i style={{ height: 92 }} /><i style={{ height: 92 }} /><i style={{ height: 92 }} /><i style={{ height: 92 }} /><i style={{ height: 92 }} />
+                    </div>
+                    <i style={{ height: 120 }} />
+                    <i style={{ height: 44 }} /><i style={{ height: 44 }} /><i style={{ height: 44 }} /><i style={{ height: 44, width: "70%" }} />
+                </div>
+            )}
             {casesState === "error" && (
                 <div role="alert" data-matters-error style={{ padding: "16px 18px", borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: "flex", alignItems: "center", gap: 12 }}>
                     <span style={{ flex: 1, fontSize: 13.5, color: t.text }}>Couldn't load your cases. Check your connection and try again.</span>
@@ -1008,7 +1051,7 @@ function CaseJourney({ t, r }) {
             <div aria-hidden="true" data-matter-journey style={{ display: "grid", gridTemplateColumns: `repeat(${j.length}, 1fr)`, gap: 3, width: 118 }}>
                 {j.map((st, i) => <span key={i} data-seg={st.state} style={{ height: 6, borderRadius: 3, background: colour(st) }} />)}
             </div>
-            <span data-matter-stage style={{ display: "block", marginTop: 5, fontSize: 12, color: t.textMuted, whiteSpace: "nowrap" }}>
+            <span data-matter-stage style={{ display: "block", marginTop: 5, maxWidth: 140, fontSize: 12, lineHeight: 1.35, color: t.textMuted }}>
                 {at === -1 ? `All ${j.length} stages done` : `Stage ${at + 1} of ${j.length} · ${j[at].title}`}</span>
         </div>
     );
@@ -1046,7 +1089,7 @@ const Icon = ({ name, size = 18 }) => (
 // A bare action icon (the reference's Actions column). Faded and explained
 // when the action is not possible yet; never a dead click.
 const DANGER_INK = "var(--danger-ink, #FF8A80)";
-const iconBtnStyle = (t, off, danger = false) => ({ width: 28, height: 28, borderRadius: 7, display: "grid", placeItems: "center", border: 0, background: t.inputBg || "var(--surface-2)", padding: 0,
+const iconBtnStyle = (t, off, danger = false) => ({ width: 28, height: 28, borderRadius: 7, display: "grid", placeItems: "center", border: "var(--icon-btn-line, 0)", background: `var(--icon-btn, ${t.inputBg || "var(--surface-2)"})`, padding: 0,
     color: off ? t.textMuted : danger ? (t.mode === "light" ? "#B42318" : DANGER_INK) : t.text, opacity: off ? 0.38 : 1, cursor: off ? "not-allowed" : "pointer", textDecoration: "none" });
 function IconAction({ t, icon, label, off = false, danger = false, href = null, onClick = null, ...data }) {
     if (href && !off) return <a href={href} aria-label={label} title={label} className="mb-ia" style={iconBtnStyle(t, false, danger)} {...data}><Icon name={icon} size={16} /></a>;
@@ -1076,20 +1119,20 @@ function CaseTableRow({ t, r, cols, failed, checking, onOpen, onOpenTab, onEdit,
         <tr data-matter={c.id} data-waiting={todos.length} className="mb-row"
             onClick={e => { if (!e.target.closest("a,button,input,select,label")) openRow(r, onOpen); }}
             style={{ opacity: closed ? 0.75 : 1, boxShadow: todos.length ? `inset 4px 0 0 ${t.warn}` : "none" }}>
-            <td style={{ ...td, maxWidth: 340 }}>
+            <td style={{ ...td, minWidth: 190, maxWidth: 340 }}>
                 {/* Up to two lines (2026-12-05): kept on one, the title's width plus
                     the other columns pushed the row's last buttons off a 1280px screen. */}
                 <b data-matter-title title={fullMatterTitle(c.title)} dir="auto" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, maxWidth: 280, fontSize: 14, lineHeight: 1.35, color: t.text, overflow: "hidden" }}>{shortMatterTitle(c.title, 60)}</b>
                 <span style={{ fontSize: 12, color: INK.meta }}>{titleCase(c.type) || "Case"}
-                    {c.caseNumber && <> · <span data-matter-number style={{ color: TEAL_INK, fontSize: 12 }}>{c.caseNumber}</span></>}</span>
+                    {c.caseNumber && <> · <span data-matter-number style={{ color: TEAL_INK, fontSize: 12, whiteSpace: "nowrap" }}>{c.caseNumber}</span></>}</span>
             </td>
-            {cols.lawyer && <td style={{ ...td, fontSize: 13, whiteSpace: "nowrap" }}>
+            {cols.lawyer && <td style={{ ...td, fontSize: 13, maxWidth: 160 }}>
                 <span data-matter-lawyer style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: hasLawyer ? 700 : 400, color: hasLawyer ? INK.title : INK.meta }}>
-                    {hasLawyer && <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: "50%", display: "grid", placeItems: "center",
+                    {hasLawyer && <span aria-hidden="true" style={{ flex: "none", width: 26, height: 26, borderRadius: "50%", display: "grid", placeItems: "center",
                         fontSize: 10.5, fontWeight: 800, background: `color-mix(in srgb, ${t.primary} 18%, transparent)`, color: t.primary }}>{initialsOfName(lawyer || "Lawyer")}</span>}
                     {lawyer || (c.lawyerAssigned ? "Lawyer assigned" : "No lawyer yet")}</span></td>}
             {cols.stage && <td style={td}>{closed ? <span style={{ fontSize: 12, color: t.textMuted }}>Closed</span> : <CaseJourney t={t} r={r} />}</td>}
-            {cols.next && <td data-matter-side style={{ ...td, fontSize: 12.5, minWidth: 170, maxWidth: 240 }}>
+            {cols.next && <td data-matter-side style={{ ...td, fontSize: 12.5, minWidth: 150, maxWidth: 220 }}>
                 {/* Text only (2026-12-04): the status chip said the same thing as the sentence. */}
                 {first ? <>
                     {/* The gold edge and button show it; a screen reader hears it. */}
@@ -1133,7 +1176,7 @@ function DraftTableRow({ t, d, cols, onDelete }) {
     const violet = stageInk(t)[0];
     return (
         <tr data-draft-matter={d.id}>
-            <td style={{ ...td, maxWidth: 340 }}>
+            <td style={{ ...td, minWidth: 190, maxWidth: 340 }}>
                 <b title={fullMatterTitle(d.title)} dir="auto" style={{ display: "block", fontSize: 14, color: t.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{shortMatterTitle(d.title, 60)}</b>
                 <span style={{ fontSize: 12, color: INK.meta }}>{[titleCase(d.type), "draft"].filter(Boolean).join(" · ")}</span>
             </td>
@@ -1348,6 +1391,12 @@ function MattersBoard({ t, ordered, closedRows, drafts, casesState, otherActions
     return (
         <div data-cases-board style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <style>{BOARD_CSS}</style>
+            {/* While "what needs you" is still being worked out, hold the strip's
+                place: it used to land ~80ms after the stage boxes and push them
+                down 100px (2026-12-13). */}
+            {checking && strips.length === 0 && otherActions.length === 0 && (
+                <div className="aai-skel" aria-hidden="true" data-needs-placeholder=""><i style={{ height: 87, borderRadius: 16 }} /></div>
+            )}
             {(strips.length > 0 || otherActions.length > 0) && (
                 <section aria-label="Needs you" data-needs-you style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {strips.map(r => (
@@ -1393,7 +1442,7 @@ function MattersBoard({ t, ordered, closedRows, drafts, casesState, otherActions
                             <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                 <span aria-hidden="true" className="mb-pp-ic" style={{ width: 38, height: 38, borderRadius: 11, flex: "none", display: "grid", placeItems: "center",
                                     color: p.ink, background: `color-mix(in srgb, ${p.ink} 17%, transparent)` }}><Icon name={p.icon} size={18} /></span>
-                                <b data-pipe-count style={{ marginLeft: "auto", fontSize: 26, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.count}</b>
+                                <b data-pipe-count style={{ marginLeft: "auto", fontSize: 26, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}><CountUp value={p.count} /></b>
                             </span>
                             <span className="mb-pp-name" style={{ display: "block", marginTop: 12, fontSize: 13.5, fontWeight: 700, lineHeight: 1.3, transition: "color .2s" }}>
                                 {p.num != null && <span style={{ color: p.ink, marginRight: 5 }}>{p.num}.</span>}{p.name}</span>
@@ -1626,7 +1675,7 @@ function PageOverview({ setPage, activeCase, hearings, steps = [], onHeroAction 
         // A failed or unfinished read is not "you have no cases" (2026-10-19):
         // it said so on any network hiccup, and a client believed their case
         // had gone.
-        if (casesState === "loading") return <Card t={t}><div style={{ padding: 24, color: t.textMuted, fontSize: 13.5 }}>Loading your cases…</div></Card>;
+        if (casesState === "loading") return <Card t={t}><div role="status" className="aai-skel" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}><span style={SR_ONLY}>Loading your cases…</span><i style={{ width: 280, height: 22 }} /><i style={{ height: 14, width: "60%" }} /><i style={{ height: 80 }} /></div></Card>;
         if (casesState === "error") return (
             <Card t={t}>
                 <div role="alert" data-cases-error style={{ padding: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
@@ -2536,7 +2585,7 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 12.5, fontWeight: 800, letterSpacing: ".1em", textTransform: "uppercase", color: p.status === "failed" ? (t.danger || "#B42318") : t.warn }}>
                                 {T("Amount due", "واجب رقم")} · {dueNote(p)}</div>
-                            <div style={{ font: "800 40px/1.1 Nunito, 'Hanken Grotesk', sans-serif", marginTop: 6, color: t.text }}>{money(p.amount)}</div>
+                            <div style={{ font: "800 40px/1.1 'Hanken Grotesk', sans-serif", marginTop: 6, color: t.text }}>{money(p.amount)}</div>
                             <div style={{ fontSize: 14.5, color: t.textMuted, marginTop: 6 }}>{byLine(p)}</div>
                             {p.note && <div style={{ fontSize: 13.5, color: t.textMuted, marginTop: 4, fontStyle: "italic" }}>“{p.note}”</div>}
                             {payErr(p)}
@@ -2552,7 +2601,7 @@ function PagePayments({ t, caseId = null, focusPaymentId = null, onAllPayments =
                 <section aria-label="Amount due" data-amount-due style={{ borderRadius: 20, background: t.card, border: `1px solid ${t.warn}66`, overflow: "hidden" }}>
                     <div style={{ padding: "20px 28px 14px" }}>
                         <div style={{ fontSize: 12.5, fontWeight: 800, letterSpacing: ".1em", textTransform: "uppercase", color: t.warn }}>{due.length} {T("fees due", "فیس واجب")}</div>
-                        <div style={{ font: "800 36px/1.1 Nunito, 'Hanken Grotesk', sans-serif", marginTop: 6, color: t.text }}>{money(dueTotal)}</div>
+                        <div style={{ font: "800 36px/1.1 'Hanken Grotesk', sans-serif", marginTop: 6, color: t.text }}>{money(dueTotal)}</div>
                     </div>
                     {due.map(p => (
                         <div key={p.id} data-payment={p.id} data-focused={isFocus(p) ? "" : undefined}
@@ -4329,7 +4378,7 @@ function ClientJoinVideo({ appt, t, onMessage = null }) {
 // Same type as Overview (2026-11-23): Hanken Grotesk for the page and its
 // headings, Nunito Sans only for the page title (as Overview's greeting).
 const HUB_SERIF = "'Hanken Grotesk', system-ui, sans-serif";
-const HUB_TITLE = "'Nunito Sans', 'Avenir Next', Avenir, system-ui, sans-serif";
+const HUB_TITLE = '"Hanken Grotesk", system-ui, sans-serif';   // was Nunito Sans (2026-12-13)
 const GRAD = "linear-gradient(135deg,#12897f,#1c9c66)";
 
 function hubChip(appt, t) {
@@ -4785,7 +4834,7 @@ function AppointmentsHub(props) {
                         <span aria-hidden="true" style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 11, display: "grid", placeItems: "center", color: tone, background: `color-mix(in srgb, ${tone} 16%, transparent)` }}>{ico(ICONS[k])}</span>
                         <span style={{ minWidth: 0 }}>
                             <span style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: ".03em", textTransform: "uppercase", color: t.textMuted, lineHeight: 1.25 }} data-hub-stat-label>{label}</span>
-                            <span style={{ display: "block", fontSize: 26, fontWeight: 800, lineHeight: 1.15, color: goTab ? tone : t.text }}>{n}</span>
+                            <span style={{ display: "block", fontSize: 26, fontWeight: 800, lineHeight: 1.15, color: goTab ? tone : t.text }}><CountUp value={n} loading={loading && !appointments.length} /></span>
                         </span>
                     </>);
                     const box = { display: "flex", alignItems: "center", gap: 12, padding: "16px 14px", borderRadius: 16, textAlign: "left", fontFamily: "inherit", color: t.text,
@@ -4825,7 +4874,8 @@ function AppointmentsHub(props) {
                     </select>
                 </div>
 
-                <nav aria-label="Filter appointments" style={{ display: "flex", gap: 22, padding: "0 18px", marginTop: 14, borderBottom: `1px solid ${t.border}` }}>
+                <nav aria-label="Filter appointments" style={{ position: "relative", display: "flex", gap: 22, padding: "0 18px", marginTop: 14, borderBottom: `1px solid ${t.border}` }}>
+                    <SlideLine active='[data-hub-tab][aria-pressed="true"]' color={t.primary} height={2} />
                     {[["upcoming", "Upcoming"], ["waiting", "Waiting"], ["past", "Past"], ["cancelled", "Cancelled"]].map(([k, label]) => {
                         const on = tab === k;
                         return (
@@ -4840,7 +4890,12 @@ function AppointmentsHub(props) {
                     })}
                 </nav>
 
-                {loading && !appointments.length && <div style={{ padding: "18px", fontSize: 13, color: t.textMuted }}>Loading your appointments…</div>}
+                {loading && !appointments.length && (
+                    <div role="status" className="aai-skel" style={{ padding: "14px 18px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
+                        <span style={SR_ONLY}>Loading your appointments…</span>
+                        <i style={{ height: 40 }} /><i style={{ height: 40 }} /><i style={{ height: 40 }} /><i style={{ height: 40, width: "75%" }} />
+                    </div>
+                )}
                 {!loading && !shown.length && !refreshError && (
                     <div style={{ padding: "44px 20px", textAlign: "center" }}>
                         <div style={{ fontSize: 16, fontWeight: 800, color: t.text }}>{emptyText}</div>

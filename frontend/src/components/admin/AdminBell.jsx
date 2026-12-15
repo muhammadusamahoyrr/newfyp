@@ -138,7 +138,7 @@ export function AdminBellPanel({ bell, left, onClose, onOpen }) {
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
   }, [onClose]);
   return (
-    <div ref={ref} className="admin-bell-pop" role="dialog" aria-label="Notifications" data-admin-bell-panel style={{ left, bottom: 16 }}>
+    <div ref={ref} className="admin-bell-pop" role="dialog" aria-label="Notifications" data-admin-bell-panel data-motion-panel="" style={{ left, bottom: 16 }}>
       <div className="admin-bell-head">
         <b>Notifications</b>
         {bell.unread > 0 && <button type="button" onClick={bell.markAll} data-bell-read-all>Mark all read</button>}

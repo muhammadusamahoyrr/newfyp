@@ -931,14 +931,15 @@ async def list_lawyers_monitoring() -> list[dict]:
             "full_name": lw.get("full_name", ""),
             "email": lw.get("email", ""),
             "bar_number": lp.get("bar_number"),
-            "specializations": lp.get("specializations", []),
-            "kyc_verified": lp.get("kyc_verified", False),
-            "rating": lp.get("rating", 0.0),
-            "total_reviews": lp.get("total_reviews", 0),
-            "experience_years": lp.get("experience_years", 0),
+            "specializations": lp.get("specializations") or [],
+            "kyc_verified": bool(lp.get("kyc_verified")),
+            "rating": lp.get("rating") or 0.0,
+            "total_reviews": lp.get("total_reviews") or 0,
+            # A stored null (e.g. a closed account) failed the whole list with a 500 (2026-12-13).
+            "experience_years": lp.get("experience_years") or 0,
             "active_cases": active_map.get(lawyer_id, 0),
             "completed_cases": completed_map.get(lawyer_id, 0),
-            "is_active": lw.get("is_active", False),
+            "is_active": bool(lw.get("is_active")),
             "kyc_state": _kyc_state(lw, lawyer_id in waiting),
         })
     return result

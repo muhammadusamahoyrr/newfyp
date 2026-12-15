@@ -1821,13 +1821,13 @@ function AILegalScreen() {
                                     <div data-revealing={m.fresh ? "" : undefined} style={{ maxWidth: m.role === "user" ? "75%" : "calc(100% - 44px)", minWidth: 0 }}>
                                         <div data-bubble={m.role === "user" ? "user" : "ai"} style={{
                                             // Round, with a tail, as on the client chat (2026-10-19).
-                                            "--bub": m.role === "user" ? (t.mode === "light" ? "#0B7A8C" : "#2EC4D6") : t.surface,
+                                            "--bub": m.role === "user" ? (t.mode === "light" ? "#0B7A8C" : "#0F766E") : t.surface,
                                             // A clarification is a QUESTION to the lawyer, not advice.
                                             // Rendered identically to an answer it reads as one, which is
                                             // the worst possible confusion on a legal surface: the
                                             // "Clarification needed" label inside says so.
                                             padding: m.role === "user" ? "8px 16px" : "12px 20px", fontSize: 15, lineHeight: 1.7,
-                                            color: m.role === "user" ? (t.mode === "dark" ? "#111B1F" : "#fff") : t.text,
+                                            color: m.role === "user" ? "#fff" : t.text,
                                             whiteSpace: "pre-wrap", minHeight: m.streaming && !m.content ? 20 : undefined,
                                         }}>
                                             {m.clarification && (

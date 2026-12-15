@@ -28,24 +28,47 @@ export default function ClientApp({ initialTab }) {
   const [startTab] = useState(() => initialTab || tabForPath(pathname) || 'overview');
   const { logout } = useAuth();
   const [themePref, setThemePref] = useState('light');
+  // Nothing is saved until the stored choice has been read (2026-12-13): the
+  // save effect below ran first with the 'light' default and overwrote a saved
+  // Dark, so with React's double-run effects in development a reload came
+  // back Light.
+  const [prefLoaded, setPrefLoaded] = useState(false);
 
   useEffect(() => {
     try {
       const pref = localStorage.getItem(PREF_KEY);
       if (PREFS.includes(pref)) setThemePref(pref);
     } catch {}
+    setPrefLoaded(true);
   }, []);
 
   const isDark = themePref !== 'light';
   // The refinements apply to Light and Dark; "System" is the original look.
   const refined = CLIENT_THEME_REFINED && themePref !== 'system';
 
+  // Keep the boot colour (see app/(client)/layout.jsx) in step with an
+  // in-app theme change, so the page behind the app never shows the old one.
   useEffect(() => {
+    if (!prefLoaded || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const c = themePref === 'dark' ? '#343237' : themePref === 'light' ? '#EEF3F1' : '';
+    if (c) { root.style.setProperty('--aai-boot-bg', c); root.setAttribute('data-aai-boot', themePref); }
+    else { root.style.removeProperty('--aai-boot-bg'); root.removeAttribute('data-aai-boot'); }
+  }, [themePref, prefLoaded]);
+  // Leaving the client app (sign out) must not leave its colour on other pages.
+  useEffect(() => () => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.removeProperty('--aai-boot-bg');
+    document.documentElement.removeAttribute('data-aai-boot');
+  }, []);
+
+  useEffect(() => {
+    if (!prefLoaded) return;
     try {
       localStorage.setItem(PREF_KEY, themePref);
       localStorage.setItem('aai-theme', isDark ? 'dark' : 'light');
     } catch {}
-  }, [themePref, isDark]);
+  }, [themePref, isDark, prefLoaded]);
 
   const toggleTheme = () => setThemePref(isDark ? 'light' : 'system');
   const toastTheme = useMemo(() => clientThemeOnTokens(isDark ? DARK : LIGHT, { refined }), [isDark, refined]);
@@ -54,7 +77,7 @@ export default function ClientApp({ initialTab }) {
   // fell back to a no-op and every client toast — successes and refusals alike —
   // was silently dropped; the only container lived in the unused legacy App.jsx.
   return (
-    <ToastContainer theme={toastTheme}>
+    <ToastContainer theme={toastTheme} variant={refined && isDark ? 'stack' : 'classic'}>
       <Dashboard
         initialTab={startTab}
         isDark={isDark}

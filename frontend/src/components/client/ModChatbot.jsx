@@ -1,10 +1,11 @@
 'use client';
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import VoiceButton, { SendArrow } from "@/components/shared/VoiceButton.jsx";
 import RichText from "@/components/shared/RichText.jsx";
 import RevealText from "@/components/shared/RevealText.jsx";
 import { useClientRouter as useRouter } from "./clientNav.js";
 import { useT } from "./theme.js";
+import { isRefinedDark } from "./clientTheme.js";
 import { useToast } from "@/components/shared/Toast.jsx";
 import { useCase } from "@/components/shared/CaseContext.jsx";
 import {
@@ -203,7 +204,9 @@ const ModChatbot = () => {
     const [rows, setRows] = useState([]);
     const [listCursor, setListCursor] = useState(null);
     const [listMore, setListMore] = useState(false);
-    const [listLoading, setListLoading] = useState(false);
+    // True from the start: the first fetch is debounced, and "No conversations
+    // yet · 0 chats" used to flash before it ran.
+    const [listLoading, setListLoading] = useState(true);
     const [search, setSearch] = useState("");
     // The "⋯" menu of one history row: { item, x, y } inside the sidebar.
     const [rowMenu, setRowMenu] = useState(null);
@@ -315,7 +318,9 @@ const ModChatbot = () => {
     const stableRef = useRef(null); // timer to reset retry count after stable connection
     const retryCount = useRef(0);
     const listeningRef = useRef(false); // mirror of `listening` state for WS closures
-    const [wsStatus, setWsStatus] = useState("disconnected");
+    // Starts "connecting", not "disconnected": the welcome screen used to flash
+    // "AI chat unavailable — please sign in again" before the first connect.
+    const [wsStatus, setWsStatus] = useState("connecting");
 
     /* The active conversation.
        Previously a fresh id was minted on every mount, so a refresh started a
@@ -351,7 +356,7 @@ const ModChatbot = () => {
     /* ── WebSocket connect ────────────────────────────────────────────── */
     const connect = useCallback(async () => {
         const token = getToken();
-        if (!token) return;                              // not logged in
+        if (!token) { setWsStatus("disconnected"); return; }   // not logged in
 
         // Claim BEFORE the first await.
         //
@@ -379,7 +384,7 @@ const ModChatbot = () => {
         } catch {
             ticket = null;
         }
-        if (!ticket) { socket.abandon(claim); return; }
+        if (!ticket) { setWsStatus("disconnected"); socket.abandon(claim); return; }
 
         const url = `${websocketUrl(`/ws/chat/${encodeURIComponent(sid)}`)}?ticket=${encodeURIComponent(ticket)}`;
 
@@ -600,9 +605,17 @@ const ModChatbot = () => {
     }, [socket]);   // sessionIdRef is a ref — no dep needed
 
 
-    /* Auto-scroll to latest message */
-    useEffect(() => {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    /* Auto-scroll to latest message. A new message or two glides into view;
+       opening a conversation (many messages at once, or none before) jumps
+       straight to the end — it used to scroll the whole history past the user. */
+    const scrolledCount = useRef(0);
+    // Layout effect: the jump to the end happens before the browser paints,
+    // so the top of the conversation never flashes first.
+    useLayoutEffect(() => {
+        const before = scrolledCount.current;
+        scrolledCount.current = msgs.length;
+        const smooth = before > 0 && msgs.length - before <= 2 && msgs.length >= before;
+        bottomRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "end" });
     }, [msgs, typing]);
 
     /* How long the browser waits before admitting nothing is coming.
@@ -1077,7 +1090,7 @@ const ModChatbot = () => {
         <div style={{
             position: "relative", inset: 0, width: "100%", height: "100%",
             display: "flex", overflow: "hidden",
-            background: t.bg, fontFamily: "'Inter',sans-serif",
+            background: t.bg, fontFamily: '"Hanken Grotesk",system-ui,sans-serif',
         }}>
 
             {/* ══ SIDEBAR ══ */}
@@ -1098,7 +1111,7 @@ const ModChatbot = () => {
                         background: "var(--brand-solid)", color: "var(--on-brand)",
                         border: "none", fontSize: 13, fontWeight: 700, cursor: "pointer",
                         display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                        fontFamily: "'Inter',sans-serif", transition: "opacity 0.2s",
+                        fontFamily: '"Hanken Grotesk",system-ui,sans-serif', transition: "opacity 0.2s",
                         boxShadow: `0 4px 16px ${t.primaryGlow}`, whiteSpace: "nowrap",
                     }}
                         onMouseEnter={e => e.currentTarget.style.opacity = "0.88"}
@@ -1195,7 +1208,7 @@ const ModChatbot = () => {
                 )}
 
                 {/* History list. Scrolls without a visible bar, as on the lawyer page. */}
-                <div className="hide-scrollbar" style={{ flex: 1, overflowY: "auto", padding: "4px 10px 8px" }}>
+                <div className="hide-scrollbar" data-chat-history="" style={{ flex: 1, overflowY: "auto", padding: "4px 10px 8px" }}>
                     {history.map((g, gi) => (
                         <div key={gi} style={{ marginBottom: 14 }}>
                             <div className="ch-g">{g.group}</div>
@@ -1248,6 +1261,14 @@ const ModChatbot = () => {
                             {listLoading ? "Loading…" : "Load older conversations"}
                         </button>
                     )}
+                    {listLoading && history.every(g => g.items.length === 0) && (
+                        <div className="aai-skel" aria-hidden="true" style={{ display: "flex", flexDirection: "column", gap: 10, padding: "8px 4px" }}>
+                            <i style={{ width: 70, height: 10 }} />
+                            <i style={{ height: 30 }} /><i style={{ height: 30 }} /><i style={{ height: 30, width: "80%" }} />
+                            <i style={{ width: 90, height: 10, marginTop: 8 }} />
+                            <i style={{ height: 30 }} /><i style={{ height: 30, width: "70%" }} />
+                        </div>
+                    )}
                     {!listMore && !listLoading && history.every(g => g.items.length === 0) && (
                         <div style={{
                             padding: "10px 6px", fontSize: 12, color: t.textFaint,
@@ -1279,7 +1300,7 @@ const ModChatbot = () => {
                 )}
                 {(() => {
                     const shown = history.reduce((n, g) => n + g.items.length, 0);
-                    return <div className="ch-foot"><span>Private to you</span><span>{shown}{listMore ? "+" : ""} chat{shown === 1 ? "" : "s"}</span></div>;
+                    return <div className="ch-foot"><span>Private to you</span><span>{listLoading && !shown ? "\u2026" : <>{shown}{listMore ? "+" : ""} chat{shown === 1 ? "" : "s"}</>}</span></div>;
                 })()}
 
                 {/* Sidebar footer */}
@@ -1287,7 +1308,7 @@ const ModChatbot = () => {
                     <button onClick={() => setSideOpen(false)} style={{
                         width: "100%", padding: "9px", borderRadius: 10, fontSize: 12,
                         background: "transparent", border: `1px solid ${t.border}`,
-                        color: t.textMuted, cursor: "pointer", fontFamily: "'Inter',sans-serif",
+                        color: t.textMuted, cursor: "pointer", fontFamily: '"Hanken Grotesk",system-ui,sans-serif',
                         display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                         transition: "all 0.2s",
                     }}
@@ -1450,6 +1471,7 @@ const ModChatbot = () => {
                                             )}
                                             {m.role === "user" ? m.text : (
                                                 <RevealText text={m.text} animate={!!m.fresh}
+                                                    {...(isRefinedDark(t) ? { msPerWord: 55, maxMs: 4500, soft: true } : {})}
                                                     render={txt => <RichText text={txt} />}
                                                     onProgress={() => bottomRef.current?.scrollIntoView({ block: "end" })}
                                                     onDone={() => m.fresh && setMsgs(ms => ms.map(x => (x === m ? { ...x, fresh: false } : x)))} />

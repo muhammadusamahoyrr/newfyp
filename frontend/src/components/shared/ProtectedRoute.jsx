@@ -5,7 +5,11 @@ import { useAuth } from '@/context/AuthContext';
 
 const ROLE_HOME = { client: '/dashboard', lawyer: '/lawyer', admin: '/admin' };
 
-export default function ProtectedRoute({ allowedRoles, children }) {
+// `bootScript`: rendered with the spinner while auth loads. The client layout
+// passes a tiny script that sets --aai-boot-bg from the saved client theme, so
+// a refresh opens on that colour, not the old teal. Without it (lawyer, admin)
+// the spinner is exactly as before.
+export default function ProtectedRoute({ allowedRoles, children, bootScript = null }) {
   const { isAuthenticated, role, loading, authUnavailable, retryAuth } = useAuth();
   const router = useRouter();
 
@@ -18,7 +22,7 @@ export default function ProtectedRoute({ allowedRoles, children }) {
     }
   }, [loading, authUnavailable, isAuthenticated, role, allowedRoles, router]);
 
-  if (loading) return <AuthSpinner />;
+  if (loading) return <>{bootScript}<AuthSpinner /></>;
   if (authUnavailable) return <AuthUnavailable onRetry={retryAuth} />;
   if (!isAuthenticated) return null;
   if (allowedRoles && !allowedRoles.includes(role)) return null;
@@ -52,7 +56,7 @@ function AuthSpinner() {
     <div style={{
       height: '100vh', width: '100vw',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: '#0d1f26',
+      background: 'var(--aai-boot-bg, #0d1f26)',
     }}>
       <style>{`@keyframes _spin { to { transform: rotate(360deg); } }`}</style>
       <div style={{

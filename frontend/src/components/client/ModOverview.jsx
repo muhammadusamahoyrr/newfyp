@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useMemo, useState } from "react";
+import CountUp from "./CountUp.jsx";
 import { useClientRouter as useRouter } from "./clientNav.js";
 import { formatPkt } from "@/lib/bookingTime.js";
 import { useCase } from "@/components/shared/CaseContext.jsx";
@@ -354,11 +355,16 @@ const ModOverview = ({ onOpenNotifications }) => {
     const todayLine = formatPkt(new Date(), { weekday: "long", day: "numeric", month: "long" });
     // Not "nothing needs you" while proposals are unknown.
     const proposalsUnknown = proposals.state !== "ready" || todoSrc.state !== "ready" || engState !== "ready";
-    const summary = [
-        needs.length ? `${needs.length === 1 ? "One thing needs" : `${needs.length} things need`} you`
-            : proposalsUnknown ? "Checking what needs you" : "Nothing needs you right now",
-        next ? `your next appointment is ${daysTo === 0 ? "today" : daysTo === 1 ? "tomorrow" : `in ${daysTo} days`}` : "no appointment is booked",
-    ].join(", and ") + ".";
+    // The count is a CountUp: when a late source adds one (8 -> 9) the number
+    // rolls instead of the whole line snapping.
+    const summary = (<>
+        {needs.length === 1 ? "One thing needs you"
+            : needs.length ? <><CountUp value={needs.length} /> things need you</>
+            : proposalsUnknown ? "Checking what needs you" : "Nothing needs you right now"}
+        {", and "}
+        {next ? `your next appointment is ${daysTo === 0 ? "today" : daysTo === 1 ? "tomorrow" : `in ${daysTo} days`}` : "no appointment is booked"}
+        .
+    </>);
 
     const stats = [
         { n: activeCount, t: "Active cases", d: "Open or in progress", c: "var(--brand-text)", icon: I.brief, go: "/tracking" },
@@ -386,7 +392,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                         <div className="ov-well ov-need" data-need={needs[0].kind || "other"}>
                             <span className="ov-badge" aria-hidden="true"><Svg d={needs[0].kind === "meeting" ? I.cal : I.check} s={18} /></span>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                                <div className="ov-lbl" style={{ color: "var(--brand-text)" }}>Needs you{needs.length > 1 ? ` · ${needs.length}` : ""}</div>
+                                <div className="ov-lbl" style={{ color: "var(--brand-text)" }}>Needs you{needs.length > 1 ? <> · <CountUp value={needs.length} /></> : ""}</div>
                                 <div className="ov-clip" style={{ fontWeight: 700, fontSize: 14.5, marginTop: 2, color: "var(--ink)" }}>{needs[0].label}</div>
                                 {needs[0].sub && <div className="ov-clip" data-need-sub style={{ fontSize: 12.5, marginTop: 2, color: "var(--muted)" }}>{needs[0].sub}</div>}
                             </div>
@@ -486,7 +492,7 @@ const ModOverview = ({ onOpenNotifications }) => {
                             <span className="t">{s.t}</span>
                             <span className="d ov-clip">{s.d}</span>
                         </span>
-                        <span className="n" style={{ fontFamily: DOCS_FONT }}>{s.n}</span>
+                        <span className="n" style={{ fontFamily: DOCS_FONT }}><CountUp value={s.n} /></span>
                     </button>
                 ))}
             </div>

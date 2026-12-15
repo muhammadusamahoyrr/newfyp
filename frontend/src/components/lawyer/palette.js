@@ -3,28 +3,30 @@
  * original. Change THIS file for the lawyer side; a fix both sides need must be
  * made in both (tests/docs_isolation). */
 export const DARK = {
-  mode: "dark", bg: "#1A2E35", surface: "#223A42", card: "#2A4750", cardHi: "#325A65",
-  border: "#2C606E", borderHi: "#3A7A8A", primary: "#40F0DC", primaryDim: "#2CD4C0",
-  primaryGlow: "rgba(64,240,220,0.25)", primaryGlow2: "rgba(64,240,220,0.12)",
-  secondary: "#ACDFD7", text: "#F2F2EC", textDim: "#D4D4CE", textMuted: "#9A9A94", textFaint: "#6A6A64",
-  success: "#4DD4A3", danger: "#FF6B7A", warn: "#FFC857", info: "#5AB3FF",
-  shadowCard: "0 2px 12px rgba(0,0,0,0.35), 0 0 0 1px rgba(64,240,220,0.08)",
-  shadowHover: "0 8px 32px rgba(64,240,220,0.2)",
-  grad1: "linear-gradient(135deg, #40F0DC 0%, #ACDFD7 100%)",
-  inputBg: "rgba(44,96,110,0.2)", inputFocus: "rgba(64,240,220,0.15)", navBg: "rgba(26,46,53,0.98)",
+  // 2026-12-13: the client's Dark colours (page #343237, cards #403E42, accent
+  // #8FD9C3, soft amber #EDC982). Was a teal set (#1A2E35 / #223A42 / #40F0DC).
+  mode: "dark", bg: "#343237", surface: "#403E42", card: "#403E42", cardHi: "#4A484B",
+  border: "#374151", borderHi: "#4B5563", primary: "#8FD9C3", primaryDim: "#10867F",
+  primaryGlow: "rgba(143,217,195,0.22)", primaryGlow2: "rgba(143,217,195,0.10)",
+  secondary: "#8FD9C3", text: "#FFFFFF", textDim: "#D9D8D9", textMuted: "#D9D8D9", textFaint: "#ADB3BC",
+  success: "#4DD4A3", danger: "#FF6B7A", warn: "#EDC982", info: "#5AB3FF",
+  shadowCard: "0 1px 2px rgba(0,0,0,0.05)",
+  shadowHover: "0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)",
+  grad1: "linear-gradient(90deg, #286C37 0%, #10867F 100%)",
+  inputBg: "#222124", inputFocus: "rgba(143,217,195,0.12)", navBg: "#403E42",
   r: { sm: 6, md: 10, lg: 14, xl: 18 },
-  badgePrimary: { bg: "rgba(64,240,220,0.15)", color: "#40F0DC", border: "rgba(64,240,220,0.3)" },
+  badgePrimary: { bg: "rgba(143,217,195,0.12)", color: "#8FD9C3", border: "rgba(143,217,195,0.28)" },
   badgeSuccess: { bg: "rgba(77,212,163,0.15)", color: "#4DD4A3", border: "rgba(77,212,163,0.3)" },
   badgeDanger: { bg: "rgba(255,107,122,0.15)", color: "#FF6B7A", border: "rgba(255,107,122,0.3)" },
-  badgeWarn: { bg: "rgba(255,200,87,0.18)", color: "#FFC857", border: "rgba(255,200,87,0.3)" },
+  badgeWarn: { bg: "rgba(237,201,130,0.18)", color: "#EDC982", border: "rgba(237,201,130,0.32)" },
   badgeInfo: { bg: "rgba(90,179,255,0.15)", color: "#5AB3FF", border: "rgba(90,179,255,0.3)" },
-  badgeGray: { bg: "rgba(154,154,148,0.18)", color: "#ACACAA", border: "rgba(154,154,148,0.3)" },
-  iconWarn: { bg: "rgba(255,200,87,0.18)", color: "#FFC857" },
+  badgeGray: { bg: "rgba(217,216,217,0.12)", color: "#D9D8D9", border: "rgba(217,216,217,0.25)" },
+  iconWarn: { bg: "rgba(237,201,130,0.18)", color: "#EDC982" },
   iconSuccess: { bg: "rgba(77,212,163,0.15)", color: "#4DD4A3" },
   iconDanger: { bg: "rgba(255,107,122,0.15)", color: "#FF6B7A" },
   iconInfo: { bg: "rgba(90,179,255,0.15)", color: "#5AB3FF" },
-  iconPrimary: { bg: "rgba(64,240,220,0.15)", color: "#40F0DC" },
-  iconGray: { bg: "rgba(154,154,148,0.15)", color: "#9A9A94" },
+  iconPrimary: { bg: "rgba(15,118,110,0.25)", color: "#8FD9C3" },
+  iconGray: { bg: "rgba(217,216,217,0.12)", color: "#D9D8D9" },
 };
 
 export const LIGHT = {

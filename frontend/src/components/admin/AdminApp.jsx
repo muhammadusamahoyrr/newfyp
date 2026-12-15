@@ -1,5 +1,6 @@
 'use client';
-import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { useMemo, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { useLateMotion, usePressBounce, useNavSlider, motionCss } from '@/components/shared/darkMotion.js';
 import { AnimatePresence, motion } from 'framer-motion';
 import { DARK, LIGHT, APP } from '@/components/admin/themes.js';
 import { Dashboard } from '@/components/admin/AdminDashboard.jsx';
@@ -54,6 +55,20 @@ const PAGE_MAP = {
 // v3 (2026-12-11): light by default for every role; versioned so a saved old
 // default starts in Light once.
 const THEME_KEY = 'aai-admin-theme-v3';
+
+/* Dark motion (2026-12-13): the client's Dark motion, in the admin's own
+   colours, while the theme is Dark or System (both dark). Light is unchanged. */
+const ADMIN_MOTION_CSS = motionCss('[data-admin-app][data-motion]', '.admin-main') + `
+[data-admin-app][data-motion] .ak-toast{animation:dmToast .4s cubic-bezier(.21,1.02,.73,1) backwards}
+@keyframes dmToast{from{opacity:0;translate:0 100%}to{opacity:1;translate:none}}
+[data-admin-app][data-motion] .admin-navlist[data-slider-on] .an-item.on:not(.sub),[data-admin-app][data-motion] .admin-navlist[data-slider-on] .an-item.on:not(.sub):hover{background:transparent;box-shadow:none}
+@media (prefers-reduced-motion:reduce){[data-admin-app][data-motion] .ak-toast{animation:none}}
+`;
+/* A new page starts at the top before it is painted (Dark only). */
+const TopOnMount = ({ mainRef }) => {
+  useLayoutEffect(() => { const m = mainRef.current; if (m?.scrollTo) m.scrollTo({ top: 0, behavior: 'instant' }); else if (m) m.scrollTop = 0; }, [mainRef]);
+  return null;
+};
 const THEME_PREFS = ['light', 'system', 'dark'];
 const THEME_NOTE = { light: 'Light theme', system: 'The client and lawyer apps’ theme', dark: 'Dark theme' };
 
@@ -97,6 +112,12 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
   }, [menuOpen]);
   const [folded, setFolded] = useState(false);   // desktop: icons-only sidebar
   const Page = useMemo(() => PAGE_MAP[nav] ?? Dashboard, [nav]);
+  const dark = mode === 'dark';
+  const mainRef = useRef(null);
+  const navRef = useRef(null);
+  const slider = useNavSlider(navRef, { enabled: dark, activeSel: '.an-item.on' });
+  useLateMotion(mainRef, { enabled: dark, cardSel: 'section, aside, .ak-card, .db-card', resetKey: nav });
+  usePressBounce(dark, '[data-admin-app]');
 
   // Gold counts in the sidebar: lawyers waiting for KYC, reports waiting for a
   // decision. Re-read on every page change so a decision clears its badge.
@@ -142,10 +163,10 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
   const navVars = {
     '--an-ink': ink, '--an-dim': `color-mix(in srgb, ${ink} 84%, transparent)`, '--an-muted': muted,
     '--an-hover': 'var(--ak-fill-h)', '--an-line': line, '--an-accent': look === 'app' ? '#3EE0A1' : T.success, '--an-danger': look === 'app' ? '#E5534B' : T.danger,
-    '--an-on': look === 'app' ? 'linear-gradient(90deg,#1F7A4D,#147C74)' : mode === 'dark' ? 'linear-gradient(90deg,#0C8C92,#0A6A6F)' : 'linear-gradient(90deg,#1C7F62,#1A6E73)',
+    '--an-on': look === 'app' ? 'linear-gradient(90deg,#1F7A4D,#147C74)' : mode === 'dark' ? 'linear-gradient(90deg,#286C37,#10867F)' : 'linear-gradient(90deg,#1C7F62,#1A6E73)',
   };
   return (
-    <div data-admin-app data-mode={mode} data-look={look} style={{ colorScheme: mode, display: 'flex', height: '100vh', overflow: 'hidden', background: T.bg, color: ink, fontFamily: '"Hanken Grotesk",system-ui,sans-serif', WebkitFontSmoothing: 'antialiased', ...adminVars(T) }}>
+    <div data-admin-app data-mode={mode} data-look={look} data-motion={dark ? '' : undefined} style={{ colorScheme: mode, display: 'flex', height: '100vh', overflow: 'hidden', background: T.bg, color: ink, fontFamily: '"Hanken Grotesk",system-ui,sans-serif', WebkitFontSmoothing: 'antialiased', ...adminVars(T) }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=Literata:opsz,wght@7..72,600&display=swap');
         [data-admin-app] button,[data-admin-app] input,[data-admin-app] select,[data-admin-app] textarea{font-family:inherit}
@@ -180,11 +201,22 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
         .admin-menu-sep{height:1px;background:var(--ak-line);margin:4px 6px}
         ${ADMIN_KIT_CSS}
         ${BELL_CSS}
+        ${dark ? ADMIN_MOTION_CSS : ''}
         /* Dark polish (2026-12-05 review of every screen): teal checkboxes,
            dark option lists, tinted selected pills (white text on a light pill
            colour was unreadable), and no bright white button on dark glass. */
         [data-admin-app][data-mode="dark"] input[type="checkbox"],[data-admin-app][data-mode="dark"] input[type="radio"]{accent-color:#22B3B9}
         [data-admin-app][data-mode="dark"] select option{background:#0E2627;color:#E8F4F4}
+        /* Dark = the client's Dark colours (2026-12-13); System keeps the rules above. */
+        [data-admin-app][data-look="dark"] input[type="checkbox"],[data-admin-app][data-look="dark"] input[type="radio"]{accent-color:#10867F!important}
+        [data-admin-app][data-look="dark"] select option{background:#403E42;color:#FFFFFF}
+        /* Search + filter boxes (2026-12-13, approved preview P7nQgqtNDVkrApgbfZTRuK):
+           the client's My Appointments look, a dark well in the filter card. */
+        [data-admin-app][data-look="dark"] :is(.ak-box,.ak-sel,.db-search label,.py-fld,.tp-in){background:#222124!important;border-color:transparent!important;box-shadow:none!important;border-radius:10px!important;height:40px}
+        [data-admin-app][data-look="dark"] :is(.ak-box,.db-search label,.py-fld):focus-within,[data-admin-app][data-look="dark"] :is(.ak-sel,.tp-in):focus{box-shadow:0 0 0 1px #8FD9C3!important;outline:none}
+        /* Outlined see-through buttons (Sign out, …) are filled, as in the client Dark. */
+        [data-admin-app][data-look="dark"] main button[style*="background: none"][style*="border: 1px solid"]:not(:disabled){background:color-mix(in srgb,#FFFFFF 11%,var(--ak-card))!important;border-color:color-mix(in srgb,#FFFFFF 16%,transparent)!important}
+        [data-admin-app][data-look="dark"] .py-fld select option{color:#FFFFFF;background:#403E42}
         [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--c) 24%,transparent);border-color:color-mix(in srgb,var(--c) 70%,transparent);color:var(--ak-ink)}
         [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"] i{background:var(--c)}
         [data-admin-app][data-mode="dark"] .ak-pill[aria-pressed="true"] .n{color:var(--ak-ink)}
@@ -241,7 +273,10 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
           </div>}
         </div>
         {bellOpen && <AdminBellPanel bell={bell} left={(folded ? 68 : 236) + 10} onClose={closeBell} onOpen={openFromBell} />}
-        <nav className="admin-navlist" data-lenis-prevent style={{ flex: 1, minHeight: 0, padding: '6px 10px 8px', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden' }} aria-label="Admin">
+        <nav ref={navRef} className="admin-navlist" data-lenis-prevent data-slider-on={slider ? '' : undefined} style={{ flex: 1, minHeight: 0, padding: '6px 10px 8px', display: 'flex', flexDirection: 'column', overflowY: 'auto', overflowX: 'hidden', ...(slider ? { position: 'relative' } : null) }} aria-label="Admin">
+          {slider && <span aria-hidden="true" data-nav-slider="" data-ready={String(slider.ready)} style={{
+            width: slider.width, height: slider.height, transform: `translate(${slider.left}px, ${slider.top}px)`,
+            borderRadius: 9, background: 'var(--an-on)', boxShadow: '0 8px 18px -12px rgba(20,124,116,.9)' }} />}
           {/* Drawn with the lawyer sidebar's rules (layout.jsx .ln-*), 2026-12-09. */}
           {NAV_GROUPS.map((g, gi) => (
             <div key={g.title} data-nav-group={g.title}>
@@ -313,13 +348,19 @@ export default function AdminApp({ initialSection = 'dashboard' }) {
         </div>
       </aside>
 
-      <main className="admin-main" data-admin-main data-lenis-prevent style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '26px 34px 40px', position: 'relative', zIndex: 1,
-        background: look === 'app' ? T.bg : mode === 'light'
-          ? 'radial-gradient(900px 500px at 100% 0%,rgba(255,255,255,.55),transparent 60%),linear-gradient(160deg,#DCECEA,#C9E0DD)'
-          : 'radial-gradient(620px 420px at 18% 8%,rgba(12,150,156,.30),transparent 62%),radial-gradient(640px 480px at 92% 96%,rgba(107,163,190,.22),transparent 62%),radial-gradient(420px 320px at 60% 45%,rgba(10,112,117,.12),transparent 70%),linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px) 0 0/44px 44px,#041314',
+      <main ref={mainRef} className="admin-main" data-admin-main data-lenis-prevent style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '26px 34px 40px', position: 'relative', zIndex: 1,
+        // Colour and image set separately (2026-12-13): the `background` shorthand
+        // beside backgroundAttachment made React warn on every theme change.
+        // Dark and System are the flat page colour; Light keeps its soft wash.
+        backgroundColor: look !== 'light' ? T.bg : 'transparent',
+        backgroundImage: look !== 'light' ? 'none' : 'radial-gradient(900px 500px at 100% 0%,rgba(255,255,255,.55),transparent 60%),linear-gradient(160deg,#DCECEA,#C9E0DD)',
         backgroundAttachment: 'local' }}>
         <AnimatePresence mode="wait">
-          <motion.div key={`${nav}:${navArgs?.tab || ''}:${navArgs?.seq || ''}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
+          <motion.div key={`${nav}:${navArgs?.tab || ''}:${navArgs?.seq || ''}`}
+            initial={{ opacity: 0, y: dark ? 14 : 10 }} animate={{ opacity: 1, y: 0 }}
+            exit={dark ? { opacity: 0, transition: { duration: 0.12, ease: 'easeOut' } } : { opacity: 0, y: -6 }}
+            transition={{ duration: dark ? 0.55 : 0.25, ease: [0.22, 1, 0.36, 1] }}>
+            {dark && <TopOnMount mainRef={mainRef} />}
             <Page T={T} nav={setNav} go={go} args={navArgs} user={user} onCounts={loadBadges} />
           </motion.div>
         </AnimatePresence>

@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import CountUp from "./CountUp.jsx";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -191,7 +192,7 @@ function LawyerSort({ value, options, onChange, compact = false }) {
 /* The map view (2026-10-10), scoped by [data-lawyers-map]; client tokens. */
 const LAWYERS_MAP_CSS = `[data-lawyers-map]{background:var(--surface-2)}
 [data-lawyers-map-page] .lm-pagehead{display:flex;align-items:center;gap:12px;margin:0 0 14px}
-[data-lawyers-map-page] .lm-pagehead .lm-title{margin:0;font-family:"Nunito Sans",system-ui,sans-serif;font-size:24px;font-weight:700;color:var(--ink);line-height:1.2}
+[data-lawyers-map-page] .lm-pagehead .lm-title{margin:0;font-family:"Hanken Grotesk",system-ui,sans-serif;font-size:24px;font-weight:700;color:var(--ink);line-height:1.2}
 [data-lawyers-map-page] .lm-pagehead .lm-sub{font-size:13px;color:var(--faint);margin-top:2px}
 [data-lawyers-map-page] .lm-back{display:inline-flex;align-items:center;gap:9px;height:42px;padding:0 16px 0 5px;flex:none;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-rest);transition:background .2s,box-shadow .2s,transform .15s}
 [data-lawyers-map-page] .lm-back .ic{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--brand-text);background:color-mix(in srgb,var(--brand-text) 15%,transparent);transition:background .2s,color .2s}
@@ -2065,7 +2066,7 @@ const ModLawyers = () => {
                     </span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, flex: "1 1 320px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                            <h1 style={{ margin: 0, font: "800 26px/1.15 Nunito, 'Hanken Grotesk', sans-serif", color: t.text }}>{l.name}</h1>
+                            <h1 style={{ margin: 0, font: "800 26px/1.15 'Hanken Grotesk', sans-serif", color: t.text }}>{l.name}</h1>
                             <Badge type={l.avail ? "success" : "gray"}>{l.avail ? "Available" : "Busy"}</Badge>
                         </div>
                         <span style={{ fontSize: 14, color: t.textMuted }}>
@@ -2578,7 +2579,7 @@ const ModLawyers = () => {
                                     <span className="ic" aria-hidden="true">
                                         <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
                                     </span>
-                                    <span className="v">{value ?? "—"}</span>
+                                    <span className="v"><CountUp value={value ?? "—"} loading={loadingLawyers && !filtered.length} /></span>
                                     <span className="l">{label}</span>
                                     <span className="s">{sub}</span>
                                 </button>
@@ -2924,11 +2925,13 @@ const ModLawyers = () => {
                 Reports the page AND the total, because `filtered.length` alone
                 is the size of one page — it read "Showing 20 lawyers" whether
                 the directory held 20 or 2000. */}
-            <div style={{ fontSize: 12, color: t.textMuted, marginBottom: 12 }}>
+            {loadingLawyers && !filtered.length ? (
+                <div className="aai-skel" aria-hidden="true" style={{ marginBottom: 12 }}><i style={{ width: 170, height: 12, borderRadius: 6 }} /></div>
+            ) : <div style={{ fontSize: 12, color: t.textMuted, marginBottom: 12 }}>
                 Showing <span style={{ color: t.primary, fontWeight: 700 }}>{filtered.length}</span>
                 {" "}of <span style={{ color: t.primary, fontWeight: 700 }}>{pageInfo.total}</span> lawyers
                 {pageInfo.pages > 1 && <> · page {page} of {pageInfo.pages}</>}
-            </div>
+            </div>}
 
             {/* ── LAWYER CARDS (2026-10-10, the approved mockup) ──────────
                 Every lawyer listed here is a registered account with a bar number
@@ -2938,6 +2941,14 @@ const ModLawyers = () => {
             <style>{LAWYERS_CARD_CSS}</style>
             {/* Cards share the row (2026-10-19): a 320px cap left an empty
                 column of space on the right of wide screens. */}
+            {/* Card-shaped placeholders while the first page loads, so the grid
+                doesn't pop in under an empty "Showing 0 of 0" line. */}
+            {loadingLawyers && !filtered.length && (
+                <div role="status" className="aai-skel" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 16 }}>
+                    <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Loading lawyers…</span>
+                    {[0, 1, 2, 3, 4, 5].map(k => <i key={k} style={{ height: 230, borderRadius: 18 }} />)}
+                </div>
+            )}
             <div data-lawyers-grid style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 16 }}>
                 {filtered.map((l) => {
                     const specs = String(l.spec || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -2990,7 +3001,9 @@ const ModLawyers = () => {
                     );
                 })}
 
-                {filtered.length === 0 && (
+                {/* Not while the list is still loading: "No lawyers match" showed
+                    under the loading cards, then the grid jumped up 470px. */}
+                {filtered.length === 0 && !loadingLawyers && (
                     <div style={{ gridColumn: "1/-1", textAlign: "center", padding: "48px 0", color: t.textMuted }}>
                         <Ic n="search" s={32} c={t.border} />
                         <div style={{ marginTop: 12, fontSize: 14 }}>No lawyers match your search criteria.</div>

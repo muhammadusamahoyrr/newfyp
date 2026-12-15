@@ -21,7 +21,17 @@ const KYC_LABEL = {
   not_submitted: ["Not submitted", "var(--ak-faint)"],
   closed: ["Account closed", "var(--ak-faint)"],
 };
-const spec = s => (s || []).map(x => String(x).replace(/_/g, " ")).join(", ") || "—";
+// One entry per area (2026-12-13): profiles hold both a code and a label for
+// the same area ("property" and "Property"), which read as a repeat.
+const spec = s => {
+  const seen = new Map();
+  for (const x of s || []) {
+    const label = String(x).replace(/_/g, " ").trim();
+    const key = label.toLowerCase();
+    if (label && (!seen.has(key) || /^[a-z]/.test(seen.get(key)))) seen.set(key, label);
+  }
+  return [...seen.values()].map(v => v[0].toUpperCase() + v.slice(1)).join(", ") || "—";
+};
 
 export const LawyerMonitoring = ({ T, go }) => {
   const [lawyers, setLawyers]   = useState([]);

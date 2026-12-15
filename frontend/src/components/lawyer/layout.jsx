@@ -1,6 +1,7 @@
 'use client';
 // Lawyer layout — paste your code here
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useNavSlider } from "@/components/shared/darkMotion.js";
 import useMyModules, { OFF_TIP } from "@/components/shared/useMyModules.js";
 import { useTheme } from "./theme.js";
 import { useCase } from "./theme.js";
@@ -31,7 +32,7 @@ function NotificationPanel({ onClose, notifs, clearNotif, clearAll, openNotif, a
     return (
         <>
             <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 198 }} />
-            <div style={{
+            <div data-motion-panel="" style={{
                 position: "fixed", top: 58, right: 14, width: 340, background: t.surface, borderRadius: 14,
                 border: `1px solid ${t.border}`, zIndex: 199, boxShadow: "0 8px 40px rgba(0,0,0,0.35)",
                 overflow: "hidden", animation: "fadeIn .15s ease",
@@ -295,8 +296,9 @@ const NAV_CSS = `@import url('https://fonts.googleapis.com/css2?family=Hanken+Gr
 [data-sidebar] .ln-gap{height:1px;margin:8px 10px;background:var(--ln-line)}
 [data-sidebar] .ln-num{flex:none;width:16px;margin-right:-4px;text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ln-muted)}
 [data-sidebar] .ln-item:hover .ln-num,[data-sidebar] .ln-item.on .ln-num,[data-sidebar] .ln-head.holds .ln-num{color:inherit}
-[data-sidebar] .ln-item.on:not(.sub){background:linear-gradient(90deg,#1F7A4D,#147C74);color:#fff;font-weight:650;box-shadow:0 8px 18px -12px rgba(20,124,116,.9)}
+[data-sidebar] .ln-item.on:not(.sub){background:var(--ln-on);color:#fff;font-weight:650;box-shadow:0 8px 18px -12px rgba(20,124,116,.9)}
 [data-sidebar] .ln-item.on:not(.sub) .ln-ic{color:#fff}
+[data-sidebar] nav[data-slider-on] .ln-item.on:not(.sub),[data-sidebar] nav[data-slider-on] .ln-item.on:not(.sub):hover{background:transparent;box-shadow:none}
 [data-sidebar] .ln-head.holds{color:var(--ln-ink);font-weight:650}
 [data-sidebar] .ln-head.holds .ln-ic{color:var(--ln-accent)}
 [data-sidebar] .ln-chev{display:grid;place-items:center;color:var(--ln-muted);transition:transform .2s}
@@ -357,14 +359,17 @@ const NAV_CSS = `@import url('https://fonts.googleapis.com/css2?family=Hanken+Gr
    palette. */
 const SIDE_COLOURS = {
     dark: {
-        "--ln-bg": "#16343A", "--ln-ink": "#F1F5F6", "--ln-dim": "#F1F5F6", "--ln-muted": "#BFCACC",
-        "--ln-hover": "rgba(62,224,161,0.12)", "--ln-line": "rgba(150,215,220,.11)",
-        "--ln-accent": "#3EE0A1", "--ln-danger": "#FF8A80",
+        // 2026-12-13: the client's Dark sidebar (#403E42, green gradient active row).
+        "--ln-bg": "#403E42", "--ln-ink": "#FFFFFF", "--ln-dim": "#D9D8D9", "--ln-muted": "#ADB3BC",
+        "--ln-hover": "rgba(255,255,255,0.08)", "--ln-line": "#374151",
+        "--ln-accent": "#8FD9C3", "--ln-danger": "#FF8A80",
+        "--ln-on": "linear-gradient(90deg,#286C37,#10867F)",
     },
     light: {
         "--ln-bg": "#FFFFFF", "--ln-ink": "#1E1C21", "--ln-dim": "#1E1C21", "--ln-muted": "#5A5660",
         "--ln-hover": "rgba(14,138,95,0.07)", "--ln-line": "#DFDCE3",
         "--ln-accent": "#0E7A55", "--ln-danger": "#B42318",
+        "--ln-on": "linear-gradient(90deg,#1F7A4D,#147C74)",
     },
 };
 const SIDE_FONT = '"Hanken Grotesk",system-ui,sans-serif';
@@ -373,6 +378,10 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
     const mods = useMyModules();
     const { t, toggle } = useTheme();
     const { user, logout } = useAuth();
+    // Dark (2026-12-13, the client's Dark motion): one highlight slides to the
+    // active item instead of the green jumping from item to item.
+    const navRef = useRef(null);
+    const slider = useNavSlider(navRef, { enabled: t?.mode === "dark", activeSel: ".ln-item.on:not(.sub)" });
     const [menuOpen, setMenuOpen] = useState(false);   // the account menu
     useEffect(() => {
         if (!menuOpen) return undefined;
@@ -510,7 +519,11 @@ function Sidebar({ page, setPage, collapsed, setCollapsed, unreadMsgs, unreadApp
 
             {/* ── Nav ── */}
             <style>{NAV_CSS}</style>
-            <nav aria-label="Main" data-lenis-prevent style={{ flex: 1, padding: collapsed ? "10px 6px 0" : "12px 10px 0", overflowY: "auto", overflowX: "hidden" }}>
+            <nav ref={navRef} aria-label="Main" data-lenis-prevent data-slider-on={slider ? "" : undefined} style={{ flex: 1, padding: collapsed ? "10px 6px 0" : "12px 10px 0", overflowY: "auto", overflowX: "hidden", ...(slider ? { position: "relative" } : null) }}>
+                {slider && <span aria-hidden="true" data-nav-slider="" data-ready={String(slider.ready)} style={{
+                    width: slider.width, height: slider.height, transform: `translate(${slider.left}px, ${slider.top}px)`,
+                    borderRadius: 9, background: "var(--ln-on)", boxShadow: "0 8px 18px -12px rgba(20,124,116,.9)",
+                }} />}
                 {(() => {
                     // Numbers count the rows actually shown, so a hidden Review
                     // Queue leaves no gap; section titles are not numbered.

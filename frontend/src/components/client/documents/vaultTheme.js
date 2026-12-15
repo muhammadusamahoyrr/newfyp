@@ -17,7 +17,7 @@ export const CLIENT_VAULT_CSS = `[data-client-vault]{color:var(--ink);font:15px/
 [data-client-vault] .cv-head>div:first-child{display:contents}
 [data-client-vault] .cv-head>div:last-child{grid-column:2;grid-row:1}
 [data-client-vault] .cv-head p{grid-column:1/-1}
-[data-client-vault] .cv-head h1{margin:0;font:600 clamp(28px,3.4vw,38px)/1.1 "Literata",Georgia,serif;letter-spacing:-.01em}
+[data-client-vault] .cv-head h1{margin:0;font:600 clamp(28px,3.4vw,38px)/1.1 "Hanken Grotesk",system-ui,sans-serif;letter-spacing:-.01em}
 [data-client-vault] .cv-accent{background:linear-gradient(90deg,var(--brand-text),var(--teal-ink));-webkit-background-clip:text;background-clip:text;color:transparent}
 [data-client-vault] .cv-head p{margin:8px 0 0;color:var(--muted);white-space:nowrap}
 [data-client-vault] .cv-btn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);font-weight:600;font-size:14px;white-space:nowrap;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
@@ -39,7 +39,7 @@ export const CLIENT_VAULT_CSS = `[data-client-vault]{color:var(--ink);font:15px/
 [data-client-vault] .cv-ic svg{transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
 [data-client-vault] .cv-stat .cv-ic{grid-area:ic}
 [data-client-vault] .cv-stat .l{grid-area:l;font-size:13.5px;font-weight:600;color:var(--muted)}
-[data-client-vault] .cv-stat .v{grid-area:v;font:600 32px/1 "Literata",Georgia,serif;margin:14px 0 6px}
+[data-client-vault] .cv-stat .v{grid-area:v;font:600 32px/1 "Hanken Grotesk",system-ui,sans-serif;margin:14px 0 6px}
 [data-client-vault] .cv-stat .s{grid-area:s;font-size:12.5px;color:var(--muted)}
 [data-client-vault] .cv-stat:hover .cv-ic svg{transform:translateY(-2px) scale(1.08)}
 [data-client-vault] .cv-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -76,7 +76,7 @@ export const CLIENT_VAULT_CSS = `[data-client-vault]{color:var(--ink);font:15px/
 [data-client-vault] .cv-row:hover .cv-name{color:var(--hover-ink)}
 [data-client-vault] .cv-pdf{width:34px;height:40px;flex:none;border-radius:8px;display:grid;place-items:center;font:800 9.5px "JetBrains Mono",monospace;color:#B3261E;background:#FDECEC;transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
 [data-client-vault] .cv-row:hover .cv-pdf{transform:rotate(-6deg) translateY(-2px)}
-[data-client-vault] .cv-name{font:600 16px/1.3 "Literata",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-client-vault] .cv-name{font:600 16px/1.3 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-client-vault] .cv-sub{font-size:12.5px;color:var(--muted)}
 [data-client-vault] .cv-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:rgba(242,195,94,.13);color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-client-vault] .cv-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
@@ -95,18 +95,18 @@ export const CLIENT_VAULT_CSS = `[data-client-vault]{color:var(--ink);font:15px/
 [data-client-vault] .cv-folder{display:flex;flex-direction:column;gap:12px;padding:16px}
 [data-client-vault] .cv-folder .open{display:flex;align-items:center;gap:12px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;min-width:0}
 [data-client-vault] .cv-folder:hover .cv-ic svg{transform:translateY(-2px) rotate(-6deg) scale(1.08)}
-[data-client-vault] .cv-folder .nm{display:block;font:600 16px/1.3 "Literata",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-client-vault] .cv-folder .nm{display:block;font:600 16px/1.3 "Hanken Grotesk",system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-client-vault] .cv-new{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:128px;border-radius:20px;border:1.5px dashed var(--line-strong);background:transparent;color:var(--muted);font-weight:700;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
 [data-client-vault] .cv-new:hover{border-color:var(--hover-line);color:var(--hover-ink);background:var(--hover-tint)}
 [data-client-vault] .cv-new span{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand-text);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
 [data-client-vault] .cv-new:hover span{transform:rotate(90deg)}
 [data-client-vault] .cv-cta:hover svg{animation:cvNudge .5s ease}
 [data-client-vault] .cv-empty{padding:48px 20px;text-align:center;color:var(--muted)}
-[data-client-vault] .cv-empty b{display:block;font:600 20px "Literata",Georgia,serif;color:var(--ink);margin:12px 0 6px}
+[data-client-vault] .cv-empty b{display:block;font:600 20px "Hanken Grotesk",system-ui,sans-serif;color:var(--ink);margin:12px 0 6px}
 [data-client-vault] .cv-foot{display:flex;align-items:center;gap:10px;padding:12px 20px 14px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
 [data-client-vault].cv-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(4,14,17,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:start center;padding-top:14vh}
 [data-client-vault] .cv-dialog{width:min(470px,calc(100vw - 32px));padding:24px;border-radius:20px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 30px 60px -30px rgba(0,0,0,.8);animation:cvIn .22s cubic-bezier(.34,1.56,.64,1)}
-[data-client-vault] .cv-dialog h2{margin:0 0 14px;font:600 20px/1.25 "Literata",Georgia,serif}
+[data-client-vault] .cv-dialog h2{margin:0 0 14px;font:600 20px/1.25 "Hanken Grotesk",system-ui,sans-serif}
 [data-client-vault] .cv-dialog label.f{display:block;font-size:13.5px;font-weight:600;margin-bottom:6px}
 [data-client-vault] .cv-dialog input[type="text"]{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--input);font-size:15px;outline:none}
 [data-client-vault] .cv-dialog input[type="text"]:focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--brand-soft)}

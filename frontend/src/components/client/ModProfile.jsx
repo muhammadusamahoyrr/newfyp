@@ -72,6 +72,9 @@ const PROFILE_CSS = `[data-profile-c]{display:flex;flex-direction:column;gap:18p
 [data-profile-c] .pc-col{display:flex;flex-direction:column;gap:16px;min-width:0}
 [data-profile-c] .pc-sec{padding:20px 24px}
 [data-profile-c] .pc-h{margin:0;font-size:17px;font-weight:700;color:var(--ink)}
+/* The shared NotificationSettings cards use a bare <h3>, which rendered thin (400) beside
+   the bold section titles (2026-12-13): same title style. */
+[data-profile-c] .pc-card h3:not([class]){font-size:17px;font-weight:700;color:var(--ink)}
 [data-profile-c] .pc-row{display:flex;align-items:center;gap:14px;padding:14px 4px;border-bottom:1px solid var(--line)}
 [data-profile-c] .pc-row:last-child{border-bottom:0}
 [data-profile-c] .pc-ic{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}

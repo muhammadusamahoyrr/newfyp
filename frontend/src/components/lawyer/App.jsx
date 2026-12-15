@@ -4,7 +4,9 @@ import AnnouncementBanner from "@/components/shared/AnnouncementBanner.jsx";
 import useMyModules from "@/components/shared/useMyModules.js";
 import ModuleLinkGuard from "@/components/shared/ModuleLinkGuard.jsx";
 import ModuleOff from "@/components/shared/ModuleOff.jsx";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { LAWYER_DARK_LOOK_CSS } from "@/components/lawyer/darkLook.js";
+import { useLateMotion, usePageRise, usePressBounce, motionCss } from "@/components/shared/darkMotion.js";
 import { DARK, LIGHT, ThemeCtx, ToggleCtx, CaseCtx, NotifCtx } from "./theme.js";
 import { ToastContainer } from "@/components/lawyer/Toast.jsx";
 import { injectGS } from "./globalStyles.js";
@@ -80,6 +82,8 @@ export const HIDDEN_PAGES = new Set(["payments"]);
 const MODULE_LABEL = { appointments: "Appointments", cases: "Cases", clients: "Clients", causelist: "Cause Lists",
     "ai-legal": "AI Assistant", documents: "Document Review", "doc-automation": "Legal Drafting", vault: "Vault",
     agreements: "Agreements", caselaw: "Legal Library", "bail-checker": "Bail Checker", calculators: "Calculators" };
+
+const LAWYER_MOTION_CSS = motionCss("[data-app-shell][data-motion]", "main.lw-main");
 
 export default function App({ initialPage = "dashboard" }) {
     const moduleOn = useMyModules();
@@ -284,8 +288,22 @@ export default function App({ initialPage = "dashboard" }) {
     }, []);
 
     useEffect(() => {
-        if (mainRef.current) mainRef.current.scrollTop = 0;
+        if (!isDark && mainRef.current) mainRef.current.scrollTop = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [page]);
+    // Dark (2026-12-13): the client's Dark motion. The new page starts at the
+    // top before it is painted (the smooth scroll-behavior used to scroll the
+    // new page up in view), rises in, and its late content moves instead of
+    // popping; every button gets a short press.
+    useLayoutEffect(() => {
+        const m = mainRef.current;
+        if (!isDark || !m) return;
+        if (m.scrollTo) m.scrollTo({ top: 0, behavior: "instant" }); else m.scrollTop = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page]);
+    usePageRise(() => (mainRef.current ? [...mainRef.current.children] : []), { enabled: isDark, key: page });
+    useLateMotion(mainRef, { enabled: isDark && page !== "ai-legal", resetKey: page });
+    usePressBounce(isDark, "[data-app-shell]");
 
     useEffect(() => { injectGS(t); }, [t]);
     // The lawyer app's global styles (`* {margin:0}`, `html {font-size:15px}`,
@@ -429,7 +447,7 @@ export default function App({ initialPage = "dashboard" }) {
     const hideTopbar = true;
 
     return (
-        <ToastContainer theme={t}>
+        <ToastContainer theme={t} variant={isDark ? "stack" : "classic"}>
             <ModuleLinkGuard mods={moduleOn} paths={LAWYER_MODULE_PATHS} />
             <ThemeCtx.Provider value={t}><ToggleCtx.Provider value={toggle}>
                 <CaseCtx.Provider value={caseCtxVal}><NotifCtx.Provider value={notifCtxVal}>
@@ -438,13 +456,14 @@ export default function App({ initialPage = "dashboard" }) {
                         way an app sidebar should. With `minHeight` a long page
                         (Settings) grew the window, the whole document scrolled,
                         and the sidebar went with it. */}
-                    <div data-app-shell style={{ display: "flex", height: "100vh", overflow: "hidden", background: t.bg, position: "relative" }}>
+                    {isDark && <style>{LAWYER_MOTION_CSS + LAWYER_DARK_LOOK_CSS}</style>}
+                    <div data-app-shell data-motion={isDark ? "" : undefined} data-dark-look={isDark ? "" : undefined} style={{ display: "flex", height: "100vh", overflow: "hidden", background: t.bg, position: "relative" }}>
                         {/* Gradient mesh background */}
                         <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 0, backgroundImage: t.mode === "dark"
-                            ? "radial-gradient(ellipse at 15% 12%, rgba(64,240,220,0.08) 0%, transparent 52%), radial-gradient(ellipse at 82% 78%, rgba(64,200,220,0.06) 0%, transparent 48%), radial-gradient(ellipse at 48% 95%, rgba(91,179,255,0.05) 0%, transparent 42%)"
+                            ? "none"   /* client Dark is flat grey (2026-12-13) */
                             : "radial-gradient(ellipse at 15% 12%, rgba(44,96,110,0.07) 0%, transparent 52%), radial-gradient(ellipse at 82% 78%, rgba(44,140,150,0.05) 0%, transparent 48%), radial-gradient(ellipse at 48% 95%, rgba(91,140,212,0.04) 0%, transparent 42%)" }} />
                         {/* Noise texture overlay */}
-                        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 0, opacity: t.mode === "dark" ? 0.035 : 0.022, backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }} />
+                        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 0, opacity: t.mode === "dark" ? 0 : 0.022, backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }} />
                         {page !== "onboarding" && (
                             <>
                                 {/* Mobile hamburger — .lw-burger hides it above 900px */}

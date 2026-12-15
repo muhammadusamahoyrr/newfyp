@@ -664,7 +664,7 @@ function SettingsPage() {
             <div className="st-card">
                 <div className="st-card-h"><div><h3>Theme</h3><p>Dark is easier on the eyes in long drafting sessions.</p></div></div>
                 <div className="st-themes" role="group" aria-label="Theme">
-                    {[["dark", "Dark", ["#403E42", "#183840", "#0F2429"]], ["light", "Light", ["#ECEBEE", "#FFFFFF", "#DCE3E5"]]].map(([mode, label, [bg, a, b]]) => (
+                    {[["dark", "Dark", ["#343237", "#403E42", "#222124"]], ["light", "Light", ["#ECEBEE", "#FFFFFF", "#DCE3E5"]]].map(([mode, label, [bg, a, b]]) => (
                         <button key={mode} type="button" className="st-theme" aria-pressed={(mode === "dark") === dark}
                             onClick={() => { if ((mode === "dark") !== dark) toggle(); }}>
                             <div className="sw" style={{ background: bg }}>

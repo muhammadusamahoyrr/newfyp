@@ -35,7 +35,7 @@ test("an unknown view is ignored", () => {
 
 test("the client sidebar nav can scroll", () => {
     const src = readFileSync(new URL("../src/components/client/Dashboard.jsx", import.meta.url), "utf8");
-    const navTag = src.match(/<nav data-lenis-prevent className="thin-scrollbar" style=\{\{([^}]*)\}\}>/);
+    const navTag = src.match(/<nav [^>]*?data-lenis-prevent[^>]*?className="thin-scrollbar" style=\{\{([^}]*)\}\}>/);
     assert.ok(navTag, "the sidebar <nav> is missing, or lost data-lenis-prevent (the wheel stops working)");
     assert.match(navTag[1], /minHeight:\s*0/, "without min-height 0 the flex child never scrolls");
     assert.match(navTag[1], /overflowY:\s*"auto"/);

@@ -42,7 +42,7 @@ const CSS = `
 .py-total{font-size:26px;font-weight:800;margin-top:6px;letter-spacing:-.01em}.py-est{font-size:12.5px;color:var(--ak-muted);margin-top:2px}
 .py-bar{display:flex;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
 .py-fld{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--ak-line);border-radius:10px;background:var(--ak-card);color:var(--ak-faint);font-size:13.5px}
-.py-fld input{border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;width:170px;color:var(--ak-ink)}
+.py-fld input{border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;width:215px;color:var(--ak-ink)}
 .py-fld select{border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;color:var(--ak-dim);cursor:pointer}
 .py-fld select option{color:#1E1C21}
 .py-top{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;margin-top:16px}
@@ -79,6 +79,9 @@ const CSS = `
 .py-st::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
 .py-st.paid{color:#1E8A63;background:rgba(30,138,99,.1);border-color:rgba(30,138,99,.3)}
 .py-st.waiting{color:#D4572E;background:rgba(212,87,46,.1);border-color:rgba(212,87,46,.3)}
+/* Dark (2026-12-13): the light-mode greens/oranges were unreadable on the dark rows. */
+[data-admin-app][data-mode="dark"] .py-st.paid{color:var(--ak-brand);background:color-mix(in srgb,var(--ak-brand) 14%,transparent);border-color:color-mix(in srgb,var(--ak-brand) 35%,transparent)}
+[data-admin-app][data-mode="dark"] .py-st.waiting{color:var(--ak-gold);background:color-mix(in srgb,var(--ak-gold) 14%,transparent);border-color:color-mix(in srgb,var(--ak-gold) 35%,transparent)}
 .py-st.failed{color:var(--ak-red);background:color-mix(in srgb,var(--ak-red) 10%,transparent);border-color:color-mix(in srgb,var(--ak-red) 30%,transparent)}
 .py-st.expired,.py-st.cancelled{color:var(--ak-muted);background:var(--ak-fill);border-color:var(--ak-line)}
 .py-st.refunded{color:var(--ak-blue);background:color-mix(in srgb,var(--ak-blue) 10%,transparent);border-color:color-mix(in srgb,var(--ak-blue) 30%,transparent)}

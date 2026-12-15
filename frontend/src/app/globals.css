@@ -99,3 +99,9 @@ html, body { max-width: 100%; overflow-x: hidden; }
   .lw-fixed-pane { left: 0 !important; }
   .lw-main { padding-top: 60px !important; }
 }
+
+/* Client refresh (2026-12-13): the client layout's boot script sets
+   data-aai-boot on <html> from the saved client theme, so the page under the
+   spinner is that theme's colour instead of the old teal. Only client routes
+   set it; every other role is unchanged. */
+html[data-aai-boot] body { background: var(--aai-boot-bg); transition: none; }
