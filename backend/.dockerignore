@@ -1,0 +1,45 @@
+# Secrets: never inside the image
+.env
+.env.*
+*.env
+**/*.pem
+**/*.key
+**/credentials*.json
+
+# Local environment and caches
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.test-tmp/
+.pytest-*/
+_pytest_*/
+.codex-*/
+_probe_uploads/
+
+# Local data that must not ship
+uploads/
+logs/
+*.log
+checkpoints/
+chroma_db/
+chroma_data_backup_*/
+models/
+data/
+evals/
+analyzer_eval/
+ocr_eval/
+
+# Tests and dev-only files
+tests/
+conftest.py
+pytest.ini
+requirements-dev.txt
+debug_retrieval.py
+verify_security_fixes.py
+seed_lawyers.py
+start.bat
+start.ps1
+*.md
