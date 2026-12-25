@@ -1438,3 +1438,13 @@ async def test_a_lawyer_not_taking_new_clients_is_not_matched(pool, monkeypatch)
     await get_users_col().update_one({"_id": "LM-CRIM"}, {"$set": {"lawyer_profile.availability": False}})
     ids = {r["_id"] for r in (await lawyer_service.match_lawyers_for_case("LM-CASE"))["matches"]}
     assert "LM-CRIM" not in ids
+
+
+def test_score_lawyer_tolerates_null_profile_numbers():
+    """Profiles store blank experience/rating as null; scoring must not crash (500 on /lawyers/match, 2026-12-18)."""
+    from app.services.lawyer_service import _score_lawyer
+
+    lawyer = {"lawyer_profile": {"specializations": ["Family"], "rating": None, "experience_years": None, "availability": True}}
+    score, reason = _score_lawyer(lawyer, "Family", 0.5, None)
+    assert 0.0 <= score <= 1.0
+    assert isinstance(reason, str)

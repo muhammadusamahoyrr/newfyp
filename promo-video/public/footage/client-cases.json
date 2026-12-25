@@ -1,0 +1,13 @@
+{
+  "duration": 25.1,
+  "routes": [
+    {
+      "t": 0,
+      "path": "/tracking"
+    }
+  ],
+  "fast": [],
+  "marks": {
+    "case": 7.57
+  }
+}

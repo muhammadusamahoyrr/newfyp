@@ -1,0 +1,300 @@
+{
+  "voice": "en-US-AndrewNeural",
+  "lines": {
+    "i1": {
+      "text": "Meet Attorney.AI: legal help for Pakistan, from the first question to the right lawyer.",
+      "vo": "audio/vo/i1.mp3",
+      "dur": 6.25
+    },
+    "c1": {
+      "text": "Sana was given a cheque for PKR 250,000, and it bounced. She starts a guided legal intake: the type of case and a few quick facts.",
+      "vo": "audio/vo/c1.mp3",
+      "dur": 9.66
+    },
+    "c2": {
+      "text": "Then she tells her story in her own words and ticks the papers she has.",
+      "vo": "audio/vo/c2.mp3",
+      "dur": 4.35
+    },
+    "c3": {
+      "text": "The AI asks only for the facts that are still missing. \"I don't know\" is always allowed.",
+      "vo": "audio/vo/c3.mp3",
+      "dur": 6.44
+    },
+    "c4": {
+      "text": "It searches Pakistani law and builds a structured case.",
+      "vo": "audio/vo/c4.mp3",
+      "dur": 4.02
+    },
+    "c5": {
+      "text": "A summary of her case, and the steps to take next…",
+      "vo": "audio/vo/c5.mp3",
+      "dur": 3.71
+    },
+    "c6": {
+      "text": "…and the law that applies: section 489-F of the Pakistan Penal Code.",
+      "vo": "audio/vo/c6.mp3",
+      "dur": 5.87
+    },
+    "c7": {
+      "text": "She confirms, and the case is opened.",
+      "vo": "audio/vo/c7.mp3",
+      "dur": 2.96
+    },
+    "c8": {
+      "text": "The AI recommends a lawyer who fits the case, and explains why.",
+      "vo": "audio/vo/c8.mp3",
+      "dur": 4.4
+    },
+    "c9": {
+      "text": "Booking a consultation takes a few clicks.",
+      "vo": "audio/vo/c9.mp3",
+      "dur": 2.89
+    },
+    "c10": {
+      "text": "In My Cases, she follows every case from the first question to the decision.",
+      "vo": "audio/vo/c10.mp3",
+      "dur": 4.62
+    },
+    "c11": {
+      "text": "Here her lawyer is already working: the next hearing, her lawyer, documents and fees, in one place.",
+      "vo": "audio/vo/c11.mp3",
+      "dur": 7.55
+    },
+    "c12": {
+      "text": "She can also draft legal documents with AI. She describes what she needs…",
+      "vo": "audio/vo/c12.mp3",
+      "dur": 5.46
+    },
+    "c13": {
+      "text": "…the AI plans the document and asks only for the details it is missing…",
+      "vo": "audio/vo/c13.mp3",
+      "dur": 4.88
+    },
+    "c14": {
+      "text": "…then writes the full notice, ready to download or send to her lawyer.",
+      "vo": "audio/vo/c14.mp3",
+      "dur": 4.47
+    },
+    "c15": {
+      "text": "Any time, she can ask a legal question and get an answer with its sources…",
+      "vo": "audio/vo/c15.mp3",
+      "dur": 5.22
+    },
+    "c16": {
+      "text": "…and follow up in Roman Urdu.",
+      "vo": "audio/vo/c16.mp3",
+      "dur": 2.48
+    },
+    "l1": {
+      "text": "Lawyers get a workspace built around their practice.",
+      "vo": "audio/vo/l1.mp3",
+      "dur": 3.39
+    },
+    "l2": {
+      "text": "A consultation request arrives with the client's note. The diary is checked, and it's accepted in one click.",
+      "vo": "audio/vo/l2.mp3",
+      "dur": 6.83
+    },
+    "l3": {
+      "text": "Every case has its own page: the stage it is at, the client, the case file and past meetings.",
+      "vo": "audio/vo/l3.mp3",
+      "dur": 6.75
+    },
+    "l4": {
+      "text": "Setting the first hearing date takes seconds, and the client sees it in their app.",
+      "vo": "audio/vo/l4.mp3",
+      "dur": 4.59
+    },
+    "l5": {
+      "text": "AI research answers questions on Pakistani law…",
+      "vo": "audio/vo/l5.mp3",
+      "dur": 3.68
+    },
+    "l6": {
+      "text": "…written like a legal opinion, citing the Act and section it relies on…",
+      "vo": "audio/vo/l6.mp3",
+      "dur": 4.76
+    },
+    "l7": {
+      "text": "…with an automated check of each cited claim, and the court judgments it found.",
+      "vo": "audio/vo/l7.mp3",
+      "dur": 4.55
+    },
+    "l8": {
+      "text": "Drafting starts from a library of Pakistani templates.",
+      "vo": "audio/vo/l8.mp3",
+      "dur": 3.75
+    },
+    "l9": {
+      "text": "Or the AI writes a first draft from the facts, with every unknown left as a marked blank.",
+      "vo": "audio/vo/l9.mp3",
+      "dur": 5.67
+    },
+    "a1": {
+      "text": "Administrators verify lawyers, manage users and switch modules on or off.",
+      "vo": "audio/vo/a1.mp3",
+      "dur": 5.43
+    },
+    "x1": {
+      "text": "Every question runs through an agent graph built with LangGraph.",
+      "vo": "audio/vo/x1.mp3",
+      "dur": 4.04
+    },
+    "x2": {
+      "text": "It checks safety, asks for missing facts and reuses past answers.",
+      "vo": "audio/vo/x2.mp3",
+      "dur": 4.81
+    },
+    "x3": {
+      "text": "It retrieves Pakistani law, grades the evidence and searches again if it is weak.",
+      "vo": "audio/vo/x3.mp3",
+      "dur": 5.39
+    },
+    "x4": {
+      "text": "Answers are checked against their sources before they are shown.",
+      "vo": "audio/vo/x4.mp3",
+      "dur": 3.44
+    },
+    "x5": {
+      "text": "Case intake runs on its own evidence-gated graph.",
+      "vo": "audio/vo/x5.mp3",
+      "dur": 3.63
+    },
+    "o1": {
+      "text": "Attorney.AI. From the first question to the right lawyer.",
+      "vo": "audio/vo/o1.mp3",
+      "dur": 4.16
+    },
+    "p0": {
+      "text": "Legal trouble in Pakistan usually starts with confusion.",
+      "vo": "audio/vo/p0.mp3",
+      "dur": 3.75
+    },
+    "p1": {
+      "text": "Attorney.AI turns it into a clear next step.",
+      "vo": "audio/vo/p1.mp3",
+      "dur": 3.42
+    },
+    "p2": {
+      "text": "Describe the problem in a guided legal intake.",
+      "vo": "audio/vo/p2.mp3",
+      "dur": 3.23
+    },
+    "p3": {
+      "text": "The AI asks only for the facts that are missing.",
+      "vo": "audio/vo/p3.mp3",
+      "dur": 3.18
+    },
+    "p4": {
+      "text": "It builds a structured case, and names the law that applies: section 489-F.",
+      "vo": "audio/vo/p4.mp3",
+      "dur": 6.01
+    },
+    "p5": {
+      "text": "Then it recommends the right lawyer…",
+      "vo": "audio/vo/p5.mp3",
+      "dur": 2.51
+    },
+    "p6": {
+      "text": "…and a consultation is booked in a few clicks.",
+      "vo": "audio/vo/p6.mp3",
+      "dur": 3.32
+    },
+    "p7": {
+      "text": "Every case is tracked: the next hearing, the lawyer, documents and fees.",
+      "vo": "audio/vo/p7.mp3",
+      "dur": 5.79
+    },
+    "p8": {
+      "text": "Clients can draft legal documents with AI…",
+      "vo": "audio/vo/p8.mp3",
+      "dur": 3.51
+    },
+    "p9": {
+      "text": "…and ask legal questions, with answers that cite their sources.",
+      "vo": "audio/vo/p9.mp3",
+      "dur": 3.87
+    },
+    "p10": {
+      "text": "Lawyers get a workspace built around their practice.",
+      "vo": "audio/vo/p10.mp3",
+      "dur": 3.39
+    },
+    "p11": {
+      "text": "They accept consultation requests, with the diary checked for clashes…",
+      "vo": "audio/vo/p11.mp3",
+      "dur": 4.62
+    },
+    "p12": {
+      "text": "…set hearings the client sees straight away…",
+      "vo": "audio/vo/p12.mp3",
+      "dur": 3.06
+    },
+    "p13": {
+      "text": "…research Pakistani law, with an automated check on every cited claim…",
+      "vo": "audio/vo/p13.mp3",
+      "dur": 4.83
+    },
+    "p14": {
+      "text": "…and draft with AI, every unknown left as a marked blank.",
+      "vo": "audio/vo/p14.mp3",
+      "dur": 4.09
+    },
+    "p15": {
+      "text": "Underneath, a LangGraph agent graph checks safety, retrieves Pakistani law, grades the evidence and checks the answer before it is shown.",
+      "vo": "audio/vo/p15.mp3",
+      "dur": 8.84
+    }
+  },
+  "scenes": {
+    "intro": [
+      {
+        "at": 0.5,
+        "text": "Meet Attorney.AI: legal help for Pakistan, from the first question to the right lawyer.",
+        "vo": "audio/vo/i1.mp3",
+        "dur": 6.25
+      }
+    ],
+    "architecture": [
+      {
+        "at": 1.8,
+        "text": "Every question runs through an agent graph built with LangGraph.",
+        "vo": "audio/vo/x1.mp3",
+        "dur": 4.04
+      },
+      {
+        "at": 6.1,
+        "text": "It checks safety, asks for missing facts and reuses past answers.",
+        "vo": "audio/vo/x2.mp3",
+        "dur": 4.81
+      },
+      {
+        "at": 11.2,
+        "text": "It retrieves Pakistani law, grades the evidence and searches again if it is weak.",
+        "vo": "audio/vo/x3.mp3",
+        "dur": 5.39
+      },
+      {
+        "at": 16.9,
+        "text": "Answers are checked against their sources before they are shown.",
+        "vo": "audio/vo/x4.mp3",
+        "dur": 3.44
+      },
+      {
+        "at": 20.6,
+        "text": "Case intake runs on its own evidence-gated graph.",
+        "vo": "audio/vo/x5.mp3",
+        "dur": 3.63
+      }
+    ],
+    "outro": [
+      {
+        "at": 0.9,
+        "text": "Attorney.AI. From the first question to the right lawyer.",
+        "vo": "audio/vo/o1.mp3",
+        "dur": 4.16
+      }
+    ]
+  }
+}

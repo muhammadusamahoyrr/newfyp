@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><body style="margin:0;background:#111;color:#fff;font:12px sans-serif">
+<canvas id="c" width="1920" height="960"></canvas>
+<script>
+const q = new URLSearchParams(location.search);
+const src = q.get('v'); const cols = +(q.get('c')||4), rows = +(q.get('r')||3), W = 1920/cols, H = Math.floor(960/rows);
+const c = document.getElementById('c'), g = c.getContext('2d');
+const v = document.createElement('video'); v.muted = true; v.src = src;
+window.done = false;
+v.addEventListener('loadedmetadata', async () => {
+  const n = cols * rows, a0 = +(q.get('from')||0), a1 = +(q.get('to')||v.duration);
+  for (let i = 0; i < n; i++) {
+    const list = q.get('t') ? q.get('t').split(',').map(Number) : null;
+    if (list && i >= list.length) break;
+    const t = list ? list[i] : a0 + (a1 - a0) * (i + 0.5) / n;
+    await new Promise(r => { v.onseeked = r; v.currentTime = t; });
+    const x = (i % cols) * W, y = Math.floor(i / cols) * H;
+    const s = Math.min(W / v.videoWidth, (H - 18) / v.videoHeight);
+    g.drawImage(v, x, y, v.videoWidth * s, v.videoHeight * s);
+    g.fillStyle = '#ff0'; g.fillText(t.toFixed(1) + 's', x + 4, y + H - 4);
+  }
+  window.done = true;
+});
+</script></body></html>

@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"source_id": 1, "operation": 1}, "name": "uniq_analysis_outbox_source_op", "unique": true}, {"v": 2, "key": {"done_at": 1, "next_at": 1}, "name": "analysis_outbox_due"}]

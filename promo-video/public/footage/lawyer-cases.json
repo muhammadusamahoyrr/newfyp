@@ -1,0 +1,14 @@
+{
+  "duration": 32.08,
+  "routes": [
+    {
+      "t": 0,
+      "path": "/lawyer/cases"
+    }
+  ],
+  "fast": [],
+  "marks": {
+    "case": 6.08,
+    "save": 17.39
+  }
+}

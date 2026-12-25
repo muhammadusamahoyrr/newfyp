@@ -1,0 +1,16 @@
+import { APP, login, openBrowser, sleep } from "./recorder.mjs";
+const { browser, page } = await openBrowser(), O = "storyboard/film12/img/";
+const snap = (n) => page.screenshot({ path: O + n + ".jpg", type: "jpeg", quality: 92 }), hideC = () => page.addStyleTag({ content: "#__promo_cursor{display:none!important}" });
+const box = async (l, n) => console.log(n, JSON.stringify(await l.boundingBox()));
+await login(page, "Demo lawyer (with data)");
+await page.goto(APP + "/lawyer/ai-assistant", { waitUntil: "networkidle" }); await hideC(); await sleep(1500);
+await page.locator("text=/^What are the ground/").first().click(); await sleep(3000);
+const chip = page.locator("button", { hasText: /Punjab Rented Premises Act,? 2009 §15/ }).last();
+await chip.scrollIntoViewIfNeeded(); await page.mouse.move(1300, 5); await sleep(800); await box(chip, "chip"); await snap("src0");
+await chip.click(); await page.mouse.move(1300, 5); await sleep(1500); await snap("src1");
+await box(page.locator(".ai-sources"), "panel"); await box(page.locator(".src.hl"), "hl");
+const lib = page.locator(".src.hl button", { hasText: "Open in Legal library" }).first(); await box(lib, "lib");
+await lib.click(); await page.mouse.move(1300, 5);
+await page.waitForFunction(() => !/Searching…|Searching\.\.\./.test(document.body.innerText) && /\.lhc|LHC|PDF/.test(document.body.innerText), null, { timeout: 60000 }).catch(() => console.log("no results in 60 s"));
+await sleep(1500); await hideC(); await snap("lib"); console.log((await page.locator("main").first().innerText().catch(() => "")).slice(0, 900));
+await browser.close();

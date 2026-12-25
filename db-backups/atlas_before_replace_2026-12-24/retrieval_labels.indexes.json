@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"request_id": 1}, "name": "uniq_label_request_id", "unique": true}, {"v": 2, "key": {"answer_verdict": 1}, "name": "answer_verdict_1"}, {"v": 2, "key": {"labeled_at": -1}, "name": "labeled_at_-1"}]

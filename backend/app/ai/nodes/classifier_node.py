@@ -28,13 +28,16 @@ import re
 from app.ai.graph.schemas import CaseType, ClassifierResult, RoutingMode
 from app.ai.graph.state import AgentState
 from app.ai.response_policy import presentation_base_query
+from app.ai.collection_routing import POLICE_FIR, ROMAN_THEFT
 
 # ── Signal Tables ─────────────────────────────────────────────────────────────
 # Each tuple: (compiled regex, weight, label)
 
 _CRIMINAL_SIGNALS: list[tuple[re.Pattern, float, str]] = [
+    # FIR / chor: Roman Urdu false friends ("fir" = then, "chor diya" = left);
+    # see collection_routing.POLICE_FIR / ROMAN_THEFT (2026-12-16).
     (re.compile(
-        r'\b(FIR|murder|qatl|qatal|theft|chor|chori|steal|stole|rob|assault|'
+        r'\b(' + POLICE_FIR + '|' + ROMAN_THEFT + r'|murder|qatl|qatal|theft|steal|stole|rob|assault|'
         r'dakait|dacoity|robbery|rape|zina|zinaa|kidnap|abduction|bail|arrest|'
         r'police|challan|accused|convict|acquit|session\s*court|magistrate|'
         r'CrPC|PPC\s*\d+|section\s*302|section\s*307|section\s*324|'

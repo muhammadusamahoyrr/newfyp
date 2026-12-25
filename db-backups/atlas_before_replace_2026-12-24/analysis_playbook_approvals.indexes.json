@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"pack_id": 1, "content_hash": 1}, "name": "uniq_analysis_playbook_approval_active", "unique": true, "partialFilterExpression": {"active": true}}]

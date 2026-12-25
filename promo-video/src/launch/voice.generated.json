@@ -1,0 +1,51 @@
+{
+  "voice": "ur-PK-UzmaNeural",
+  "rate": "+4%",
+  "lines": {
+    "splash": {
+      "text": "Milain Attorney.AI se — Pakistani qanoon ke liye legal assistance, ek hi platform par.",
+      "vo": "audio/vo-launch/splash.mp3",
+      "dur": 5.4
+    },
+    "problem": {
+      "text": "Legal maslay mein sahi maloomat, documents aur agla qadam samajhna mushkil ho sakta hai.",
+      "vo": "audio/vo-launch/problem.mp3",
+      "dur": 5.62
+    },
+    "solution": {
+      "text": "Attorney.AI aap ko apni situation samajhne, relevant information dekhne aur lawyer tak pohanchne mein madad karta hai.",
+      "vo": "audio/vo-launch/solution.mp3",
+      "dur": 7.03
+    },
+    "intake": {
+      "text": "Guided intake se apni baat share karein.",
+      "vo": "audio/vo-launch/intake.mp3",
+      "dur": 3
+    },
+    "summary": {
+      "text": "Case ka summary aur relevant legal sources dekhein.",
+      "vo": "audio/vo-launch/summary.mp3",
+      "dur": 3.48
+    },
+    "lawyer": {
+      "text": "Phir apne next step ke liye lawyer dhoondhein aur consultation book karein.",
+      "vo": "audio/vo-launch/lawyer.mp3",
+      "dur": 4.32
+    },
+    "chat": {
+      "text": "Aur English ya Roman Urdu mein apna legal sawal poochein.",
+      "vo": "audio/vo-launch/chat.mp3",
+      "dur": 3.72
+    },
+    "pros": {
+      "text": "Legal professionals ke liye research, case management aur drafting ke practical tools bhi.",
+      "vo": "audio/vo-launch/pros.mp3",
+      "dur": 5.23
+    },
+    "cta": {
+      "text": "Attorney.AI explore karein — ya live demo ke liye hum se rabta karein.",
+      "vo": "audio/vo-launch/cta.mp3",
+      "dur": 4.75
+    }
+  }
+}

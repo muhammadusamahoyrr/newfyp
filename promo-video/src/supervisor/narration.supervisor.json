@@ -1,0 +1,55 @@
+{
+  "_help": "Supervisor pitch voice-over (English, for Dr. Tehseen Riaz Abbasi). Rebuild: node scripts/make-voice-supervisor.mjs",
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+6%",
+  "lines": {
+    "hook": {
+      "text": "In Pakistan, ordinary people often don't know which law applies, what documents they need, or which lawyer to trust.",
+      "say": "In Pakistan, ordinary people with a legal problem often don't know which law applies, what documents they need, or which lawyer to go to."
+    },
+    "brand": {
+      "text": "Attorney.AI — agentic legal assistance and smart lawyer matching, keeping lawyers in charge.",
+      "say": "Meet Attorney AI. An agentic legal assistance and smart lawyer matching platform that helps people understand their situation while lawyers stay in charge."
+    },
+    "intake": {
+      "text": "Guided intake: describe your problem in simple words. AI asks only for missing facts.",
+      "say": "First, guided intake. The user explains their problem in simple words, and the AI asks only for the facts that are missing."
+    },
+    "summary": {
+      "text": "Structured case summary with applicable Pakistani laws — e.g. PPC Section 489-F.",
+      "say": "The system turns the story into a structured case and shows Pakistani laws that may apply, for example P P C Section 489 F for a bounced cheque."
+    },
+    "match": {
+      "text": "Smart matching by case type and location. Book a consultation in clicks.",
+      "say": "Next, it suggests suitable lawyers based on the case type and location, so the user can book a consultation."
+    },
+    "chat": {
+      "text": "Legal chat in English or Roman Urdu with cited sources — plus simple docs for lawyer review.",
+      "say": "Users can ask legal questions in English or Roman Urdu with cited sources, and generate simple legal documents, like a legal notice, for a lawyer to review."
+    },
+    "lawyer": {
+      "text": "For lawyers: appointments, cases, hearing dates, cited research, and ~44 drafting templates.",
+      "say": "For lawyers, one workspace manages appointments, cases, and hearing dates. It also offers cited research with automatic claim checking, and AI drafting across about forty-four legal templates."
+    },
+    "admin": {
+      "text": "Admin panel: approve lawyers, manage users, payments, and settings.",
+      "say": "And an admin panel lets administrators approve lawyers, manage users, payments, and platform settings."
+    },
+    "pipeline": {
+      "text": "LangGraph pipeline: safety check → classify → missing facts → Chroma RAG → grade → write → verify.",
+      "say": "Under the hood, a LangGraph pipeline runs step by step: safety check, classify the legal area, find missing facts, search Pakistani laws with RAG, grade results, write the answer, and verify each claim against its source."
+    },
+    "stack": {
+      "text": "Low confidence? It says so instead of guessing. Built on Next.js, FastAPI, MongoDB, Chroma, Groq & Ollama.",
+      "say": "If the system is not confident, it says so instead of guessing. It runs on Next J S, Fast API, Mongo D B, Chroma vector database, and LLMs through Groq and Ollama."
+    },
+    "limits": {
+      "text": "Legal information, not legal advice. Contract laws expanding; templates pending lawyer review.",
+      "say": "Honestly, it gives legal information, not legal advice, and never replaces a lawyer. Contract laws are still expanding, and template wording has not yet been reviewed by a lawyer."
+    },
+    "outro": {
+      "text": "Understand your legal problem. Reach the right lawyer. Empower legal practice.",
+      "say": "Attorney AI helps a common person in Pakistan understand their legal problem, see the laws that apply, and reach the right lawyer, while giving lawyers AI tools for research, case management, and drafting."
+    }
+  }
+}

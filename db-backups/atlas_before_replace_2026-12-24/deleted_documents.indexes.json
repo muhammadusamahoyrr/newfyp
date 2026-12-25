@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"client_id": 1, "deleted_at": -1}, "name": "vault_trash_client_recent"}, {"v": 2, "key": {"purge_after": 1}, "name": "vault_trash_purge_due"}]

@@ -1,0 +1,227 @@
+{
+  "_help": "Voice-over. lines = every spoken line (text = caption, say = how the voice reads it). Product-scene lines are placed per shot in storyboard.ts (shot.line); the scenes below place the rest (at = seconds into that scene). After editing run: node scripts/make-voice.mjs",
+  "lines": {
+    "i1": {
+      "text": "Meet Attorney.AI: legal help for Pakistan, from the first question to the right lawyer.",
+      "say": "Meet Attorney A I. Legal help for Pakistan, from the first question, to the right lawyer."
+    },
+    "c1": {
+      "text": "Sana was given a cheque for PKR 250,000, and it bounced. She starts a guided legal intake: the type of case and a few quick facts.",
+      "say": "Sana was given a cheque for two hundred and fifty thousand rupees, and it bounced. She starts a guided legal intake: the type of case, and a few quick facts."
+    },
+    "c2": {
+      "text": "Then she tells her story in her own words and ticks the papers she has."
+    },
+    "c3": {
+      "text": "The AI asks only for the facts that are still missing. \"I don't know\" is always allowed.",
+      "say": "The A I asks only for the facts that are still missing. And, I don't know, is always allowed."
+    },
+    "c4": {
+      "text": "It searches Pakistani law and builds a structured case.",
+      "say": "It searches Pakistani law, and builds a structured case."
+    },
+    "c5": {
+      "text": "A summary of her case, and the steps to take next…",
+      "say": "A summary of her case, and the steps to take next,"
+    },
+    "c6": {
+      "text": "…and the law that applies: section 489-F of the Pakistan Penal Code.",
+      "say": "and the law that applies. Section four eighty-nine F, of the Pakistan Penal Code."
+    },
+    "c7": {
+      "text": "She confirms, and the case is opened."
+    },
+    "c8": {
+      "text": "The AI recommends a lawyer who fits the case, and explains why.",
+      "say": "The A I recommends a lawyer who fits the case, and explains why."
+    },
+    "c9": {
+      "text": "Booking a consultation takes a few clicks."
+    },
+    "c10": {
+      "text": "In My Cases, she follows every case from the first question to the decision."
+    },
+    "c11": {
+      "text": "Here her lawyer is already working: the next hearing, her lawyer, documents and fees, in one place.",
+      "say": "Here, her lawyer is already working. The next hearing, her lawyer, documents and fees, all in one place."
+    },
+    "c12": {
+      "text": "She can also draft legal documents with AI. She describes what she needs…",
+      "say": "She can also draft legal documents with A I. She describes what she needs,"
+    },
+    "c13": {
+      "text": "…the AI plans the document and asks only for the details it is missing…",
+      "say": "the A I plans the document, and asks only for the details it is missing,"
+    },
+    "c14": {
+      "text": "…then writes the full notice, ready to download or send to her lawyer.",
+      "say": "then writes the full notice, ready to download, or send to her lawyer."
+    },
+    "c15": {
+      "text": "Any time, she can ask a legal question and get an answer with its sources…",
+      "say": "And any time, she can ask a legal question, and get an answer with its sources,"
+    },
+    "c16": {
+      "text": "…and follow up in Roman Urdu.",
+      "say": "and follow up, in Roman Urdu."
+    },
+    "l1": {
+      "text": "Lawyers get a workspace built around their practice."
+    },
+    "l2": {
+      "text": "A consultation request arrives with the client's note. The diary is checked, and it's accepted in one click.",
+      "say": "A consultation request arrives with the client's note. The diary is checked, and it's accepted, in one click."
+    },
+    "l3": {
+      "text": "Every case has its own page: the stage it is at, the client, the case file and past meetings.",
+      "say": "Every case has its own page. The stage it's at, the client, the case file, and past meetings."
+    },
+    "l4": {
+      "text": "Setting the first hearing date takes seconds, and the client sees it in their app.",
+      "say": "Setting the first hearing date takes seconds, and the client sees it in their app."
+    },
+    "l5": {
+      "text": "AI research answers questions on Pakistani law…",
+      "say": "A I research answers questions on Pakistani law,"
+    },
+    "l6": {
+      "text": "…written like a legal opinion, citing the Act and section it relies on…",
+      "say": "written like a legal opinion, citing the Act and section it relies on,"
+    },
+    "l7": {
+      "text": "…with an automated check of each cited claim, and the court judgments it found.",
+      "say": "with an automated check of each cited claim, and the court judgments it found."
+    },
+    "l8": {
+      "text": "Drafting starts from a library of Pakistani templates."
+    },
+    "l9": {
+      "text": "Or the AI writes a first draft from the facts, with every unknown left as a marked blank.",
+      "say": "Or the A I writes a first draft from the facts, with every unknown left as a marked blank."
+    },
+    "a1": {
+      "text": "Administrators verify lawyers, manage users and switch modules on or off."
+    },
+    "x1": {
+      "text": "Every question runs through an agent graph built with LangGraph.",
+      "say": "Every question runs through an agent graph, built with Lang Graph."
+    },
+    "x2": {
+      "text": "It checks safety, asks for missing facts and reuses past answers.",
+      "say": "It checks safety, asks for missing facts, and reuses past answers."
+    },
+    "x3": {
+      "text": "It retrieves Pakistani law, grades the evidence and searches again if it is weak.",
+      "say": "It retrieves Pakistani law, grades the evidence, and searches again if it's weak."
+    },
+    "x4": {
+      "text": "Answers are checked against their sources before they are shown."
+    },
+    "x5": {
+      "text": "Case intake runs on its own evidence-gated graph.",
+      "say": "Case intake runs on its own, evidence-gated graph."
+    },
+    "o1": {
+      "text": "Attorney.AI. From the first question to the right lawyer.",
+      "say": "Attorney A I. From the first question, to the right lawyer."
+    },
+    "p0": {
+      "text": "Legal trouble in Pakistan usually starts with confusion."
+    },
+    "p1": {
+      "text": "Attorney.AI turns it into a clear next step.",
+      "say": "Attorney A I turns it into a clear next step."
+    },
+    "p2": {
+      "text": "Describe the problem in a guided legal intake.",
+      "say": "Describe the problem, in a guided legal intake."
+    },
+    "p3": {
+      "text": "The AI asks only for the facts that are missing.",
+      "say": "The A I asks only for the facts that are missing."
+    },
+    "p4": {
+      "text": "It builds a structured case, and names the law that applies: section 489-F.",
+      "say": "It builds a structured case, and names the law that applies. Section four eighty-nine F."
+    },
+    "p5": {
+      "text": "Then it recommends the right lawyer…",
+      "say": "Then it recommends the right lawyer,"
+    },
+    "p6": {
+      "text": "…and a consultation is booked in a few clicks.",
+      "say": "and a consultation is booked, in a few clicks."
+    },
+    "p7": {
+      "text": "Every case is tracked: the next hearing, the lawyer, documents and fees.",
+      "say": "Every case is tracked. The next hearing, the lawyer, documents, and fees."
+    },
+    "p8": {
+      "text": "Clients can draft legal documents with AI…",
+      "say": "Clients can draft legal documents with A I,"
+    },
+    "p9": {
+      "text": "…and ask legal questions, with answers that cite their sources.",
+      "say": "and ask legal questions, with answers that cite their sources."
+    },
+    "p10": {
+      "text": "Lawyers get a workspace built around their practice."
+    },
+    "p11": {
+      "text": "They accept consultation requests, with the diary checked for clashes…",
+      "say": "They accept consultation requests, with the diary checked for clashes,"
+    },
+    "p12": {
+      "text": "…set hearings the client sees straight away…",
+      "say": "set hearings the client sees straight away,"
+    },
+    "p13": {
+      "text": "…research Pakistani law, with an automated check on every cited claim…",
+      "say": "research Pakistani law, with an automated check on every cited claim,"
+    },
+    "p14": {
+      "text": "…and draft with AI, every unknown left as a marked blank.",
+      "say": "and draft with A I, every unknown left as a marked blank."
+    },
+    "p15": {
+      "text": "Underneath, a LangGraph agent graph checks safety, retrieves Pakistani law, grades the evidence and checks the answer before it is shown.",
+      "say": "Underneath, a Lang Graph agent graph checks safety, retrieves Pakistani law, grades the evidence, and checks the answer before it's shown."
+    }
+  },
+  "scenes": {
+    "intro": [
+      {
+        "at": 0.5,
+        "line": "i1"
+      }
+    ],
+    "architecture": [
+      {
+        "at": 1.8,
+        "line": "x1"
+      },
+      {
+        "at": 6.1,
+        "line": "x2"
+      },
+      {
+        "at": 11.2,
+        "line": "x3"
+      },
+      {
+        "at": 16.9,
+        "line": "x4"
+      },
+      {
+        "at": 20.6,
+        "line": "x5"
+      }
+    ],
+    "outro": [
+      {
+        "at": 0.9,
+        "line": "o1"
+      }
+    ]
+  }
+}

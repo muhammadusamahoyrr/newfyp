@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"user_id": 1, "status": 1, "last_used_at": -1}, "name": "user_id_1_status_1_last_used_at_-1"}, {"v": 2, "key": {"current_refresh_hash": 1}, "name": "current_refresh_hash_1", "unique": true}, {"v": 2, "key": {"expires_at": 1}, "name": "expires_at_1", "expireAfterSeconds": 0}]

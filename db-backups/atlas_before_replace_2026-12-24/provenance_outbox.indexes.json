@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"status": 1, "next_attempt_at": 1}, "name": "outbox_claimable"}, {"v": 2, "key": {"created_at": 1}, "name": "outbox_age"}]

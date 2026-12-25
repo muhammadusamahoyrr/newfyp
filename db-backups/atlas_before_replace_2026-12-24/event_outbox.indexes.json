@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"status": 1, "next_attempt_at": 1}, "name": "status_1_next_attempt_at_1"}, {"v": 2, "key": {"destination": 1, "status": 1}, "name": "destination_1_status_1"}, {"v": 2, "key": {"retry_until": 1}, "name": "retry_until_1"}]

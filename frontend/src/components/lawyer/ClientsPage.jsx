@@ -365,7 +365,12 @@ function ClientsPage() {
         : stage === "Meetings" ? !!c.next_appointment?.at
         : c.stage === stage;
     const inStages = (c) => stages.size === 0 || stages.has(c.stage);
-    const matches = (c) => !q || c.name.toLowerCase().includes(q) || (c.cases || []).some(k => (k.title || "").toLowerCase().includes(q));
+    // Email is matched only where the server sends it (an engaged client):
+    // a prospective client's contact details stay hidden, so they can't be
+    // found by email either.
+    const matches = (c) => !q || c.name.toLowerCase().includes(q)
+        || (c.email || "").toLowerCase().includes(q)
+        || (c.cases || []).some(k => (k.title || "").toLowerCase().includes(q));
     // Sort: the lawyer's own steps first (then the server's order), the
     // latest activity first, or by name.
     const when = (c) => (c.last_activity ? Date.parse(c.last_activity) : 0) || 0;
@@ -546,7 +551,7 @@ function ClientsPage() {
                             <div className="cl-field"><span className="cl-flabel">Search</span>
                                 <label className="cl-search">
                                     <Icon d={I.search} size={16} />
-                                    <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name or case title" aria-label="Search clients" />
+                                    <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email or case title" aria-label="Search clients" />
                                     {search
                                         ? <button type="button" className="cl-clear" aria-label="Clear search" onClick={() => { setSearch(""); searchRef.current?.focus(); }}>×</button>
                                         : <span className="cl-kbd" aria-hidden="true">Ctrl K</span>}

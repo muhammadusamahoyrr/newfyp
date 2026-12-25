@@ -425,6 +425,18 @@ Keep the same IRAC structure but go deeper — add more legal analysis, cite add
 On the very last line, output ONLY this JSON: {"confidence": 0.85}"""
 
 
+def _case_reference(chunk: dict) -> str:
+    """A lookup-able reference for a case-law chunk that arrived without one.
+
+    Same formatter the retrieval node uses, so a chunk from any other path
+    (an old cache entry, a checkpoint) still gets party names / case number /
+    court / year, or an honest "[ref: <id>]", never the internal id dressed
+    as a citation.
+    """
+    from app.services.citator_service import format_reference
+    return format_reference({**chunk, "_id": chunk.get("judgment_id") or chunk.get("_id") or ""})
+
+
 async def generation_node(state: AgentState) -> dict:
     attempts  = state.get("generation_attempts", 0) + 1
     prev_conf = state.get("confidence", 0.0)

@@ -214,7 +214,8 @@ const WAIT_TIP = "Clients can use this after an admin approves your account.";
 
 function NavItem({ item, page, setPage, collapsed, counts, sub = false, num = 0 }) {
     const off = useContext(ModCtx)?.[item.id] === false;
-    const waiting = !off && Boolean(useContext(WaitCtx)?.has(item.id));
+    const waitSet = useContext(WaitCtx);   // read every render: hooks never sit behind &&
+    const waiting = !off && Boolean(waitSet?.has(item.id));
     const targetPage = PAGE_REDIRECT[item.id] || item.id;
     const active = page === item.id || (PAGE_REDIRECT[item.id] && page === PAGE_REDIRECT[item.id]);
     const count = badgeFor(item.id, counts);

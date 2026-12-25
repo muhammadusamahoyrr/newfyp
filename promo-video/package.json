@@ -1,0 +1,33 @@
+{
+  "name": "attorney-ai-promo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Attorney.AI promotional video (Remotion)",
+  "scripts": {
+    "studio": "remotion studio --port=3123",
+    "render": "remotion render FullVideo out/attorney-ai-promo.mp4 --port=3123",
+    "render:v5": "remotion render FullVideo out/attorney-ai-promo-v5.mp4 --port=3123",
+    "render:nosubs": "remotion render FullVideo out/attorney-ai-promo-nosubs.mp4 --port=3123 --props=\"{\\\"showSubtitles\\\":false}\"",
+    "still": "remotion still FullVideo out/frame.png --frame=60 --port=3123",
+    "typecheck": "tsc --noEmit",
+    "voice:launch": "node scripts/make-voice-launch.mjs",
+    "voice:supervisor": "node scripts/make-voice-supervisor.mjs",
+    "render:supervisor": "remotion render SupervisorPitch out/attorney-ai-supervisor-pitch.mp4 --codec=h264 --port=3124",
+    "render:launch": "remotion render Launch out/attorney-ai-launch-v1.mkv --codec=h264 --port=3123 && node -e \"require('child_process').execFileSync('node_modules/@remotion/compositor-win32-x64-msvc/ffmpeg.exe',['-y','-v','error','-i','out/attorney-ai-launch-v1.mkv','-c','copy','-movflags','+faststart','out/attorney-ai-launch-v1.mp4'],{stdio:'inherit'})\"",
+    "render:cinematic": "remotion render Cinematic out/attorney-ai-cinematic-v1.mkv --codec=h264 --port=3123 && node -e \"require('child_process').execFileSync('node_modules/@remotion/compositor-win32-x64-msvc/ffmpeg.exe',['-y','-v','error','-i','out/attorney-ai-cinematic-v1.mkv','-c','copy','-movflags','+faststart','out/attorney-ai-cinematic-v1.mp4'],{stdio:'inherit'})\""
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "@remotion/media": "4.0.550",
+    "@remotion/paths": "4.0.550",
+    "@remotion/transitions": "4.0.550",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "playwright-core": "^1.57.0",
+    "typescript": "5.8.3"
+  }
+}

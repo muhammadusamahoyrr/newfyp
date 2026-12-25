@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"run_id": 1, "stage": 1, "fence": 1, "ordinal": 1}, "name": "uniq_analysis_clauses_row", "unique": true}, {"v": 2, "key": {"source_id": 1}, "name": "analysis_clauses_source"}, {"v": 2, "key": {"created_at": 1}, "name": "analysis_clauses_created"}]

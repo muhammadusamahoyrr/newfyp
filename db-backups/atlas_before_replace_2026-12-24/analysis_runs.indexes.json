@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"source_id": 1}, "name": "uniq_analysis_run_open_per_source", "unique": true, "partialFilterExpression": {"is_open": true}}, {"v": 2, "key": {"status": 1, "lease_expires_at": 1}, "name": "analysis_runs_claim"}, {"v": 2, "key": {"source_id": 1, "created_at": -1}, "name": "analysis_runs_source_recent"}]

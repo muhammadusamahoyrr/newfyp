@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"owner_id": 1, "create_idempotency_key": 1}, "name": "uniq_draft_plan_owner_key", "unique": true}, {"v": 2, "key": {"owner_id": 1, "updated_at": -1}, "name": "owner_id_1_updated_at_-1"}, {"v": 2, "key": {"expires_at": 1}, "name": "ttl_document_draft_plans", "expireAfterSeconds": 0}]

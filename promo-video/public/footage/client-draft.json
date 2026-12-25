@@ -1,0 +1,31 @@
+{
+  "duration": 57.11,
+  "routes": [
+    {
+      "t": 0,
+      "path": "/documents"
+    }
+  ],
+  "fast": [
+    {
+      "from": 15.73,
+      "to": 16,
+      "speed": 8
+    },
+    {
+      "from": 42.51,
+      "to": 42.62,
+      "speed": 8
+    },
+    {
+      "from": 45.21,
+      "to": 45.43,
+      "speed": 8
+    }
+  ],
+  "marks": {
+    "plan": 14.76,
+    "confirm": 41.53,
+    "doc": 45.43
+  }
+}

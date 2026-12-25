@@ -528,11 +528,12 @@ export function workspaceChecks(revision, { unfilled = 0, structured = false, ed
  * middle is an OUTLINE and says so; the document itself comes after Confirm. */
 function DraftPlan({ plan, spec, answers, setAnswers, busy, issue, onAnswer, onConfirm, onGenerate, onBack, typeOptions, onChangeType, onWriteGeneral, L }) {
     const t = useT();
-    if (plan.template_type === GENERAL_DOC) return <GeneralPlan plan={plan} busy={busy} issue={issue} onBack={onBack} onWrite={onWriteGeneral} onGenerate={onGenerate} L={L} />;
     const [savedAt, setSavedAt] = useState(null);    // a real save in this visit
     const [focus, setFocus] = useState(null);
     const [activePlanField, setActivePlanField] = useState(null);
     const [showAllPlanFields, setShowAllPlanFields] = useState(false);
+    // after every hook: an early return above them breaks React's hook order
+    if (plan.template_type === GENERAL_DOC) return <GeneralPlan plan={plan} busy={busy} issue={issue} onBack={onBack} onWrite={onWriteGeneral} onGenerate={onGenerate} L={L} />;
     const questions = plan.questions || [];
     const asked = new Map(questions.map(q => [q.field, q]));
     const editable = ["needs_template", "needs_details", "ready"].includes(plan.status);

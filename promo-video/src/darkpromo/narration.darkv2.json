@@ -1,0 +1,67 @@
+{
+  "_help": "Dark promo v2 female narrator (matches reference video tone). Rebuild: node promo-video/scripts/make-voice-darkv2.mjs",
+  "voice": "en-US-AvaMultilingualNeural",
+  "rate": "+0%",
+  "lines": {
+    "intro": {
+      "text": "Meet Attorney.AI — agentic legal assistance, built for Pakistan.",
+      "say": "Meet Attorney AI — agentic legal assistance, built for Pakistan."
+    },
+    "keyboard": {
+      "text": "Just describe your legal problem, in simple words.",
+      "say": "Just describe your legal problem, in simple words."
+    },
+    "workflow": {
+      "text": "Our AI agent understands your case, finds the Pakistani laws that may apply, and prepares a clear case assessment.",
+      "say": "Our AI agent understands your case, finds the Pakistani laws that may apply, and prepares a clear case assessment."
+    },
+    "matching": {
+      "text": "Then it matches you with suitable lawyers, by case type and location.",
+      "say": "Then it matches you with suitable lawyers, by case type and location."
+    },
+    "booked": {
+      "text": "And books your consultation, in a single tap.",
+      "say": "And books your consultation, in a single tap."
+    },
+    "seven_intro": {
+      "text": "One platform. Seven core modules.",
+      "say": "One platform. Seven core modules."
+    },
+    "m1": {
+      "text": "Smart Legal Intake turns your problem into a structured case, with the Pakistani laws that may apply.",
+      "say": "Smart Legal Intake turns your problem into a structured case, with the Pakistani laws that may apply."
+    },
+    "m2": {
+      "text": "AI Legal Chat answers in English or Roman Urdu, with cited sources and a check for unsupported claims.",
+      "say": "AI Legal Chat answers in English or Roman Urdu, with cited sources and a check for unsupported claims."
+    },
+    "m3": {
+      "text": "Smart Lawyer Matching suggests suitable lawyers, by case type and location.",
+      "say": "Smart Lawyer Matching suggests suitable lawyers, by case type and location."
+    },
+    "m4": {
+      "text": "Appointments & Case Management handles bookings, hearings, case tracking, and client-lawyer messaging.",
+      "say": "Appointments and Case Management handles bookings, hearings, case tracking, and client-lawyer messaging."
+    },
+    "m5": {
+      "text": "Lawyer AI Tools deliver legal research with citations, and drafting from ~44 legal templates — always reviewed by the lawyer.",
+      "say": "Lawyer AI Tools deliver legal research with citations, and drafting from about forty-four legal templates — always reviewed by the lawyer."
+    },
+    "m6": {
+      "text": "Documents & Agreements covers client drafting, lawyer review, and secure document sharing.",
+      "say": "Documents and Agreements covers client drafting, lawyer review, and secure document sharing."
+    },
+    "m7": {
+      "text": "And the Admin Panel manages lawyer verification, users, payments, and module settings.",
+      "say": "And the Admin Panel manages lawyer verification, users, payments, and module settings."
+    },
+    "office": {
+      "text": "Experience intelligent legal assistance with Attorney.AI.",
+      "say": "Experience intelligent legal assistance with Attorney AI."
+    },
+    "outro": {
+      "text": "Start your consultation today.",
+      "say": "Start your consultation today."
+    }
+  }
+}

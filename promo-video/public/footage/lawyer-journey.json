@@ -1,0 +1,45 @@
+{
+  "duration": 101.74,
+  "routes": [
+    {
+      "t": 0,
+      "path": "/lawyer"
+    },
+    {
+      "t": 11.05,
+      "path": "/lawyer/appointments"
+    },
+    {
+      "t": 30.64,
+      "path": "/lawyer/ai-assistant"
+    },
+    {
+      "t": 65.4,
+      "path": "/lawyer/doc-automation"
+    }
+  ],
+  "fast": [
+    {
+      "from": 47.49,
+      "to": 48.03,
+      "speed": 6
+    },
+    {
+      "from": 88.28,
+      "to": 91.44,
+      "speed": 6
+    }
+  ],
+  "marks": {
+    "dashboard": 1.51,
+    "appointments": 13.28,
+    "accept": 20.93,
+    "accepted": 26.27,
+    "research": 36.45,
+    "answer": 48.03,
+    "evidence": 57.42,
+    "templates": 67.31,
+    "draft": 77.28,
+    "drafted": 94.45
+  }
+}

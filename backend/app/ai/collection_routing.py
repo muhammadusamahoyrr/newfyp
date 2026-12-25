@@ -28,15 +28,31 @@ ENABLED = os.environ.get("RETRIEVAL_MULTI_COLLECTION", "1") != "0"
 MAX_COLLECTIONS = 2
 _KNOWN = ("civil", "criminal", "family", "constitutional")
 
+# Roman Urdu false friends (2026-12-16). Shared with classifier_node, which
+# scored them as criminal too. Use inside a case-insensitive pattern.
+#   "fir"  = "phir" (then); only the police report counts: FIR in capitals,
+#            F.I.R, or "fir" + darj / katwai / lodge / register / file.
+#   "chor" = "chhor" (leave) in "chor diya / chor kar / chor gaya"; only
+#            "chori" (theft) and "chor"/"choron" not followed by such a verb.
+POLICE_FIR = (r"(?-i:FIR)|f\.i\.r\.?|"
+              r"fir\s+(?:darj|drj|dar[jz]|kat\w*|lodg\w*|regist\w*|file\w*|likh\w*)")
+ROMAN_THEFT = (r"chori\w*|chor(?:on)?\b(?!\s+(?:diy?a|di|de|do|dein|dena|deta|deti|dete|"
+               r"kar|ke|gay[ae]|gayi|chuk\w*|ja\w*))")
+
 _CRIME_CUE = re.compile(
     r"\b(?:fraud\w*|cheat\w*|scam\w*|swindl\w*|dhok\w*|fake|forg\w*|threat\w*|blackmail\w*|"
-    r"extort\w*|dhamki\w*|stole|stolen|steal\w*|theft|thief|chor\w*|robb\w*|snatch\w*|"
-    r"police|fir|arrest\w*|bail|beat\w*|assault\w*|injur\w*|hurt|accident|hit\s+(?:me|my|him|her)|"
+    r"extort\w*|dhamki\w*|stole|stolen|steal\w*|theft|thief|" + ROMAN_THEFT + r"|robb\w*|snatch\w*|"
+    # Police FIR only (2026-12-16): a bare "fir" also matched Roman Urdu "fir"
+    # (= "phir", then), so ordinary stories gained the criminal collection and
+    # an inheritance story lost the civil one (Succession Act) to it.
+    r"police|than[ae]|" + POLICE_FIR + r"|arrest\w*|bail|beat\w*|assault\w*|injur\w*|hurt|accident|hit\s+(?:me|my|him|her)|"
     r"kill\w*|murder\w*|harass\w*|kidnap\w*|abduct\w*|rape|private\s+(?:pictures|photos|videos)|"
     r"refus\w*\s+to\s+return|ran\s+away|blocked\s+me|qabza|grabbed|illegally\s+occup\w*)\b",
     re.IGNORECASE)
 _INHERITANCE_CUE = re.compile(
-    r"\b(?:inherit\w*|wirasat|virasat|wirsa|succession|legal\s+heirs?|"
+    r"\b(?:inherit\w*|wirasat|virasat|wirsa|warasat|succession|legal\s+heirs?|"
+    # Roman Urdu (2026-12-16): "walid ka inteqal ho gaya ... mera hissa".
+    r"inteq?al|intiqal|wafat|faut\s+ho\w*|jaidad|jaedad|tarka|"
     r"(?:father|mother|husband|parents?)\s+(?:died|passed\s+away|expired)|"
     r"share\s+in\s+(?:his|her|their|the|my\s+(?:father|mother)'?s?)\s+(?:house|land|property|estate))\b",
     re.IGNORECASE)

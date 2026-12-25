@@ -1,0 +1,66 @@
+{
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+6%",
+  "lines": {
+    "hook": {
+      "text": "In Pakistan, ordinary people often don't know which law applies, what documents they need, or which lawyer to trust.",
+      "vo": "audio/vo-supervisor/hook.mp3",
+      "dur": 8.47
+    },
+    "brand": {
+      "text": "Attorney.AI — agentic legal assistance and smart lawyer matching, keeping lawyers in charge.",
+      "vo": "audio/vo-supervisor/brand.mp3",
+      "dur": 9.53
+    },
+    "intake": {
+      "text": "Guided intake: describe your problem in simple words. AI asks only for missing facts.",
+      "vo": "audio/vo-supervisor/intake.mp3",
+      "dur": 7.66
+    },
+    "summary": {
+      "text": "Structured case summary with applicable Pakistani laws — e.g. PPC Section 489-F.",
+      "vo": "audio/vo-supervisor/summary.mp3",
+      "dur": 10.39
+    },
+    "match": {
+      "text": "Smart matching by case type and location. Book a consultation in clicks.",
+      "vo": "audio/vo-supervisor/match.mp3",
+      "dur": 6.46
+    },
+    "chat": {
+      "text": "Legal chat in English or Roman Urdu with cited sources — plus simple docs for lawyer review.",
+      "vo": "audio/vo-supervisor/chat.mp3",
+      "dur": 9.96
+    },
+    "lawyer": {
+      "text": "For lawyers: appointments, cases, hearing dates, cited research, and ~44 drafting templates.",
+      "vo": "audio/vo-supervisor/lawyer.mp3",
+      "dur": 13.18
+    },
+    "admin": {
+      "text": "Admin panel: approve lawyers, manage users, payments, and settings.",
+      "vo": "audio/vo-supervisor/admin.mp3",
+      "dur": 6.82
+    },
+    "pipeline": {
+      "text": "LangGraph pipeline: safety check → classify → missing facts → Chroma RAG → grade → write → verify.",
+      "vo": "audio/vo-supervisor/pipeline.mp3",
+      "dur": 15.14
+    },
+    "stack": {
+      "text": "Low confidence? It says so instead of guessing. Built on Next.js, FastAPI, MongoDB, Chroma, Groq & Ollama.",
+      "vo": "audio/vo-supervisor/stack.mp3",
+      "dur": 12.12
+    },
+    "limits": {
+      "text": "Legal information, not legal advice. Contract laws expanding; templates pending lawyer review.",
+      "vo": "audio/vo-supervisor/limits.mp3",
+      "dur": 11.71
+    },
+    "outro": {
+      "text": "Understand your legal problem. Reach the right lawyer. Empower legal practice.",
+      "vo": "audio/vo-supervisor/outro.mp3",
+      "dur": 12.19
+    }
+  }
+}

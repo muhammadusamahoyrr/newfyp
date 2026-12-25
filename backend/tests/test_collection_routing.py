@@ -23,6 +23,67 @@ def test_collections(query, case_type, want):
     assert cr.collections_for(st(query, case_type)) == want
 
 
+# Roman Urdu "fir" means "phir" (then), not a police FIR (2026-12-16). It
+# added the criminal collection to every such story, and on an inheritance
+# story it took the second slot from civil (where the Succession Act is).
+@pytest.mark.parametrize("query,case_type,want", [
+    ("mere walid ka inteqal ho gaya, fir bhaiyon ne ghar mein mera hissa dene se inkar kar diya. father died",
+     "family", ["family", "civil"]),
+    ("meri shadi ko 3 saal hue, fir shohar ne talaq de di, haq mehr ka kya hoga", "family", ["family"]),
+    ("maine makan kiraye par diya, fir kirayedar ne kiraya dena band kar diya", "civil", ["civil"]),
+    ("company ne salary nahi di, fir maine resign kar diya", "civil", ["civil"]),
+])
+def test_roman_urdu_fir_is_not_a_police_fir(query, case_type, want):
+    assert cr.collections_for(st(query, case_type)) == want
+
+
+@pytest.mark.parametrize("query", [
+    "Police ne FIR darj nahi ki",
+    "mere bhai ke khilaf fir darj ho gayi hai",
+    "usne meri fir katwa di",
+    "I want to lodge an F.I.R against him",
+    "how to register FIR for my lost phone",
+])
+def test_police_fir_still_adds_criminal(query):
+    assert cr.collections_for(st(query, "civil")) == ["civil", "criminal"]
+
+
+def _full(query, triage_type):
+    """Classifier, then routing: the path a real turn takes. The classifier
+    also scored "fir"/"chor" as criminal and re-added the collection."""
+    from app.ai.nodes.classifier_node import classifier_node
+    state = {"query": query, "messages": [], "case_type": "unknown", "province": "punjab"}
+    out = classifier_node(state)
+    state.update(classifier_case_type=out["classifier_case_type"], routing_mode=out["routing_mode"],
+                 case_type=triage_type)
+    return cr.collections_for(state)
+
+
+@pytest.mark.parametrize("query,triage_type,want", [
+    ("meri shadi ko 3 saal hue, fir shohar ne talaq de di, haq mehr ka kya hoga", "family", ["family"]),
+    ("mere walid ka inteqal ho gaya, fir bhaiyon ne ghar mein mera hissa dene se inkar kar diya",
+     "family", ["family", "civil"]),
+    ("maine makan kiraye par diya, fir kirayedar ne kiraya dena band kar diya", "civil", ["civil"]),
+    ("shohar ne mujhe chor diya, ab kharcha nahi deta", "family", ["family"]),
+    ("biwi ghar chor kar chali gayi, bachon ki custody chahiye", "family", ["family"]),
+    ("naukri chor di, salary nahi mili", "civil", ["civil"]),
+])
+def test_full_path_roman_urdu_false_friends(query, triage_type, want):
+    assert _full(query, triage_type) == want
+
+
+@pytest.mark.parametrize("query", [
+    "chor ne mera phone chura liya",
+    "ghar mein chori ho gayi",
+    "choron ne dukaan loot li",
+    "police ne fir nahi likhi",
+    "thane mein fir drj karwai",
+    "meri F.I.R. darj karo",
+])
+def test_full_path_real_theft_and_fir_stay_criminal(query):
+    assert _full(query, "civil") == ["civil", "criminal"]
+
+
 def test_classifier_disagreement_adds_its_type():
     assert cr.collections_for(st("my tenant agreement dispute", "civil", clf="family")) == ["civil", "family"]
 

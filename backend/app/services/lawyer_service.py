@@ -385,9 +385,12 @@ def _score_lawyer(
     """
     lp = lawyer.get("lawyer_profile") or {}
     specs = [str(s) for s in (lp.get("specializations") or [])]
-    rating = float(lp.get("rating", 0.0))
+    # `or`, not a .get default: profiles store these keys as null when the
+    # lawyer left them blank, and int(None) took the whole match request down
+    # with a 500 (found 2026-12-18).
+    rating = float(lp.get("rating") or 0.0)
     available = bool(lp.get("availability", False))
-    exp = int(lp.get("experience_years", 0))
+    exp = int(lp.get("experience_years") or 0)
 
     spec_boost = _specialization_boost(specs, case_type)
     same_province = bool(

@@ -133,7 +133,10 @@ CHUNKING_STRATEGY_VERSION = "v2"
 # v26 (same day): Sindh + Balochistan Payment of Wages Acts ingested and pinned.
 # v27 (same day): federal (Islamabad) Payment of Wages 1936 + Standing Orders
 # 1968 ingested, dropped for named provinces (ai/territorial_scope.py).
-DECISION_POLICY_VERSION = "v27"
+# v28 (2026-12-16): Roman Urdu "fir" (= then) and "chor diya" (= left) no
+# longer read as a police FIR / theft, in collection routing AND the keyword
+# classifier; Roman Urdu inheritance words (inteqal, wafat, jaidad) add civil.
+DECISION_POLICY_VERSION = "v28"
 
 # TTL values (safety net — version mismatch invalidates before TTL in most cases)
 _RESULT_TTL = settings.cache_result_ttl   # default 10 min

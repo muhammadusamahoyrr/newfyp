@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"owner_id": 1, "create_idempotency_key": 1}, "name": "uniq_analysis_source_owner_key", "unique": true}, {"v": 2, "key": {"owner_id": 1, "deleted_at": 1, "created_at": -1, "_id": 1}, "name": "analysis_sources_owner_recent"}, {"v": 2, "key": {"deleted_at": 1, "expires_at": 1}, "name": "analysis_sources_expiry"}]

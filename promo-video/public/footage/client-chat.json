@@ -1,0 +1,22 @@
+{
+  "duration": 32.59,
+  "routes": [
+    {
+      "t": 0,
+      "path": "/chat"
+    }
+  ],
+  "fast": [
+    {
+      "from": 7.91,
+      "to": 8.37,
+      "speed": 6
+    },
+    {
+      "from": 21.85,
+      "to": 24.5,
+      "speed": 6
+    }
+  ],
+  "marks": {}
+}

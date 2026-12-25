@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"source_id": 1}, "name": "analysis_blobs_source"}, {"v": 2, "key": {"kek_id": 1}, "name": "analysis_blobs_kek"}, {"v": 2, "key": {"purpose": 1, "created_at": 1}, "name": "analysis_blobs_stale_pii_maps"}]

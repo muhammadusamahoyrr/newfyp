@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"text_version_id": 1, "stage": 1, "fence": 1, "ordinal": 1}, "name": "uniq_analysis_text_page_row", "unique": true}, {"v": 2, "key": {"source_id": 1}, "name": "analysis_text_pages_source"}, {"v": 2, "key": {"created_at": 1}, "name": "analysis_text_pages_created"}]

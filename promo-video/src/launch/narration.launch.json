@@ -1,0 +1,25 @@
+{
+  "_help": "Launch promo voice-over. 'text' = Roman Urdu caption shown on screen; 'say' = Urdu script sent to the voice (ur-PK-UzmaNeural reads Urdu script, not Roman Urdu). Keep both saying the same thing. Rebuild: node scripts/make-voice-launch.mjs",
+  "voice": "ur-PK-UzmaNeural",
+  "rate": "+4%",
+  "lines": {
+    "splash":   { "text": "Milain Attorney.AI se — Pakistani qanoon ke liye legal assistance, ek hi platform par.",
+                  "say":  "ملیں اٹارنی اے آئی سے، پاکستانی قانون کے لیے لیگل اسسٹنس، ایک ہی پلیٹ فارم پر۔" },
+    "problem":  { "text": "Legal maslay mein sahi maloomat, documents aur agla qadam samajhna mushkil ho sakta hai.",
+                  "say":  "لیگل مسئلے میں صحیح معلومات، ڈاکیومنٹس اور اگلا قدم سمجھنا مشکل ہو سکتا ہے۔" },
+    "solution": { "text": "Attorney.AI aap ko apni situation samajhne, relevant information dekhne aur lawyer tak pohanchne mein madad karta hai.",
+                  "say":  "اٹارنی اے آئی آپ کو اپنی سچویشن سمجھنے، ریلیونٹ انفارمیشن دیکھنے اور لائر تک پہنچنے میں مدد کرتا ہے۔" },
+    "intake":   { "text": "Guided intake se apni baat share karein.",
+                  "say":  "گائیڈڈ اِنٹیک سے اپنی بات شیئر کریں۔" },
+    "summary":  { "text": "Case ka summary aur relevant legal sources dekhein.",
+                  "say":  "کیس کا سمری اور ریلیونٹ لیگل سورسز دیکھیں۔" },
+    "lawyer":   { "text": "Phir apne next step ke liye lawyer dhoondhein aur consultation book karein.",
+                  "say":  "پھر اپنے نیکسٹ اسٹیپ کے لیے لائر ڈھونڈیں اور کنسلٹیشن بُک کریں۔" },
+    "chat":     { "text": "Aur English ya Roman Urdu mein apna legal sawal poochein.",
+                  "say":  "اور انگلش یا رومن اردو میں اپنا لیگل سوال پوچھیں۔" },
+    "pros":     { "text": "Legal professionals ke liye research, case management aur drafting ke practical tools bhi.",
+                  "say":  "لیگل پروفیشنلز کے لیے ریسرچ، کیس مینجمنٹ اور ڈرافٹنگ کے پریکٹیکل ٹولز بھی۔" },
+    "cta":      { "text": "Attorney.AI explore karein — ya live demo ke liye hum se rabta karein.",
+                  "say":  "اٹارنی اے آئی ایکسپلور کریں، یا لائیو ڈیمو کے لیے ہم سے رابطہ کریں۔" }
+  }
+}

@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"thread_id": 1, "checkpoint_ns": 1, "checkpoint_id": 1, "task_id": 1, "idx": 1}, "name": "thread_id_1_checkpoint_ns_1_checkpoint_id_1_task_id_1_idx_1", "unique": true}]

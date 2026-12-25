@@ -1,0 +1,13 @@
+import { APP, login, openBrowser, sleep, peek } from "./recorder.mjs";
+const { browser, page } = await openBrowser();
+await login(page, "Demo lawyer (with data)");
+await page.goto(APP + "/lawyer/ai-assistant", { waitUntil: "networkidle" }); await sleep(2000);
+await page.locator("text=/^What are the ground/").first().click(); await sleep(3500);
+const chip = page.locator("button", { hasText: /Punjab Rented Premises Act,? 2009 §15/ }).last();
+await chip.scrollIntoViewIfNeeded(); await sleep(800); await peek(page, "s1");
+console.log(await chip.innerText(), JSON.stringify(await chip.boundingBox()));
+await chip.click(); await sleep(1500); await peek(page, "s2");
+const lib = page.locator(".src.hl button", { hasText: "Open in Legal library" }).first();
+console.log(JSON.stringify(await lib.boundingBox()));
+await lib.click(); await sleep(5000); await peek(page, "s3"); console.log(page.url());
+await browser.close();

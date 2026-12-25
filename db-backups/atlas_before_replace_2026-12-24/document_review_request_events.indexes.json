@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"request_id": 1, "seq": 1}, "name": "uniq_review_request_event_seq", "unique": true}, {"v": 2, "key": {"actor_id": 1, "detail.idempotency_key_hash": 1}, "name": "uniq_review_request_created_key", "unique": true, "partialFilterExpression": {"type": "created", "detail.idempotency_key_hash": {"$type": "string"}}}]

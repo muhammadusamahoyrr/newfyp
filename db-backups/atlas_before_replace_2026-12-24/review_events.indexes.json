@@ -1,0 +1,1 @@
+[{"v": 2, "key": {"_id": 1}, "name": "_id_"}, {"v": 2, "key": {"document_id": 1, "event_seq": 1}, "name": "document_id_1_event_seq_1", "unique": true}, {"v": 2, "key": {"document_id": 1, "created_at": -1}, "name": "document_id_1_created_at_-1"}]

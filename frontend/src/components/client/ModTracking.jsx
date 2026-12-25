@@ -5866,7 +5866,7 @@ export default function Module7({ isDark, standalone = null }) {
         overview: (props) => <><PageOverview      {...props} steps={displayMilestones} onHeroAction={heroAction}
             afterHero={(focusEngagement || engagementParam) ? <HireRequests caseId={activeCase?.id || null} focusEngagementId={focusEngagement || engagementParam} /> : null}
             activeCase={activeCase} hearings={apiHearings} casesState={caseIsOpening ? "loading" : casesState} onRetryCases={loadCases} /></>,
-        appointments: (props) => <AppointmentsPage standalone={Boolean(standalone)} {...props} appointments={apiAppointments} loading={apptLoading} onReload={reloadAppointments} cancelErrors={cancelErrors} setCancelError={setCancelError}
+        appointments: (props) => <AppointmentsPage {...props} appointments={apiAppointments} loading={apptLoading} onReload={reloadAppointments} cancelErrors={cancelErrors} setCancelError={setCancelError}
             refreshError={apptRefreshError}
             onLoadMore={loadMoreAppointments} loadingMore={apptLoadingMore}
             moreError={apptMoreError} total={apptTotal}
